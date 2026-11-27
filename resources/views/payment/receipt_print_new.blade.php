@@ -274,19 +274,19 @@ $c2 = 1;
 
             head.appendChild(style);
 
-            // window.print();
-            // if ($('#type').val() == 'paid_receipt') {
-            //     setTimeout(function () {
-            //         window.location.href = '/payment';
-            //     }, 200);
-            // } else {
-            //     //type == history_recipt
-            //     setTimeout(function () {
-            //         $("input[type='submit']").click();
+            window.print();
+            if ($('#type').val() == 'paid_receipt') {
+                setTimeout(function () {
+                    window.location.href = '/payment';
+                }, 200);
+            } else {
+                //type == history_recipt
+                setTimeout(function () {
+                    $("input[type='submit']").click();
 
-            //     }, 200);
+                }, 200);
 
-            // }
+            }
         });
     </script>
 @endsection

@@ -68,6 +68,9 @@
             background: rgba(255,255,255,0.8); z-index: 9999;
             display: flex; justify-content: center; align-items: center;
         }
+        .form-check-input{
+            border:1px solid #000000;
+        }
 
         /* ทำให้เมาส์เป็นรูปมือเมื่อชี้ที่แถวในตาราง ยกเว้นช่องแรก */
 #invoiceTable tbody tr td:not(:first-child) {
@@ -98,7 +101,7 @@ tr.selected td {
                     <h6><i class="fas fa-search"></i> ค้นหาจากเส้นทางจดมิเตอร์</h6>
                 </div>
                 <div class="card-body">
-                    <div class="show_search_form hidden">
+                    <div class="show_search_form">
                         <div class="row align-items-end">
                             <div class="col-12 mb-2">
                             </div>
@@ -117,9 +120,9 @@ tr.selected td {
                                         <div class="col-lg-3 col-md-4 col-sm-6 mb-2">
                                             <div class="form-check">
                                                 <input class="form-check-input subzone_checkbox" type="checkbox"
-                                                    name="subzone_id_lists[]" value="{{ $subzone['id'] }}"
+                                                    name="subzone_id_lists[]" id="subzone_chk_{{ $subzone['id'] }}" value="{{ $subzone['id'] }}"
                                                     {{ isset($subzone_selected) && in_array($subzone['id'], is_array($subzone_selected) ? $subzone_selected : json_decode($subzone_selected)) ? 'checked' : '' }}>
-                                                <label class="form-check-label text-primary" style="font-size: 0.9rem;">
+                                                <label class="form-check-label text-primary" for="subzone_chk_{{ $subzone['id'] }}" style="font-size: 0.9rem;">
                                                     {{ $subzone->zone->zone_name }}
                                                 </label>
                                             </div>
@@ -436,7 +439,9 @@ tr.selected td {
     <script src="https://cdn.jsdelivr.net/npm/jquery.qrcode@1.0.3/jquery.qrcode.min.js"></script>
     <script>
         $('#search_by_subzone_div').click(()=>{
-            $('#search_by_subzone_div .card-body .show_search_form').toggle('slow')
+            console.log('Search by subzone clicked');
+            
+            // $('#search_by_subzone_div .card-body .show_search_form').toggle('slow')
         })
         let table;
         // ประกาศตัวแปร Global เพื่อเก็บข้อมูล Invoice ที่โหลดมา
@@ -555,6 +560,18 @@ tr.selected td {
             } else {
                 $('.submitbtn').addClass('hidden').hide();
             }
+        });
+
+        // Checkbox เลือกทั้งหมด (ค้นหาจากเส้นทางจดมิเตอร์)
+        $('#check-input-select-all').on('change', function() {
+            let isChecked = $(this).is(':checked');
+            $('.subzone_checkbox').prop('checked', isChecked);
+        });
+
+        $('.subzone_checkbox').on('change', function() {
+            let totalSubzones = $('.subzone_checkbox').length;
+            let checkedSubzones = $('.subzone_checkbox:checked').length;
+            $('#check-input-select-all').prop('checked', totalSubzones > 0 && totalSubzones === checkedSubzones);
         });
 
         // Checkbox หน้าหลัก (Main Table)

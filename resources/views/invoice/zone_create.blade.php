@@ -138,9 +138,9 @@
                                             <div class="row">
                                                 <div class="form-group col-6">
                                                     <label class="small text-muted mb-1">ยกยอดมา</label>
-                                                    <input type="number" value="0" name="data[{{ $i }}][lastmeter]" data-id="{{ $i }}"
+                                                    <input type="number" value="{{ $invoice->lastmeter ?? $invoice->last_meter_recording ?? 0 }}" name="data[{{ $i }}][lastmeter]" data-id="{{ $i }}"
                                                         id="lastmeter{{ $i }}"
-                                                        class="form-control form-control-sm text-end lastmeter" data-original="0">
+                                                        class="form-control form-control-sm text-end lastmeter" data-original="{{ $invoice->lastmeter ?? $invoice->last_meter_recording ?? 0 }}">
                                                 </div>
                                                 <div class="form-group col-6">
                                                     <label class="small text-muted mb-1">มิเตอร์ปัจจุบัน</label>

@@ -15,6 +15,7 @@ use App\Models\Tabwater\TwMeterInfos;
 use App\Models\Admin\Zone;
 use App\Models\Tabwater\TwInvoiceHistory; // หมายเหตุ: เช็คชื่อ Model ว่าสะกด History หรือ Histoty ตามไฟล์จริงนะครับ
 use App\Models\Tabwater\TwMeterType;
+use App\Models\Tabwater\MeterTypeRateConfig;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\Request;
@@ -151,8 +152,8 @@ class InvoiceController extends Controller
                     // กรองเอาคนที่มี invoice รอบนี้ออกไป (ดึงเฉพาะคนที่ยังไม่มี)
                     $query->where('inv_period_id_fk', $curr_inv_prd);
                 })
-                ->select('meter_id', 'org_id_fk', 'undertake_subzone_id', 'factory_no', 'submeter_name', 'user_id', 'metertype_id') // อย่าลืม PK ของตัวเอง (meter_id)
-                ->with(['meter_type', 'user'])
+                ->select('meter_id', 'org_id_fk', 'undertake_subzone_id', 'factory_no', 'submeter_name', 'user_id', 'metertype_id', 'last_meter_recording') // อย่าลืม PK ของตัวเอง (meter_id)
+                ->with(['meter_type.rateConfigs.Ratetiers', 'user'])
                 ->get();
 
             // จัดรูปแบบให้เหมือนเดิมเผื่อ View ต้องการ Structure แบบนี้
@@ -234,6 +235,9 @@ class InvoiceController extends Controller
         DB::beginTransaction();
 
         try {
+            $budgetYearId = (int) ($inv_period_table->budgetyear_id ?? 0);
+            $nextInvNo = TwInvoice::getMaxInvNoInBudgetYear($budgetYearId, (int) $org_id) + 1;
+
             foreach ($items as $inv) {
                 // [Security/Logic] คำนวณหน่วยน้ำที่หลังบ้านอีกที เพื่อความชัวร์
                 $last_meter = floatval($inv['lastmeter']);
@@ -263,28 +267,43 @@ class InvoiceController extends Controller
                 $totalpaid = $paid + $vat + $reserve_meter;
 
                 // ---------------------------------------------------------
-                // Update Or Create (ใส่ org_id_fk ไปด้วย)
+                // Update Or Create (ใส่ org_id_fk และ inv_no รูปแบบ {org_code}{yy}{00001} ถ้ารายการใหม่)
                 // ---------------------------------------------------------
+                $existingInv = TwInvoice::where('meter_id_fk', $inv['meter_id'])
+                    ->where('inv_period_id_fk', $inv_period_table->id)
+                    ->where('org_id_fk', $org_id)
+                    ->first(['id', 'inv_no']);
+
+                $assignedInvNo = ($existingInv && !empty($existingInv->inv_no) && $existingInv->inv_no !== '0')
+                    ? $existingInv->inv_no
+                    : TwInvoice::formatBudgetInvNo($budgetYearId, (int) $org_id, $nextInvNo++);
 
                 TwInvoice::updateOrCreate(
                     [
-                        'meter_id_fk'   => $inv['meter_id'],
+                        'meter_id_fk'      => $inv['meter_id'],
                         'inv_period_id_fk' => $inv_period_table->id,
-                        'org_id_fk'  => $org_id // *สำคัญ: ใส่ตรงนี้ด้วยถ้า 1 มิเตอร์ย้าย Org ได้ (แต่ปกติใส่แค่ create ก็พอ)
+                        'org_id_fk'        => $org_id
                     ],
                     [
-                        'lastmeter'     => $last_meter,
-                        'currentmeter'  => $curr_meter,
-                        'water_used'    => $water_used,
-                        'reserve_meter' => $reserve_meter,
-                        'inv_type'      => ($water_used == 0) ? 'r' : 'u',
-                        'paid'          => $paid,
-                        'vat'           => $vat,
-                        'totalpaid'     => $totalpaid,
-                        'status'        => 'invoice',
-                        'recorder_id'   => Auth::id(),
+                        'inv_no'            => $assignedInvNo,
+                        'lastmeter'         => $last_meter,
+                        'currentmeter'      => $curr_meter,
+                        'water_used'        => $water_used,
+                        'reserve_meter'     => $reserve_meter,
+                        'inv_type'          => ($water_used == 0) ? 'r' : 'u',
+                        'paid'              => $paid,
+                        'vat'               => $vat,
+                        'totalpaid'         => $totalpaid,
+                        'status'            => 'invoice',
+                        'recorder_id'       => Auth::id(),
+                        'meter_recorded_at' => now(),
+                        'updated_at'        => now(),
                     ]
                 );
+
+                // ซิงค์เลขมิเตอร์ปัจจุบันกลับไปยัง tw_meter_infos.last_meter_recording เสมอ
+                TwMeterInfos::where('meter_id', $inv['meter_id'])
+                    ->update(['last_meter_recording' => $curr_meter]);
             }
 
             // ถ้าทุกอย่างผ่าน ให้ Commit ลง Database จริง
@@ -329,6 +348,7 @@ class InvoiceController extends Controller
             $invoice->currentmeter = $request->get('currentmeter');
             $invoice->status = $request->get('status');
             $invoice->recorder_id = Auth::id(); // ควรใช้ Auth id แทน hardcode 5
+            $invoice->meter_recorded_at = now();
             $invoice->updated_at = now();
             $invoice->save();
         }
@@ -576,9 +596,14 @@ class InvoiceController extends Controller
         }
 
         $subzone = Subzone::find($subzone_id);
-        $orgInfos = Organization::getOrgName(Auth::user()->org_id_fk);
+        $orgId = Auth::user()->org_id_fk ?? null;
+        $orgInfos = Organization::getOrgName($orgId);
+        $defaultRateConfig = MeterTypeRateConfig::with('Ratetiers')
+            ->where('is_active', 1)
+            ->orderBy('id', 'desc')
+            ->first() ?? MeterTypeRateConfig::with('Ratetiers')->orderBy('id', 'desc')->first();
 
-        return view('invoice.zone_edit', compact('orgInfos', 'inv_in_seleted_subzone', 'subzone_id', 'subzone', 'curr_inv_prd'));
+        return view('invoice.zone_edit', compact('orgInfos', 'inv_in_seleted_subzone', 'subzone_id', 'subzone', 'curr_inv_prd', 'defaultRateConfig'));
     }
 
     public function reset_invioce_bill($inv_id)
@@ -601,19 +626,21 @@ class InvoiceController extends Controller
             return isset($val['changevalue']) && $val['changevalue'] == 1;
         });
 
+        $defaultRateConfig = MeterTypeRateConfig::with('Ratetiers')
+            ->where('is_active', 1)
+            ->orderBy('id', 'desc')
+            ->first() ?? MeterTypeRateConfig::with('Ratetiers')->orderBy('id', 'desc')->first();
+
         if ($filters_changeValue->count() > 0) {
             foreach ($filters_changeValue as $vals) {
-                $invoice = TwInvoice::with('tw_meter_infos.meter_type.rateConfigs')->find($vals['inv_id']);
+                $invoice = TwInvoice::with('tw_meter_infos.meter_type.rateConfigs.Ratetiers')->find($vals['inv_id']);
 
                 if ($invoice) {
                     $last_meter = floatval($vals['lastmeter'] ?? 0);
                     $curr_meter = floatval($vals['currentmeter'] ?? 0);
-                    $water_used = isset($vals['water_used']) ? floatval($vals['water_used']) : ($curr_meter - $last_meter);
-                    if ($water_used < 0) {
-                        $water_used = 0;
-                    }
+                    $water_used = max(0, $curr_meter - $last_meter);
 
-                    $rateConfig = $invoice->tw_meter_infos?->meter_type?->rateConfigs?->first();
+                    $rateConfig = $invoice->tw_meter_infos?->meter_type?->rateConfigs?->first() ?? $defaultRateConfig;
 
                     if ($rateConfig) {
                         $minUsageCharge = (float) ($rateConfig->min_usage_charge ?? 0);
@@ -628,6 +655,19 @@ class InvoiceController extends Controller
 
                     $paid = (float) ($vals['paid'] ?? 0);
                     $vat = (float) ($vals['vat'] ?? 0);
+
+                    // หากมีหน่วยการใช้น้ำแต่ค่า paid ที่ส่งมาเป็น 0 ให้คำนวณจากอัตราค่าน้ำโดยอัตโนมัติ
+                    if ($water_used > 0 && $paid <= 0) {
+                        $fixedPrice = (float) ($rateConfig->fixed_rate_per_unit ?? $vals['fixed_rate_per_unit'] ?? 0);
+                        if ($fixedPrice <= 0) {
+                            $fixedPrice = 8.0;
+                        }
+                        $paid = $water_used * $fixedPrice;
+                        $vatRate = (float) ($rateConfig->vat ?? 0);
+                        $vatMultiplier = ($vatRate > 1) ? ($vatRate / 100) : $vatRate;
+                        $vat = ($paid + $reserve_meter) * $vatMultiplier;
+                    }
+
                     $totalpaid = $paid + $vat + $reserve_meter;
 
                     $invoice->currentmeter  = $curr_meter;
@@ -638,10 +678,15 @@ class InvoiceController extends Controller
                     $invoice->reserve_meter = $reserve_meter;
                     $invoice->vat           = $vat;
                     $invoice->totalpaid     = $totalpaid;
-                    $invoice->recorder_id   = Auth::id();
-                    $invoice->comment       = '';
-                    $invoice->updated_at    = now();
+                    $invoice->recorder_id       = Auth::id();
+                    $invoice->meter_recorded_at = now();
+                    $invoice->comment           = '';
+                    $invoice->updated_at        = now();
                     $invoice->save();
+
+                    // ซิงค์เลขมิเตอร์ปัจจุบันกลับไปยัง tw_meter_infos.last_meter_recording เสมอ
+                    TwMeterInfos::where('meter_id', $invoice->meter_id_fk)
+                        ->update(['last_meter_recording' => $curr_meter]);
                 }
             }
         }

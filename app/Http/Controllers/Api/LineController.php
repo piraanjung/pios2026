@@ -60,60 +60,67 @@ class LineController extends Controller
 
     public function checkLineUser(Request $request)
     {
-
         $lineUserId = $request->input('line_user_id');
+        if (empty($lineUserId)) {
+            return response()->json(['status' => 'not_found']);
+        }
 
-        // ค้นหาผู้ใช้งานในตาราง users ด้วย line_id
+        // ค้นหาผู้ใช้งานในตาราง users ด้วย line_id หรือ line_user_id
+        $user = User::where('line_id', $lineUserId)
+            ->orWhere('line_user_id', $lineUserId)
+            ->with('wastePreference')
+            ->first();
 
-        $user = User::where('line_id', $lineUserId)->with('wastePreference')->get()->first();
         if (!$user) {
-            return response()->json(['status' => 'not_foundxx']);
+            return response()->json(['status' => 'not_found']);
         }
 
-        if (collect($user->wastePreference)->isEmpty()) {
+        $this->ensureUserWastePreference($user);
+
+        $organizationList = $this->getOrganizations($user->id);
+        return response()->json([
+            'status' => collect($organizationList)->isEmpty() ? 'not_found' : 'found',
+            'organization_list' => $organizationList
+        ]);
+    }
+
+    private function ensureUserWastePreference(User $user): void
+    {
+        $exists = KpUserWastePreference::where('user_id', $user->id)->exists();
+        if (!$exists) {
             KpUserWastePreference::create([
-                'user_id' => $user->id,
-                'org_id_fk' => $user->org_id_fk,
-                'is_recycle_bank' => 1,
+                'user_id'              => $user->id,
+                'org_id_fk'            => $user->org_id_fk ?: 1,
+                'is_recycle_bank'      => 1,
                 'is_annual_collection' => 0,
-                "address" => $user->address,
-                "zone_id" => $user->zone_id,
-                "subzone_id" => $user->subzone_id,
-                "tambon_code" => $user->tambon_code,
-                "district_code" => $user->district_code,
-                "province_code" => $user->province_code,
+                'address'              => $user->address,
+                'zone_id'              => $user->zone_id,
+                'subzone_id'           => $user->subzone_id,
+                'tambon_code'          => $user->tambon_code,
+                'district_code'        => $user->district_code,
+                'province_code'        => $user->province_code,
             ]);
         }
-        if (collect($user)->isNotEmpty()) {
-            // ถ้าเจอ -> ดึงรายการองค์กรที่สังกัดทั้งหมดส่งกลับไป
-
-            $organizationList = $this->getOrganizations($user->id);
-            return response()->json([
-                'status' => collect($organizationList)->isEmpty() ? 'not found' : 'found',
-                'organization_list' => $organizationList
-            ]);
-        }
-
-        // ถ้าไม่เจอ -> แจ้งให้หน้าบ้านเริ่มกรอกเบอร์โทรศัพท์ (Step 1)
-        return response()->json(['status' => 'not_found']);
     }
 
     public function verifyUser(Request $request)
     {
-        $phone = $request->input('phone');
+        $phone = preg_replace('/[^0-9]/', '', (string) $request->input('phone', ''));
         $imagePath = $request->input('line_user_image');
-        $idCard = $request->input('id_card');
+        $idCard = preg_replace('/[^0-9]/', '', (string) $request->input('id_card', ''));
         $lineUserId = $request->input('line_user_id');
 
         // เคสที่ 1: หน้าบ้านส่งเฉพาะเบอร์โทรมาอย่างเดียว (Step 1)
         if ($phone && !$idCard) {
             $user = User::where('phone', $phone)->first();
             if ($user) {
-                // เจอข้อมูลด้วยเบอร์โทร -> อัปเดตผูก LINE ID และส่งรายชื่อองค์กรกลับไป
                 $user->update([
-                    'line_id' => $lineUserId,
-                    'image'   => $imagePath
+                    'line_id'      => $lineUserId ?: $user->line_id,
+                    'line_user_id' => $lineUserId ?: $user->line_user_id,
+                    'image'        => $imagePath ?: $user->image,
                 ]);
+                $this->ensureUserWastePreference($user);
+
                 return response()->json([
                     'status' => 'found',
                     'organization_list' => $this->getOrganizations($user->id)
@@ -125,16 +132,19 @@ class LineController extends Controller
 
         // เคสที่ 2: เบอร์โทรแรกไม่เจอ หน้าบ้านจึงส่งเลขบัตรประชาชนพ่วงกลับมาตรวจสอบซ้ำ (Step 2)
         if ($idCard) {
-            // ค้นหาจากสิ่งที่เปลี่ยนแปลงไม่ได้คือเลขบัตรประชาชน
             $user = User::where('id_card', $idCard)->first();
             if ($user) {
-                // เจอด้วยเลขบัตร -> แสดงว่าผู้ใช้เปลี่ยนเบอร์โทร!
-                // ทำการอัปเดตทั้ง LINE ID และเบอร์โทรศัพท์ใหม่ที่เขาพิมพ์ในขั้นแรกเข้าไปแทนที่ข้อมูลเก่า
-                $user->update([
-                    'line_id' => $lineUserId,
-                    'phone'   => $phone,
-                    'image'   => $imagePath
-                ]);
+                $updateFields = [
+                    'line_id'      => $lineUserId ?: $user->line_id,
+                    'line_user_id' => $lineUserId ?: $user->line_user_id,
+                    'image'        => $imagePath ?: $user->image,
+                ];
+                if (!empty($phone)) {
+                    $updateFields['phone'] = $phone;
+                }
+                $user->update($updateFields);
+                $this->ensureUserWastePreference($user);
+
                 return response()->json([
                     'status' => 'found_and_updated',
                     'organization_list' => $this->getOrganizations($user->id)
@@ -143,6 +153,8 @@ class LineController extends Controller
             // ไม่เจออะไรเลยทั้งเบอร์และบัตรประชาชน -> แจ้งให้หน้าบ้านพาไปลงทะเบียนใหม่ (Step 4)
             return response()->json(['status' => 'go_to_register']);
         }
+
+        return response()->json(['status' => 'not_found'], 400);
     }
 
     public function setSessionOrg(Request $request)

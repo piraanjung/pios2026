@@ -7,7 +7,7 @@
     $orgTypeName = $org?->orgType?->name ?? '';
     $orgName = trim($orgTypeName . ($org->org_name ?? 'องค์การบริหารส่วนตำบลขามป้อม'));
     $orgDeptName = $org->org_dept_name ?? 'กิจการประปา';
-    $orgAddress = $org->org_address ?? 'หมู่ 1';
+    $orgAddress = $org->zones?->zone_name . ' ' . ($org->org_address ?? 'หมู่ 1');
     $orgTambon = $org?->tambons?->tambon_name ?? 'ขามป้อม';
     $orgDistrict = $org?->districts?->district_name ?? 'พระยืน';
     $orgProvince = $org?->provinces?->province_name ?? 'ขอนแก่น';
@@ -20,7 +20,9 @@
     $currentMonthThai = $fnc->fullThaiMonth(date('m'));
     $todayThaiStr = date('j') . ' ' . $currentMonthThai . ' ' . $currentYearThai;
 
-    $dueTimestamp = strtotime('+15 days');
+    $firstRecorded = $oweArray[0]['meter_recorded_at'] ?? $oweArray[0]['latest']->meter_recorded_at ?? $oweArray[0]['latest']->updated_at ?? $oweArray[0]['latest']->created_at ?? null;
+    $baseDueTs = (!empty($firstRecorded) && strtotime((string) $firstRecorded)) ? strtotime((string) $firstRecorded) : time();
+    $dueTimestamp = strtotime('+15 days', $baseDueTs);
     $dueYearThai = (int) date('Y', $dueTimestamp) + 543;
     $dueMonthThai = $fnc->fullThaiMonth(date('m', $dueTimestamp));
     $defaultDueDateStr = date('j', $dueTimestamp) . ' ' . $dueMonthThai . ' ' . $dueYearThai;
@@ -250,6 +252,17 @@
                     $sumCurrent = (float) $currentBills->sum('totalpaid');
                     $sumOwe = (float) $oweBills->sum('totalpaid');
                     $grandTotal = (float) $item['owe_sum'];
+
+                    $rawRecorded = $item['meter_recorded_at'] ?? $latest->meter_recorded_at ?? $latest->updated_at ?? $latest->created_at ?? null;
+                    if (!empty($rawRecorded) && ($ts = strtotime((string) $rawRecorded))) {
+                        $invRecordedStr = date('j', $ts) . ' ' . $fnc->fullThaiMonth(date('m', $ts)) . ' ' . ((int) date('Y', $ts) + 543);
+                        $dueTs = strtotime('+15 days', $ts);
+                        $invDueDateStr = date('j', $dueTs) . ' ' . $fnc->fullThaiMonth(date('m', $dueTs)) . ' ' . ((int) date('Y', $dueTs) + 543);
+                    } else {
+                        $invRecordedStr = $todayThaiStr;
+                        $invDueDateStr = $defaultDueDateStr;
+                    }
+                    $meterNumberDisplay = 'TW-' . ($org->org_tambon_id_fk ?? '') . '-' . ($meter->meter_id ?? '-');
                 @endphp
 
                 <div class="bill-card">
@@ -258,18 +271,20 @@
                         <div class="col-12 bill-main p-5">
                             <div class="d-flex justify-content-between align-items-start border-bottom pb-2 mb-2">
                                 <div class="d-flex align-items-center">
-                                    <img src="{{ $orgLogo }}" alt="Logo" style="width: 48px; height: 48px; object-fit: contain;" class="mr-2"
+                                    <img src="{{ $orgLogo }}" alt="Logo" style="width: 80px; height: 80px; object-fit: contain;" class="mr-2"
                                         onerror="this.style.display='none'">
                                     <div>
                                         <div class="bill-header-title">{{ $orgDeptName }} {{ $orgName }}</div>
                                         <div class="bill-sub-text text-muted">
-                                            {{ $orgAddress }} ต.{{ $orgTambon }} อ.{{ $orgDistrict }} จ.{{ $orgProvince }} {{ $orgZipcode }} | โทร. {{ $orgPhone }}
+                                            {{ $orgAddress }} ตำบล{{ $orgTambon }}
+                                            <div>อำเภอ{{ $orgDistrict }} จังหวัด{{ $orgProvince }} {{ $orgZipcode }} </div>
+                                            <div>โทร. {{ $orgPhone }}</div>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="text-right">
                                     <span class="badge badge-dark px-2 py-1" style="font-size: 11pt;">ใบแจ้งหนี้ค่าน้ำประปา</span>
-                                    <div class="bill-sub-text mt-1">วันที่พิมพ์: {{ $todayThaiStr }}</div>
+                                    <div class="bill-sub-text mt-1">วันที่ออกใบแจ้งหนี้: {{ $invRecordedStr }}</div>
                                 </div>
                             </div>
 
@@ -280,7 +295,7 @@
                                     <div><strong>ที่อยู่:</strong> บ้านเลขที่ {{ $address }} {{ $zoneName }} ต.{{ $orgTambon }}</div>
                                 </div>
                                 <div class="col-5 text-right">
-                                    <div><strong>เลขมิเตอร์:</strong> <span class="text-primary font-weight-bold">{{ $meter->meternumber ?? '-' }}</span></div>
+                                    <div><strong>เลขมิเตอร์:</strong> <span class="text-primary font-weight-bold">{{ $meterNumberDisplay }}</span></div>
                                     <div><strong>เส้นทาง:</strong> {{ $subzoneName }} @if($meter->factory_no) | <strong>เลขโรงงาน:</strong> {{ $meter->factory_no }} @endif</div>
                                 </div>
                             </div>
@@ -339,7 +354,7 @@
 
                             <div class="d-flex justify-content-between align-items-center mt-2 bill-sub-text text-muted">
                                 <div>
-                                    โปรดชำระเงินภายในวันที่ <strong class="text-dark due-date-text">{{ $defaultDueDateStr }}</strong>
+                                    โปรดชำระเงินภายในวันที่ <strong class="text-dark due-date-text">{{ $invDueDateStr }}</strong>
                                     (หากเกินกำหนดอาจถูกระงับการใช้น้ำชั่วคราว)
                                 </div>
                                 {{-- <div>ลำดับที่ {{ $idx + 1 }}</div> --}}
@@ -418,12 +433,24 @@
                 @php
                     $meter = $item['meter'];
                     $invoices = $item['res'];
+                    $latest = $item['latest'];
                     $user = $meter?->user;
 
                     $fullName = trim(($user->prefix ?? '') . ($user->firstname ?? '-') . ' ' . ($user->lastname ?? ''));
                     $address = $meter->meter_address ?: ($user->address ?? '-');
                     $zoneName = $meter?->undertake_zone?->zone_name ?? ($user?->user_zone?->zone_name ?? '-');
                     $grandTotal = (float) $item['owe_sum'];
+
+                    $rawRecorded = $item['meter_recorded_at'] ?? $latest->meter_recorded_at ?? $latest->updated_at ?? $latest->created_at ?? null;
+                    if (!empty($rawRecorded) && ($ts = strtotime((string) $rawRecorded))) {
+                        $invRecordedStr = date('j', $ts) . ' ' . $fnc->fullThaiMonth(date('m', $ts)) . ' ' . ((int) date('Y', $ts) + 543);
+                        $dueTs = strtotime('+15 days', $ts);
+                        $invDueDateStr = date('j', $dueTs) . ' ' . $fnc->fullThaiMonth(date('m', $dueTs)) . ' ' . ((int) date('Y', $dueTs) + 543);
+                    } else {
+                        $invRecordedStr = $todayThaiStr;
+                        $invDueDateStr = $defaultDueDateStr;
+                    }
+                    $meterNumberDisplay = 'TW-' . ($org->org_tambon_id_fk ?? '') . '-' . ($meter->meter_id ?? '-');
                 @endphp
 
                 <div class="official-page">
@@ -459,7 +486,7 @@
 
                     <div class="row mt-3">
                         <div class="col-6"></div>
-                        <div class="col-6">วันที่ {{ $todayThaiStr }}</div>
+                        <div class="col-6">วันที่ {{ $invRecordedStr }}</div>
                     </div>
 
                     <div class="mt-2"><strong>เรื่อง</strong> &nbsp; ขอให้ชำระหนี้ค้างค่าน้ำประปา</div>
@@ -467,7 +494,7 @@
 
                     <div class="official-indent mt-2">
                         ตามที่ท่านเป็นผู้ใช้น้ำของ {{ $orgDeptName }}{{ $orgName }}
-                        เลขที่มิเตอร์ผู้ใช้น้ำ <b>{{ $meter->meternumber ?? '-' }}</b>
+                        เลขที่มิเตอร์ผู้ใช้น้ำ <b>{{ $meterNumberDisplay }}</b>
                         ในนามของ <b>{{ $fullName }}</b> (บ้านเลขที่ {{ $address }} {{ $zoneName }})
                         ปรากฏว่ามียอดค้างชำระและใบแจ้งหนี้ค่าน้ำประปา ดังรายละเอียดต่อไปนี้
                     </div>
@@ -518,7 +545,7 @@
                         ในการนี้ จึงขอให้ท่านโปรดติดต่อชำระค่าน้ำประปาจำนวนรวมทั้งสิ้น
                         <b>{{ number_format($grandTotal, 2) }} บาท</b>
                         ได้ที่ กองคลัง {{ $orgName }} ให้แล้วเสร็จภายในวันที่
-                        <b class="due-date-text">{{ $defaultDueDateStr }}</b>
+                        <b class="due-date-text">{{ $invDueDateStr }}</b>
                         หากพ้นกำหนดดังกล่าว กิจการประปามีความจำเป็นต้องระงับการใช้น้ำชั่วคราว
                         และจะดำเนินการจ่ายน้ำใหม่หลังจากได้รับการชำระหนี้ค้างทั้งหมดเรียบร้อยแล้ว
                     </div>
@@ -562,10 +589,14 @@
                 const qrText = $(this).val();
                 const $target = $('#' + targetId);
                 if ($target.length) {
-                    $target.empty().qrcode({
+                    $target.css({
+                        padding: '6px',
+                        background: '#ffffff',
+                        display: 'inline-block'
+                    }).empty().qrcode({
                         text: qrText,
-                        width: 90,
-                        height: 90
+                        width: 115,
+                        height: 115
                     });
                 }
             });

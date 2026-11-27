@@ -56,9 +56,13 @@ class AccessMenusController extends Controller
     {
         $apiUserCtrl = new UsersController();
         $reportCtrl = new ReportsController();
-        $org_id = Auth::user()->org_id_fk;
+        $org_id = (function_exists('getAuthOrgId') ? getAuthOrgId() : null)
+            ?? session('active_org_id')
+            ?? Auth::user()->org_id_fk;
 
-        $tw_user_infos = TwMeterInfos::where('status', 'active')->get();
+        $tw_user_infos = TwMeterInfos::where('org_id_fk', $org_id)
+            ->where('status', 'active')
+            ->get();
         $user_count_sum = $tw_user_infos->count();
         $subzone_count = 0;
 
@@ -83,10 +87,13 @@ class AccessMenusController extends Controller
 
         foreach (collect($tw_user_infos)->groupBy('undertake_subzone_id') as $key => $subzone) {
             $subzoneName = Subzone::find($key)->subzone_name ?? 'ไม่ระบุโซน';
-            $meterIds = $subzone->pluck('id');
-            $totalWaterUsed = TwInvoice::whereIn('meter_id_fk', $meterIds)->sum('water_used');
+            // ใช้ meter_id เพราะ tw_invoice.meter_id_fk เก็บค่า tw_meter_infos.meter_id
+            $meterIds = $subzone->pluck('meter_id')->filter()->values();
+            $totalWaterUsed = TwInvoice::where('org_id_fk', $org_id)
+                ->whereIn('meter_id_fk', $meterIds)
+                ->sum('water_used');
             $water_subzone_labels[] = $subzoneName;
-            $water_subzone_data[] = $totalWaterUsed;
+            $water_subzone_data[] = (float) $totalWaterUsed;
         }
 
         $water_by_subzone_data = [
@@ -94,18 +101,28 @@ class AccessMenusController extends Controller
             'data' => $water_subzone_data,
         ];
 
-        $paid_total = TwInvoice::where('status', 'paid')->sum('totalpaid');
-        $vat = TwInvoice::where('status', 'paid')->sum('vat');
+        $paid_total = TwInvoice::where('org_id_fk', $org_id)->where('status', 'paid')->sum('totalpaid');
+        $vat = TwInvoice::where('org_id_fk', $org_id)->where('status', 'paid')->sum('vat');
 
-        $budget_obj = BudgetYear::where('status', 'active')->first();
+        $budget_obj = BudgetYear::where('org_id_fk', $org_id)->where('status', 'active')->first()
+            ?? BudgetYear::where('status', 'active')->first();
         $current_budgetyear = $budget_obj ?: (object)['budgetyear_name' => '-'];
 
         $orgInfos = Organization::getOrgName($org_id);
 
-        // ดึงรอบบิลปัจจุบันที่กำลัง Active อยู่ (ดูจากฟังก์ชัน store ของคุณที่เซ็ต status = 'active' ไว้ตอนสร้างรอบบิล)
-        $current_inv_prd = InvoicePeriod::where('status', 'active')->latest('id')->first();
+        // ดึงรอบบิลปัจจุบันที่กำลัง Active อยู่ขององค์กรนี้
+        $current_inv_prd = InvoicePeriod::where('org_id_fk', $org_id)
+            ->where('status', 'active')
+            ->latest('id')
+            ->first()
+            ?? InvoicePeriod::where('status', 'active')->latest('id')->first();
         $current_inv_period_id = $current_inv_prd ? $current_inv_prd->id : null;
 
+        // รายการรอบบิลทั้งหมดในปีงบประมาณปัจจุบัน (สำหรับกราฟสะสม YTD)
+        $ytdPeriodIds = [];
+        if ($budget_obj && isset($budget_obj->id)) {
+            $ytdPeriodIds = InvoicePeriod::where('budgetyear_id', $budget_obj->id)->pluck('id')->toArray();
+        }
 
         $zones = Zone::where('org_id_fk', $org_id)->get();
         $zone_labels = [];
@@ -114,7 +131,11 @@ class AccessMenusController extends Controller
 
         foreach ($zones as $zone) {
             $queryBase = DB::table('tw_invoice')
-                ->join('tw_meter_infos', 'tw_invoice.meter_id_fk', '=', 'tw_meter_infos.id')
+                ->join('tw_meter_infos', function ($join) use ($org_id) {
+                    $join->on('tw_invoice.meter_id_fk', '=', 'tw_meter_infos.meter_id')
+                         ->where('tw_meter_infos.org_id_fk', '=', $org_id);
+                })
+                ->where('tw_invoice.org_id_fk', $org_id)
                 ->where('tw_meter_infos.undertake_zone_id', $zone->id);
 
             // กรองตามรอบบิลปัจจุบัน (ถ้ามี)
@@ -123,7 +144,7 @@ class AccessMenusController extends Controller
             }
 
             $paid_count = (clone $queryBase)->where('tw_invoice.status', 'paid')->count();
-            // สถานะค้างชำระในรอบบิล (เช่น invoice, owe หรืออื่นๆ ที่ไม่ใช่ paid และ init)
+            // สถานะค้างชำระในรอบบิล (เช่น invoice, owe)
             $unpaid_count = (clone $queryBase)->whereIn('tw_invoice.status', ['invoice', 'owe'])->count();
             $total_zone = $paid_count + $unpaid_count;
 
@@ -151,7 +172,11 @@ class AccessMenusController extends Controller
 
         foreach ($subzones as $subzone) {
             $querySubzoneBase = DB::table('tw_invoice')
-                ->join('tw_meter_infos', 'tw_invoice.meter_id_fk', '=', 'tw_meter_infos.id')
+                ->join('tw_meter_infos', function ($join) use ($org_id) {
+                    $join->on('tw_invoice.meter_id_fk', '=', 'tw_meter_infos.meter_id')
+                         ->where('tw_meter_infos.org_id_fk', '=', $org_id);
+                })
+                ->where('tw_invoice.org_id_fk', $org_id)
                 ->where('tw_meter_infos.undertake_subzone_id', $subzone->id);
 
             if ($current_inv_period_id) {
@@ -174,10 +199,11 @@ class AccessMenusController extends Controller
             'paid' => $subzone_paid_data,
             'unpaid' => $subzone_unpaid_data
         ];
-
+        // ส่งตัวแปรชื่อ $subzone_current_chart ให้ตรงกับที่ resources/views/dashboard.blade.php เรียกใช้ด้วย
+        $subzone_current_chart = $subzone_payment_chart_data;
 
         // -------------------------------------------------------------------------
-        // กราฟซับโซน: ยอดสะสมภาพรวมทั้งหมด (หรือจะกรองตามปีงบประมาณจากรอบบิลก็ได้ครับ)
+        // กราฟซับโซน: ยอดสะสมปีงบประมาณ ถึงเดือนปัจจุบัน
         // -------------------------------------------------------------------------
         $subzone_ytd_labels = [];
         $subzone_ytd_paid_data = [];
@@ -185,12 +211,17 @@ class AccessMenusController extends Controller
 
         foreach ($subzones as $subzone) {
             $queryYtdBase = DB::table('tw_invoice')
-                ->join('tw_meter_infos', 'tw_invoice.meter_id_fk', '=', 'tw_meter_infos.id')
-                ->where('tw_meter_infos.undertake_subzone_id', $subzone->id);
+                ->join('tw_meter_infos', function ($join) use ($org_id) {
+                    $join->on('tw_invoice.meter_id_fk', '=', 'tw_meter_infos.meter_id')
+                         ->where('tw_meter_infos.org_id_fk', '=', $org_id);
+                })
+                ->where('tw_invoice.org_id_fk', $org_id)
+                ->where('tw_meter_infos.undertake_subzone_id', $subzone->id)
+                ->where('tw_invoice.status', '!=', 'init');
 
-            // ถ้าต้องการดูสะสมทุกรอบบิลที่มีการเปิดใช้งาน สามารถเอาเงื่อนไขช่วงเวลาออก หรือเช็คสถานะภาพรวมได้เลย
-            // หรือถ้าต้องการกรองเฉพาะบิลที่ไม่ใช่ init
-            $queryYtdBase->where('tw_invoice.status', '!=', 'init');
+            if (!empty($ytdPeriodIds)) {
+                $queryYtdBase->whereIn('tw_invoice.inv_period_id_fk', $ytdPeriodIds);
+            }
 
             $ytd_paid_count = (clone $queryYtdBase)->where('tw_invoice.status', 'paid')->count();
             $ytd_unpaid_count = (clone $queryYtdBase)->whereIn('tw_invoice.status', ['invoice', 'owe'])->count();
@@ -226,6 +257,7 @@ class AccessMenusController extends Controller
             'orgInfos',
             'zone_chart_data',
             'subzone_payment_chart_data',
+            'subzone_current_chart',
             'subzone_ytd_chart'
         ));
     }

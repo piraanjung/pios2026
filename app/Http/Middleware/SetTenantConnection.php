@@ -22,6 +22,63 @@ class SetTenantConnection
      */
     public function handle(Request $request, Closure $next)
     {
+        // 0. ตรวจสอบการหมดอายุของ Session และการเข้าใช้งานซ้อนจากหลายอุปกรณ์ (Single-Device Check ด้วย users.remember_token)
+        if (Auth::check() && $request->hasSession() && !$request->is('logout', 'logout_staff', 'superadmin/logout')) {
+            $now = time();
+            $today = now()->toDateString();
+            $lifetimeSeconds = (int) config('session.lifetime', 120) * 60;
+            $lastActivity = $request->session()->get('last_activity_at');
+            $loggedInDate = $request->session()->get('logged_in_date');
+            $sessionDeviceToken = $request->session()->get('device_session_token');
+
+            $userId = Auth::id();
+            $centralUser = $userId
+                ? \App\Models\User::on('envsogo_main')->select(['id', 'remember_token'])->find($userId)
+                : null;
+            $dbDeviceToken = $centralUser ? $centralUser->remember_token : null;
+
+            $isLoggedInElsewhere = empty($sessionDeviceToken)
+                || empty($dbDeviceToken)
+                || !hash_equals((string) $dbDeviceToken, (string) $sessionDeviceToken);
+
+            $isExpiredByInactivity = !$lastActivity || (($now - (int) $lastActivity) > $lifetimeSeconds);
+            $isExpiredByNewDay = !$loggedInDate || ($loggedInDate !== $today);
+
+            if ($isLoggedInElsewhere || $isExpiredByInactivity || $isExpiredByNewDay) {
+                // ล้าง remember_token ใน DB เฉพาะกรณีหมดเวลาเอง (หากล็อกอินซ้อนจากเครื่องอื่น ห้ามล้าง Token ของเครื่องใหม่)
+                if (!$isLoggedInElsewhere && $userId && $sessionDeviceToken) {
+                    \App\Models\User::on('envsogo_main')
+                        ->where('id', $userId)
+                        ->where('remember_token', $sessionDeviceToken)
+                        ->update(['remember_token' => null]);
+                }
+
+                Auth::guard('web')->logoutCurrentDevice();
+                $request->session()->flush();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                \Illuminate\Support\Facades\Cookie::queue(
+                    \Illuminate\Support\Facades\Cookie::forget(config('session.cookie'))
+                );
+                \Illuminate\Support\Facades\Cookie::queue(
+                    \Illuminate\Support\Facades\Cookie::forget(Auth::guard('web')->getRecallerName())
+                );
+
+                $errorMsg = $isLoggedInElsewhere
+                    ? 'บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์หรือเบราว์เซอร์อื่น ระบบจึงออกจากเซสชันนี้โดยอัตโนมัติ'
+                    : 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่';
+
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => $errorMsg], 401);
+                }
+
+                return redirect('/')->withErrors(['username' => $errorMsg]);
+            }
+
+            $request->session()->put('last_activity_at', $now);
+        }
+
         // 1. โหลด User และสิทธิ์ (Roles/Permissions) จาก Central DB (envsogo_main) เก็บไว้ใน Memory ก่อนสลับ DB
         $user = null;
         if (Auth::check()) {
@@ -92,6 +149,18 @@ class SetTenantConnection
             }
         }
 
-        return $next($request);
+        $response = $next($request);
+
+        // ป้องกัน Browser เก็บ Cache หน้าเว็บที่ต้อง Login เพื่อไม่ให้กดย้อนกลับหรือเปิด Browser ใหม่แล้วเห็นหน้าเดิมโดยไม่ผ่าน Server
+        if (Auth::check() && method_exists($response, 'header') && !$request->expectsJson()) {
+            $contentType = $response->headers->get('Content-Type', '');
+            if (empty($contentType) || str_contains($contentType, 'text/html')) {
+                $response->headers->set('Cache-Control', 'no-cache, no-store, max-age=0, must-revalidate');
+                $response->headers->set('Pragma', 'no-cache');
+                $response->headers->set('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
+            }
+        }
+
+        return $response;
     }
 }

@@ -233,10 +233,11 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
             </td>
             <td class="text-center inf">
                 <?php
-                $date = Str::substr($item->created_at, 0, 10);
+                $rawRecordDate = $item->meter_recorded_at ?? $item->updated_at ?? $item->created_at;
+                $date = Str::substr((string) $rawRecordDate, 0, 10);
                 // echo $fnc->engDateToThaiDateFormat($date);
                 $dateArray = explode("/", $fnc->engDateToThaiDateFormat($date));
-                echo $dateArray[0]."/".$dateArray[1]."/".Str::substr($dateArray[2],2,2);
+                echo ($dateArray[0] ?? '')."/".($dateArray[1] ?? '')."/".Str::substr($dateArray[2] ?? '', 2, 2);
                 ?>
             </td>
 

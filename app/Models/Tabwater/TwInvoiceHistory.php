@@ -40,6 +40,10 @@ class TwInvoiceHistory extends Model
         'org_id_fk' // ต้องมี column นี้ใน DB ตามที่คุยกัน
     ];
 
+    protected $appends = [
+        'full_inv_no',
+    ];
+
     public function tw_meter_infos()
     {
         return $this->belongsTo(TwMeterInfos::class, 'meter_id_fk', 'meter_id');
@@ -57,6 +61,24 @@ class TwInvoiceHistory extends Model
     public function recorder()
     {
         return $this->belongsTo(User::class, 'recorder_id', 'id');
+    }
+
+    public function getFullInvNoAttribute(): string
+    {
+        $invNo = (string) ($this->attributes['inv_no'] ?? '');
+        if ($invNo !== '' && (!ctype_digit($invNo) || strlen($invNo) >= 7)) {
+            return $invNo;
+        }
+
+        $orgId = (int) ($this->attributes['org_id_fk']
+            ?? ($this->relationLoaded('tw_meter_infos') ? ($this->tw_meter_infos->org_id_fk ?? 0) : 0)
+            ?? (function_exists('getAuthOrgId') ? getAuthOrgId() : 0));
+        $periodId = (int) ($this->attributes['inv_period_id_fk'] ?? 0);
+        $budgetYearId = $periodId > 0
+            ? (int) (DB::table('invoice_period')->where('id', $periodId)->value('budgetyear_id') ?? 0)
+            : 0;
+
+        return TwInvoice::formatBudgetInvNo($budgetYearId, $orgId, (int) ($invNo ?: ($this->attributes['id'] ?? 0)));
     }
     // ----------------------------------------------------------------------
     // ฟังก์ชัน Generate Invoice No (ปรับปรุงใหม่)

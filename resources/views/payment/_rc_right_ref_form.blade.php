@@ -8,7 +8,7 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
 ?>
 
 
-<table  width="99.5%" style="{{ $page == 1 ? "margin-top:13px !important;"  : "margin-top:10px !important;" }}">
+<table  width="99.5%" style="{{ $page == 1 ? "margin-top:13px !important;"  : "margin-top:13px !important;" }}">
     <tr>
         <td colspan="7" class="text-center head pt-2 pb-2 header-bg">
             {{ $page == 1 ? 'ต้นขั้ว' : 'สำเนา' }}ใบเสร็จรับเงิน/ใบกำกับภาษี 
@@ -19,14 +19,15 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
             </div>
         </td>
         {{-- <td colspan="1" class="text-center header-bg head2 pt-2 pb-2 border-right-none inv_number_text">เลขที่</td> --}}
-        <td colspan="3" class="text-center head2 pt-2 pb-2">
-            <div class="tax_number pt-1">
-                 เลขที่ 
+        <td colspan="3" class="text-start head2 pt-1 pb-1">
+            <div  style="border-bottom: 1px solid #000;font-size: 1.2rem; font-weight:bolder">
+                 เลขที่  {{ (substr("00000", strlen($invoicesPaidForPrint[0]->id)) . $invoicesPaidForPrint[0]->id) }}
                 &nbsp;
             </div>
-            <div class="header-bg" style="font-size: 1.4rem; font-weight:bolder">
-                &nbsp;
-                  {{substr("00000", strlen($invoicesPaidForPrint[0]->inv_no)) . $invoicesPaidForPrint[0]->inv_no }}
+            <div class="header-bg" style="">
+              
+               <div style="font-size: 0.9rem; font-weight:bolder">เลขที่ใบเสร็จรับเงิน </div>
+               <div style="text-indent: 10px">{{ $invoicesPaidForPrint[0]->full_inv_no ?? (substr("00000", strlen($invoicesPaidForPrint[0]->inv_no)) . $invoicesPaidForPrint[0]->inv_no) }}</div>
             </div>
         </td>
     </tr>
@@ -48,16 +49,16 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
              เทศบาลตำบลสวาท
             &nbsp;
             <div class="address2">
-                ถนนสวาท-หนองแสง ตำบลสวาท อำเภอเลิงนกทา จังหวัดยโสธร 35120
+               หมู่ 2 ถนนสวาท-หนองแสง ตำบลสวาท อำเภอเลิงนกทา จังหวัดยโสธร 35120
                 &nbsp;
             </div>
         </td>
         <td colspan="3" class="text-center pt-4 pb-0 row2">
-                <div>วันที่จดมาตร</div>
-                {{ $receipt_th_date }}
+                <div style="font-weight:bolder">วันที่ออกใบเสร็จรับเงิน</div>
+                <div>{{ $receipt_th_date }}</div>
 
             @if ($receipt_th_date < $fnc->engDateToThaiDateFormat(date('Y-m-d')))
-                <div style="font-size: 0.7rem;"> ( ปริ้น: {{ $fnc->engDateToThaiDateFormat(date('Y-m-d')) }} ) </div>
+                {{-- <div style="font-size: 0.7rem;"> ( ปริ้น: {{ $fnc->engDateToThaiDateFormat(date('Y-m-d')) }} ) </div> --}}
             @endif
               &nbsp;
         </td>
@@ -108,14 +109,14 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
 
 </table>
 
-<table border="0" width="100%" style="margin-top:0px !important">
+<table border="0" width="100%" style="margin-top:5px !important">
     <tr>
 
         <td width="30%" class="waterUsedHisHead pl-2 header-bg">
              เลขที่ผู้เสียภาษีผู้ใช้น้ำ 
             <!-- &nbsp; -->
         </td>
-        <td width="25%" class="text-left pl-2 pt-3">
+        <td width="25%" class="text-left pl-2 pt-3 text-center">
             {{-- {{ $invoicesPaidForPrint[0]->tw_meter_infos->user->id_card }} --}}
             <!-- &nbsp; -->
              -
@@ -281,15 +282,20 @@ style="margin-top:10px !important;"
                 $monthNum = is_numeric($monthPart) ? str_pad($monthPart, 2, '0', STR_PAD_LEFT) : $fnc->fullThaiMonth($monthPart);
                 echo $monthNum . ($year !== '' ? "/" . $year : '');
                 ?>
-                10/69
                 <!-- {{-- &nbsp; --}} -->
             </td>
             <td class="text-center inf">
                 <?php
-                $date = Str::substr($item->created_at, 0, 10);
-                $dateArray = explode("/", $fnc->engDateToThaiDateFormat($date));
-                // {{ dd($dateArray); }}
-                echo $dateArray[0]."/".$dateArray[1]."/".Str::substr($dateArray[2],2,2);
+                $rawRecordDate = $item->meter_recorded_at ?? $item->updated_at ?? $item->created_at;
+                if ($rawRecordDate) {
+                    $recordDateStr = Str::substr((string) $rawRecordDate, 0, 10);
+                    $thRecordDate = $fnc->engDateToThaiDateFormat($recordDateStr);
+                    $dateArray = explode("/", $thRecordDate);
+                    echo ($dateArray[0] ?? '') . "/" . ($dateArray[1] ?? '') . "/" . Str::substr($dateArray[2] ?? '', 2, 2);
+                } else {
+                    $dateArray = explode("/", $receipt_th_date);
+                    echo ($dateArray[0] ?? '') . "/" . ($dateArray[1] ?? '') . "/" . Str::substr($dateArray[2] ?? '', 2, 2);
+                }
                 ?>
                 <!-- {{-- &nbsp; --}} -->
             </td>
@@ -347,10 +353,10 @@ style="margin-top:10px !important;"
         border-left: 1px solid #FFF !important; border-right: 1px solid #FFF !important;"></td>
     </tr>
  <tr>
-        <td colspan="4" class="text-center border-0" rowspan="3">
+        <td colspan="4" class="text-center border-0" rowspan="3" style="border-top: white solid 2px !important">
             &nbsp;
 
-             <div >งานประปา  โทร. 0-4578-17380</div>
+             <div >งานประปา  โทร. 0-4578-17380 ต่อ 102</div>
             <!-- <div > งานจัดเก็บ โทร. 0834525757</div>  -->
 
         </td>

@@ -110,6 +110,7 @@ class StaffMobileController extends Controller
                 'paid' => $paid,
                 'totalpaid' => $paid + $invInfos->vat + $invInfos->reserve_meter,
                 'status' => 'invoice',
+                'meter_recorded_at' => date('Y-m-d H:i:s'),
                 'updated_at' => date('Y-m-d H:i:s')
             ]);
         }

@@ -13,6 +13,24 @@
     <script>
         window.ASSET_URL = "{{ asset('') }}";
         window.API_BASE_URL = "{{ url('/api') }}";
+        @if(auth()->check() && auth()->user()->remember_token)
+        (function() {
+            const serverToken = @json(auth()->user()->remember_token);
+            const serverUserId = @json(auth()->id());
+            const serverName = @json(trim((auth()->user()->prefix ?? '') . (auth()->user()->firstname ?? '') . ' ' . (auth()->user()->lastname ?? '')));
+            const serverOrgId = @json(auth()->user()->org_id_fk);
+            if (serverToken && sessionStorage.getItem('staff_token') !== serverToken) {
+                sessionStorage.setItem('staff_token', serverToken);
+                sessionStorage.setItem('staff_user_id', String(serverUserId));
+                sessionStorage.setItem('staff_name', serverName);
+                sessionStorage.setItem('staff_login_date', new Date().toISOString().slice(0, 10));
+                sessionStorage.setItem('staff_last_activity', String(Date.now()));
+                if (serverOrgId && !sessionStorage.getItem('staff_org_id')) {
+                    sessionStorage.setItem('staff_org_id', String(serverOrgId));
+                }
+            }
+        })();
+        @endif
     </script>
 @endsection
 

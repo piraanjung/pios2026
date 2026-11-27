@@ -58,31 +58,57 @@
 
     {{-- Search Section --}}
     <div class="row justify-content-center mb-4">
-        <div class="col-lg-8 col-md-10 col-12">
+        <div class="col-lg-10 col-md-11 col-12">
             <div class="card card-body shadow-sm">
-                <h6 class="mb-2"><i class="fa fa-search me-2"></i>ค้นหา : ชื่อ, ที่อยู่, เลขมิเตอร์</h6>
+                <h6 class="mb-2"><i class="fa fa-search me-2"></i>ค้นหาใบเสร็จรับเงิน : รอบบิล / เลขใบเสร็จ / ชื่อผู้ใช้น้ำ</h6>
                 <form action="{{ route('payment.search') }}" method="POST" id="searchform">
                     @csrf
-                    <select class="js-example-basic-single form-control" name="user_info" data-placeholder="-- เลือกผู้ใช้น้ำ --">
-                        <option value="" {{ request('user_info') === null || request('user_info') === '' || request('user_info') === 'all' ? 'selected' : '' }}>
-                            -- เลือกผู้ใช้น้ำ --
-                        </option>
-                        <option value="all" {{ request('user_info') === 'all' ? 'selected' : '' }}>
-                            ทั้งหมด
-                        </option>
-                        @foreach ($users as $user)
-                            @foreach ($user->usermeterinfos as $usermeterinfo)
-                                <option value="{{ $usermeterinfo->meter_id }}" 
-                                    {{ request('user_info') == $usermeterinfo->meter_id ? 'selected' : '' }}>
-                                    
-                                    {{ $user->prefix . $user->firstname . ' ' . $user->lastname }} 
-                                    [บ้านเลขที่ {{ $user->address }} {{ optional($user->user_zone)->zone_name }}]
-                                    - [มิเตอร์: {{ $usermeterinfo->meternumber }}]
-
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label text-xs mb-1">รอบบิล (inv_period)</label>
+                            <select class="form-control" name="inv_period_id_fk">
+                                <option value="all">-- ทุกรอบบิล --</option>
+                                @foreach ($inv_periods ?? [] as $prd)
+                                    <option value="{{ $prd->id }}" {{ request('inv_period_id_fk') == $prd->id ? 'selected' : '' }}>
+                                        {{ $prd->inv_p_name }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label text-xs mb-1">เลขใบเสร็จ (inv_no)</label>
+                            <input type="text" class="form-control" name="inv_no" value="{{ request('inv_no') }}"
+                                placeholder="เช่น 339 หรือ SWAT17000339">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-xs mb-1">ชื่อ / ที่อยู่ / เลขมิเตอร์</label>
+                            <select class="js-example-basic-single form-control" name="user_info" data-placeholder="-- เลือกผู้ใช้น้ำ --">
+                                <option value="" {{ request('user_info') === null || request('user_info') === '' || request('user_info') === 'all' ? 'selected' : '' }}>
+                                    -- เลือกผู้ใช้น้ำ --
                                 </option>
-                            @endforeach
-                        @endforeach
-                    </select>
+                                <option value="all" {{ request('user_info') === 'all' ? 'selected' : '' }}>
+                                    ทั้งหมด
+                                </option>
+                                @foreach ($users as $user)
+                                    @foreach ($user->usermeterinfos as $usermeterinfo)
+                                        <option value="{{ $usermeterinfo->meter_id }}" 
+                                            {{ request('user_info') == $usermeterinfo->meter_id ? 'selected' : '' }}>
+                                            
+                                            {{ $user->prefix . $user->firstname . ' ' . $user->lastname }} 
+                                            [บ้านเลขที่ {{ $user->address }} {{ optional($user->user_zone)->zone_name }}]
+                                            - [มิเตอร์: {{ $usermeterinfo->meternumber }}]
+
+                                        </option>
+                                    @endforeach
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary w-100 mb-0">
+                                <i class="fa fa-search me-1"></i> ค้นหา
+                            </button>
+                        </div>
+                    </div>
                 </form>
 
                 <script>
@@ -204,7 +230,7 @@
                                     <div class="card-header bg-light p-3">
                                         <div class="d-flex justify-content-between align-items-center flex-wrap">
                                             <div>
-                                                <h6 class="mb-0 text-primary"><i class="fas fa-file-invoice-dollar me-1"></i> ใบเสร็จเลขที่: {{ $acc_trans_id }}</h6>
+                                                <h6 class="mb-0 text-primary"><i class="fas fa-file-invoice-dollar me-1"></i> ใบเสร็จเลขที่: {{ $group[0]['full_inv_no'] ?? $group[0]['inv_no'] ?? $acc_trans_id }}</h6>
                                                 <small class="text-muted">วันที่ชำระ: {{ date('d/m/Y', strtotime($group[0]['updated_at'])) }}</small>
                                             </div>
                                             <div class="d-flex gap-2 mt-2 mt-sm-0">
@@ -253,7 +279,7 @@
                                                                     <i class="fas fa-check-circle text-success text-xs"></i>
                                                                 @endif
                                                             </td>
-                                                            <td class="text-center font-weight-bold">{{ $invoice['id'] }}</td>
+                                                            <td class="text-center font-weight-bold">{{ $invoice['full_inv_no'] ?? $invoice['inv_no'] ?? $invoice['id'] }}</td>
                                                             <td>
                                                                 <span class="badge badge-dot me-4">
                                                                     <i class="bg-info"></i>

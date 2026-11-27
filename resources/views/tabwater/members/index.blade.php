@@ -105,7 +105,7 @@
                             </small> 
                         </td> 
                         <!-- เขตจัดเก็บหลัก --> 
-                        <td>{{ $user->user_zone->zone_name ?? '-' }}</td> 
+                        <td>{{ $user->usermeterinfos->first()?->undertake_zone?->zone_name ?? ($user->user_zone->zone_name ?? '-') }}</td> 
                         <!-- จำนวนมิเตอร์ทั้งหมด --> 
                         <td class="text-center"> 
                             <span class="badge rounded-pill bg-primary-subtle text-primary fw-bold px-3 py-2"> 
@@ -119,10 +119,10 @@
                                 <div class="border rounded-3 p-2 bg-light d-flex align-items-center justify-content-between gap-2 shadow-sm" style="min-width: 180px;"> 
                                     <div> 
                                         <div class="fw-bold text-primary small"> 
-                                            <i class="fas fa-tachometer-alt me-1"></i> {{ $meter->meternumber }} 
+                                            <i class="fas fa-tachometer-alt me-1"></i> {{ $meter->meternumber }} <span class="text-muted small">{{ $meter->submeter_name != '' ? '(' . $meter->submeter_name . ')' : '' }}</span>
                                         </div> 
                                         <div class="text-muted" style="font-size: 0.75rem;"> 
-                                            {{ $meter->meter_type->name ?? $meter->meter_type->meter_type_name ?? 'ทั่วไป' }} (ล่าสุด: {{ number_format($meter->last_meter_recording) }}) 
+                                            {{ $meter->meter_type->name ?? $meter->meter_type->meter_type_name ?? 'ทั่วไป' }} (เลขมิเตอร์ล่าสุด: {{ number_format($meter->last_meter_recording) }})
                                         </div> 
                                     </div> 
                                     <!-- ปุ่มกดเข้าไปแก้ไข/จัดการมิเตอร์เครื่องนี้ --> 

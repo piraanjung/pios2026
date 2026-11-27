@@ -388,17 +388,17 @@
                     </div>
                 </li>
                 @if ($isTabwaterOrSuper)
-            <li class="nav-item mt-3">
+            {{-- <li class="nav-item mt-3">
                 <h6 class="ps-4 ms-2 text-uppercase text-xs font-weight-bolder opacity-6">ระบบประปา</h6>
-            </li>
+            </li> --}}
             @php
                 $meterOpen =$is('admin.metertype.*', 'admin.meter_rates.*');
             @endphp
             <li class="nav-item">
                 <a data-bs-toggle="collapse" href="#meterTypes" class="nav-link {{ $meterOpen ? 'active' : '' }}" aria-controls="meterTypes" role="button" aria-expanded="{{ $meterOpen ? 'true' : 'false' }}">
-                    <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
+                    {{-- <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                         <i class="fas fa-traffic-light text-dark text-sm"></i>
-                    </div>
+                    </div> --}}
                     <span class="nav-link-text ms-1">ประเภทมิเตอร์</span>
                 </a>
                 <div class="collapse {{ $meterOpen ? 'show' : '' }}" id="meterTypes">
@@ -420,9 +420,9 @@
             </li>
             <li class="nav-item">
                 <a class="nav-link {{ $is('admin.pricing_types.*') ? 'active' : '' }}" href="{{ route('admin.pricing_types.index') }}">
-                    <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
+                    {{-- <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                         <i class="fas fa-credit-card text-dark text-sm"></i>
-                    </div>
+                    </div> --}}
                     <span class="nav-link-text ms-1">ประเภทการชำระเงิน</span>
                 </a>
             </li>

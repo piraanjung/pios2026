@@ -59,6 +59,12 @@
         background: var(--flat-card-bg); 
         margin-bottom: 1.5rem; 
         overflow: hidden; 
+        scroll-margin-top: 24px;
+        transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    } 
+    .material-card.card-target-active {
+        border: 2px solid var(--flat-accent) !important;
+        box-shadow: 0 0 0 4px rgba(41, 128, 185, 0.15) !important;
     } 
     
     .card-header-custom { 
@@ -324,13 +330,53 @@
 
 @section('script') 
 <script> 
-    // Smooth scroll for nav links & active toggling
-    document.querySelectorAll('a[href^="#"]').forEach(anchor => { 
+    // Smooth scroll for nav links & active toggling (รองรับ PerfectScrollbar บน .main-content ใน Windows)
+    function scrollToCardTarget(targetEl) {
+        if (!targetEl) return;
+
+        var mainContent = document.querySelector('.main-content');
+        var offsetPadding = 20;
+
+        if (mainContent && (mainContent.classList.contains('ps') || mainContent.scrollHeight > mainContent.clientHeight)) {
+            var containerRect = mainContent.getBoundingClientRect();
+            var targetRect = targetEl.getBoundingClientRect();
+            var startTop = mainContent.scrollTop;
+            var targetTop = Math.max(0, startTop + (targetRect.top - containerRect.top) - offsetPadding);
+            var distance = targetTop - startTop;
+            var duration = 350;
+            var startTime = null;
+
+            function step(timestamp) {
+                if (!startTime) startTime = timestamp;
+                var progress = Math.min((timestamp - startTime) / duration, 1);
+                var ease = 1 - Math.pow(1 - progress, 3);
+                mainContent.scrollTop = startTop + (distance * ease);
+                mainContent.dispatchEvent(new Event('scroll'));
+                if (progress < 1) {
+                    window.requestAnimationFrame(step);
+                }
+            }
+            window.requestAnimationFrame(step);
+        }
+
+        // Fallback สำหรับกรณีที่ scroll อยู่ที่ window/document
+        var winTargetTop = targetEl.getBoundingClientRect().top + window.pageYOffset - offsetPadding;
+        window.scrollTo({ top: Math.max(0, winTargetTop), behavior: 'smooth' });
+    }
+
+    document.querySelectorAll('#v-pills-tab a[href^="#"]').forEach(anchor => { 
         anchor.addEventListener('click', function (e) { 
             e.preventDefault(); 
             document.querySelectorAll('.nav-pills-custom .nav-link').forEach(nav => nav.classList.remove('active')); 
             this.classList.add('active'); 
-            document.querySelector(this.getAttribute('href')).scrollIntoView({ behavior: 'smooth', block: 'start' }); 
+
+            var targetSelector = this.getAttribute('href');
+            var targetEl = targetSelector ? document.querySelector(targetSelector) : null;
+            if (targetEl) {
+                document.querySelectorAll('.material-card').forEach(card => card.classList.remove('card-target-active'));
+                targetEl.classList.add('card-target-active');
+                scrollToCardTarget(targetEl);
+            }
         }); 
     }); 
 

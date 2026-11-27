@@ -30,15 +30,29 @@
                 <tbody>
                     @foreach ($periods as $index => $period)
                         @php
-                            // ตัวอย่างการคำนวณเงื่อนไขล่วงหน้า 10 วัน
-                            // $period->startdate คือวันที่เริ่มต้นของรอบบิลนั้น (เช่น 2026-11-01)
-                            $startDate = \Carbon\Carbon::parse($period->startdate);
-                            $daysUntilStart = \Carbon\Carbon::now()->diffInDays($startDate, false);
-                            // diffInDays แบบ false จะให้ค่าติดลบถ้าผ่านวันนั้นมาแล้ว และเป็นบวกถ้ายังไม่ถึง
+                            $startDate = \Carbon\Carbon::parse($period->startdate)->startOfDay();
+                            $endDate = \Carbon\Carbon::parse($period->enddate)->startOfDay();
+                            $today = \Carbon\Carbon::now()->startOfDay();
 
-                            // เงื่อนไขการแสดงปุ่ม:
-                            // 1. ถ้ายังไม่สร้างบิล และ (เป็นเดือน active หรือ เหลือเวลาอีก <= 10 วันจะถึงรอบนี้)
-                            $canShowButton = !$period->is_generated && ($period->status == 'active' || ($daysUntilStart <= 10 && $daysUntilStart >= 0));
+                            // รอบบิลก่อนหน้าในตาราง
+                            $prevPeriod = $index > 0 ? $periods[$index - 1] : null;
+
+                            // 1. เป็นรอบบิลที่ status == 'inactive' ที่อยู่ต่อจากรอบบิลที่ status == 'active'
+                            $isNextInactiveAfterActive = ($period->status === 'inactive')
+                                && ($prevPeriod && $prevPeriod->status === 'active');
+
+                            // 2. อยู่ในช่วงก่อนหมดเดือนของรอบบิล inactive นั้น 20 วัน (ตั้งแต่วันสิ้นเดือนย้อนหลัง 20 วันเป็นต้นไป: $daysUntilEnd <= 20)
+                            $daysUntilEnd = $today->diffInDays($endDate, false);
+                            $isBeforeMonthEnd20Days = ($daysUntilEnd <= 20);
+
+                            // เงื่อนไขการแสดงปุ่มสร้างใบแจ้งหนี้:
+                            // - ยังไม่ได้สร้างใบแจ้งหนี้ (!is_generated)
+                            // - และ (เป็นรอบบิล inactive ที่ต่อจากรอบบิล active และถึงช่วงก่อนหมดเดือนของรอบบิลนั้น 20 วัน
+                            //        หรือเป็นรอบบิล active รอบแรกที่ยังไม่ได้สร้างใบแจ้งหนี้)
+                            $canShowButton = !$period->is_generated && (
+                                ($isNextInactiveAfterActive && $isBeforeMonthEnd20Days)
+                                || ($period->status === 'active')
+                            );
                         @endphp
 
                         <tr>
@@ -57,6 +71,7 @@
                                 @endif
                             </td>
                             <td class="text-center">
+                               
                                 @if ($period->is_generated)
                                     <a href="#" class="btn btn-info btn-sm">
                                         <i class="fa fa-search"></i> ดูรายละเอียด

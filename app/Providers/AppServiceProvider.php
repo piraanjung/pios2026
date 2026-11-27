@@ -37,7 +37,12 @@ class AppServiceProvider extends ServiceProvider
     public function boot()
     {
         Schema::defaultStringLength(191);
-        if (config('app.env') !== 'local') {
+        if (
+            config('app.env') !== 'local' ||
+            request()->header('x-forwarded-proto') === 'https' ||
+            request()->server('HTTP_X_FORWARDED_PROTO') === 'https' ||
+            str_contains((string) request()->getHost(), 'ngrok')
+        ) {
             URL::forceScheme('https');
         }
 

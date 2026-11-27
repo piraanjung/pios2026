@@ -4,7 +4,7 @@
 
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"
         integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=" crossorigin="anonymous"></script>
-    <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/versions/2.22.3/sdk.js"></script>
+    <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
     <script src="https://unpkg.com/axios@1.6.7/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
@@ -618,9 +618,13 @@
                             maxlength="13" required>
                     </div>
                     <button type="submit" class="btn btn-primary w-100 btn-lg">ค้นหาด้วยเลขบัตรประชาชน</button>
-                    {{-- <button type="button" onclick="goToStep('phone')"
+                    <button type="button" onclick="goToStep('phone')"
                         class="btn btn-link w-100 text-muted mt-2 btn-sm text-decoration-none">ย้อนกลับไปกรอกเบอร์โทร</button>
-                    --}}
+                    <div class="text-center mt-2 pt-2 border-top border-light">
+                        <button type="button" onclick="newUser()" class="btn btn-outline-primary btn-sm px-4 rounded-pill">
+                            <i class="bi bi-person-plus-fill me-1"></i> ลงทะเบียนผู้ใช้ใหม่
+                        </button>
+                    </div>
                 </form>
             </div>
 
@@ -823,9 +827,23 @@
             </div>
         </div>
     </div>
+@endsection
+
+@section('script')
+    <!-- โหลด Full jQuery ทับ jQuery Slim ของ layouts.print เพื่อให้ใช้งาน $.ajax, $.get, $.post ได้ครบถ้วน -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"
+        integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 
     <script>
+        $.ajaxSetup({
+            headers: {
+                'X-CSRF-TOKEN': "{{ csrf_token() }}",
+                'ngrok-skip-browser-warning': 'true'
+            }
+        });
+
         let currentLineUserId = null;
         let currentLineUserImage = null;
         let userInputPhone = null;
@@ -855,80 +873,93 @@
 
                 await liff.init({ liffId });
                 if (!liff.isLoggedIn()) {
-                    console.log('xx')
+                    const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+                    if (isLocalhost) {
+                        // กรณีเปิดผ่าน http://localhost:8000/lineliff โดยตรง (ไม่ใช่ https:// ของ ngrok ที่ตั้งไว้ใน LINE Developers Console)
+                        // LINE OAuth จะไม่อนุญาต redirect_uri ที่เป็น http://localhost หาก Endpoint URL ใน LINE Console เป็น https://ngrok
+                        currentLineUserId = 'LOCAL_TEST_' + Date.now();
+                        goToStep('phone');
+                        Swal.fire({
+                            icon: 'info',
+                            title: 'โหมดทดสอบบน Localhost',
+                            html: 'คุณกำลังเปิดผ่าน <code>' + window.location.origin + '</code><br>' +
+                                  'หากต้องการล็อกอินผ่าน LINE จริง กรุณาเปิดผ่านลิงก์ <b>https://...ngrok-free.app/lineliff</b> ที่ตรงกับ Endpoint URL ใน LINE Developers Console<br><br>' +
+                                  '<small class="text-muted">หรือกด "ทดสอบต่อบน Localhost" เพื่อกรอกเบอร์โทรทดสอบระบบได้ทันที</small>',
+                            showCancelButton: true,
+                            confirmButtonText: 'ทดสอบต่อบน Localhost',
+                            cancelButtonText: 'บังคับ LINE Login'
+                        }).then((res) => {
+                            if (res.dismiss === Swal.DismissReason.cancel) {
+                                liff.login({ redirectUri: window.location.href });
+                            }
+                        });
+                        return;
+                    }
 
-                    liff.login();
+                    liff.login({ redirectUri: window.location.href });
                     return;
                 }
 
                 profile = await liff.getProfile();
-                console.log('profile', profile)
+                console.log('profile', profile);
 
                 currentLineUserId = profile.userId;
-                console.log('currentLineUserId', currentLineUserId)
-                // ป้องกัน Error กรณีผู้ใช้งานไม่ได้ตั้งรูปโปรไฟล์ใน LINE (pictureUrl จะเป็น undefined)
                 if (profile.pictureUrl) {
                     currentLineUserImage = profile.pictureUrl.replace("https://profile.line-scdn.net/", "");
                 } else {
                     currentLineUserImage = null;
                 }
 
-                // ส่งไปเช็คที่หลังบ้านก่อนเป็นอันดับแรกว่า Line ID นี้เคยผูกบัญชีไปหรือยัง
-                // อ่าน Query Parameter จาก URL ว่ามาจากปุ่มไหน (?page=report หรือ ?page=login)
                 const urlParams = new URLSearchParams(window.location.search);
                 const page = urlParams.get('page');
 
-                if (page === 'report') {
-                    // หน้าแจ้งเหตุ: เช็กเพื่อ Auto-fill ข้อมูลสมาชิก (ถ้าไม่ใช่สมาชิกก็เปิดให้แจ้งเหตุแบบ Guest ได้)
+                if (page === 'report' && typeof checkUserForReportForm === 'function') {
                     checkUserForReportForm(currentLineUserId);
                 } else {
-                    // หน้าเช็กสิทธิ์/เข้าสู่ระบบเดิม
                     checkExistingLineUser(currentLineUserId);
                 }
 
             } catch (error) {
                 console.error("LIFF Initialization failed", error);
-                Swal.fire('เกิดข้อผิดพลาด', 'ไม่สามารถเชื่อมต่อ LINE SDK ได้: ' + error.message, 'error');
+                // กรณีเปิดทดสอบผ่าน Browser หรือ ngrok ที่ยังไม่ได้ผูก Endpoint ใน LINE Console ให้สามารถทดสอบขั้นตอนยืนยันเบอร์โทรต่อได้
+                goToStep('phone');
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'โหมดทดสอบ / เชื่อมต่อ LINE LIFF ไม่สำเร็จ',
+                    text: 'รายละเอียด: ' + (error.message || error) + ' (คุณยังสามารถกรอกเบอร์โทรศัพท์เพื่อเข้าใช้งานต่อได้)',
+                    confirmButtonText: 'ตกลง'
+                });
             }
         }
 
         // 2. ฟังก์ชันตรวจสอบว่า LINE ID นี้ผูกกับ Account ไหนในฐานข้อมูลหรือยัง
         function checkExistingLineUser(lineId) {
             $.ajax({
-                url: "{{ url('api/line/check-user') }}", // 👈 ตรวจสอบ URL ของ Route ให้ตรงกัน
+                url: "/api/line/check-user",
                 type: "POST",
                 data: {
                     _token: "{{ csrf_token() }}",
                     line_user_id: lineId
                 },
                 success: function (response) {
-                    console.log('res', response)
-                    if (response.status === 'found') {
-                        console.log('response.organization_list', response)
-                        // หากเคยลงทะเบียนและผูก Line ID ไว้แล้ว นำไปสเต็ปเลือกองค์กรเลย
-                        if (Object.keys(response.organization_list).length > 1) {
-
+                    console.log('res', response);
+                    if (response.status === 'found' && Array.isArray(response.organization_list) && response.organization_list.length > 0) {
+                        if (response.organization_list.length > 1) {
                             renderOrganizationList(response.organization_list);
                             goToStep('select-org');
                         } else {
-                            pref_id = response.organization_list[0].pref_id;
-                            orgId = response.organization_list[0].id;
-                            if (Object.keys(response.organization_list).length === 1) {
-                                window.location.href = "{{ url('/line/dashboard') }}/" + pref_id + "/" + orgId;
-
-                            } else {
-                                selectOrganization(userId, orgId, org_name)
-                            }
-
+                            const pref_id = response.organization_list[0].pref_id;
+                            const orgId = response.organization_list[0].id;
+                            window.location.href = "/line/dashboard/" + pref_id + "/" + orgId;
                         }
                     } else {
-                        // เป็นผู้ใช้ที่เข้ามาครั้งแรกหรือยังไม่ได้ผูก Line ID -> ไปหน้าสเต็ปกรอกเบอร์
-                        console.log('phone')
-                        goToStep('idcard');
+                        // เป็นผู้ใช้ที่เข้ามาครั้งแรกหรือยังไม่ได้ผูก Line ID -> ไปหน้าสเต็ปกรอกเบอร์โทรศัพท์
+                        goToStep('phone');
                     }
                 },
-                error: function () {
-                    Swal.fire('Error', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์หลักได้', 'error');
+                error: function (xhr) {
+                    console.error('check-user error:', xhr);
+                    goToStep('phone');
                 }
             });
         }
@@ -940,7 +971,7 @@
 
             Swal.showLoading();
             $.ajax({
-                url: "{{ url('api/line/verify-user') }}",
+                url: "/api/line/verify-user",
                 type: "POST",
                 data: {
                     _token: "{{ csrf_token() }}",
@@ -952,7 +983,7 @@
                     Swal.close();
                     if (response.status === 'found') {
                         Swal.fire('สำเร็จ', 'ผูกบัญชีผู้ใช้งานเรียบร้อย', 'success');
-                        renderOrganizationList(response.organization_list);
+                        renderOrganizationList(response.organization_list || []);
                         goToStep('select-org');
                     } else if (response.status === 'ask_id_card') {
                         // ไม่เจอเบอร์โทร -> ไป Step 2 (ID Card Fallback)
@@ -973,25 +1004,24 @@
 
             Swal.showLoading();
             $.ajax({
-                url: "{{ url('api/line/verify-user') }}",
+                url: "/api/line/verify-user",
                 type: "POST",
                 data: {
                     _token: "{{ csrf_token() }}",
-                    phone: userInputPhone, // ส่งเบอร์โทรใหม่ที่กรอกในขั้นแรกไปอัปเดตด้วย
+                    phone: userInputPhone,
                     id_card: idCard,
                     line_user_id: currentLineUserId,
                     line_user_image: currentLineUserImage
-
                 },
                 success: function (response) {
                     Swal.close();
                     if (response.status === 'found_and_updated') {
                         Swal.fire('สำเร็จ', 'อัปเดตข้อมูลและผูกบัญชีใหม่เรียบร้อย', 'success');
-                        renderOrganizationList(response.organization_list);
+                        renderOrganizationList(response.organization_list || []);
                         goToStep('select-org');
                     } else if (response.status === 'go_to_register') {
                         // ไม่พบข้อมูลอะไรเลยจริงๆ -> ให้สมัครใหม่
-                        goToStep('register-notice');
+                        newUser();
                     }
                 },
                 error: function () {
@@ -1002,25 +1032,23 @@
         });
 
         // 5. เรนเดอร์รายการองค์กร (Multi-organization UI)
-        // 1. ปรับการ Render เพื่อให้ส่งค่า prefId เข้าไปในฟังก์ชันคลิกด้วย
         function renderOrganizationList(organizations) {
             let container = $('#org-list-container');
             container.empty();
 
-            if (organizations.length === 0) {
+            if (!organizations || organizations.length === 0) {
                 container.append('<div class="text-center text-danger p-3">ไม่พบองค์กรที่ท่านสังกัด กรุณาติดต่อเจ้าหน้าที่</div>');
                 return;
             }
 
             organizations.forEach(function (org) {
-                // org.pref_id จะได้มาจากการ Join ตารางใน Controller
                 let buttonHtml = `
                         <button type="button" 
-                            onclick="selectOrganization(${org.pref_id}, ${org.id}, '${org.org_name}')" 
+                            onclick="selectOrganization(${org.pref_id}, ${org.id}, '${(org.org_name || '').replace(/'/g, "\\'")}')" 
                             class="btn btn-info btn-block mb-3">
                             <div>
                                 <i class="fa fa-circle-user"></i>
-                                <span class="fw-bold">${org.org_type}${org.org_name}</span>
+                                <span class="fw-bold">${org.org_type || ''}${org.org_name || ''}</span>
                             </div>
                             <i class="fa-solid fa-circle-arrow-right"></i>
                         </button>
@@ -1029,8 +1057,7 @@
             });
         }
 
-        // 2. ปรับฟังก์ชัน selectOrganization ให้รับค่า prefId และทำการ Redirect ไปยังตำแหน่งใหม่
-        function selectOrganization(userId, orgId, orgName) {
+        function selectOrganization(prefId, orgId, orgName) {
             Swal.fire({
                 title: 'ยืนยันการเข้าใช้งาน',
                 text: `คุณต้องการเข้าใช้งานระบบของ "${orgName}" ใช่หรือไม่?`,
@@ -1041,14 +1068,12 @@
                 cancelButtonText: 'ยกเลิก'
             }).then((result) => {
                 if (result.isConfirmed) {
-                    // ส่งข้อมูลไปเซ็ต Session หลังบ้าน
-                    $.post("{{ url('api/line/set-session-org') }}", {
+                    $.post("/api/line/set-session-org", {
                         _token: "{{ csrf_token() }}",
                         org_id: orgId,
-                        userId: userId
-                    }).done(function (data) {
-                        // 🚀 พารีไดเร็กต์ไปยังหน้า Dashboard พร้อมส่งค่า pref_id และ org_id ผ่าน URL ตามที่คุณต้องการ
-                        window.location.href = "{{ url('/line/dashboard') }}/" + userId + "/" + orgId;
+                        userId: prefId
+                    }).done(function () {
+                        window.location.href = "/line/dashboard/" + prefId + "/" + orgId;
                     }).fail(function () {
                         Swal.fire('ผิดพลาด', 'ไม่สามารถบันทึกเซสชันได้', 'error');
                     });
@@ -1057,28 +1082,21 @@
         }
 
         function newUser() {
-            // 1. นำเบอร์โทรศัพท์ที่ผู้ใช้กรอกตรวจไว้ในตอนแรก ไปเก็บพักไว้ในตัวแปรส่วนกลางก่อน (เนื่องจากช่อง #phone ยังไม่แสดง)
-            let prefilledPhone = $('#verify_phone_input').val() || '';
-            if (prefilledPhone.length === 10) {
-                savedPhoneInput = prefilledPhone;
+            let prefilledPhone = $('#input-phone').val() || userInputPhone || '';
+            if (prefilledPhone.length >= 9) {
+                $('#phone').val(prefilledPhone);
             }
 
-            // 2. สั่งเปิดสเต็ปฟอร์มลงทะเบียนสมาชิกใหม่ (กล่อง #step-register-notice จะแสดงผล)
             goToStep('register-notice');
-
-            // 3. เปิดตัว wrapper ของฟอร์มสมัครสมาชิก
             $('#new_user_form').removeClass('d-none');
 
-            // 4. ฝังค่า Line User ID แฝงเข้าฟอร์มเดิมของคุณไว้รอเลย
             if ($('#registerForm input[name="line_id"]').length === 0) {
-                $('#registerForm').append(`<input type="hidden" name="line_id" value="${currentLineUserId}">`);
+                $('#registerForm').append(`<input type="hidden" name="line_id" value="${currentLineUserId || ''}">`);
             } else {
-                $('input[name="line_id"]').val(currentLineUserId);
+                $('input[name="line_id"]').val(currentLineUserId || '');
             }
         }
 
-
-        // เรียกให้ทำงานทันทีเมื่อหน้าเว็บโหลดเสร็จ
         $(document).ready(function () {
             initializeLiff();
         });
@@ -1089,29 +1107,25 @@
             let phone = $('#phone').val();
             let res = true;
 
-            // Validation
             if (firstname === "") { $('#firstname').addClass('border border-danger'); res = false; }
             if (lastname === "") { $('#lastname').addClass('border border-danger'); res = false; }
             if (phone === "") { $('#phone').addClass('border border-danger'); res = false; }
 
             if (res === false) return false;
 
-            // การจัดการรูปภาพแบบปลอดภัย (Defensive Coding)
             let line_user_image = "";
-            if (typeof profile !== 'undefined' && profile.pictureUrl) {
-                // ใช้การดึงเฉพาะรหัสไฟล์ท้าย URL
+            if (typeof profile !== 'undefined' && profile && profile.pictureUrl) {
                 line_user_image = profile.pictureUrl.split('/').pop();
             }
 
-            // เตรียม Data ส่งไป API
             let payload = {
                 phoneNum: phone,
                 province_id: province_id_text.value,
                 district_id: district_id_text.value,
                 tambon_id: tambon_id_text.value,
                 org_id: org_id_text.value,
-                line_user_id: (typeof profile !== 'undefined') ? profile.userId : null,
-                displayName: (typeof profile !== 'undefined') ? profile.displayName : '',
+                line_user_id: (typeof profile !== 'undefined' && profile) ? profile.userId : currentLineUserId,
+                displayName: (typeof profile !== 'undefined' && profile) ? profile.displayName : firstname,
                 line_user_image: line_user_image,
                 firstname: firstname,
                 lastname: lastname,
@@ -1120,119 +1134,96 @@
                 subzone_id: $('#subzone_id').val(),
             };
 
-            console.log("Sending data:", payload);
-
             try {
-                const response = await $.post("{{ url('/line/user_line_register') }}", {
+                const response = await $.post("/line/user_line_register", {
                     _token: "{{ csrf_token() }}",
                     payload: payload,
                 });
-                console.log('res', response)
 
                 if (response.res == 1) {
-                    window.location.href = `/line/dashboard/${response.user_id}/${org_id_text.value}`;
+                    const targetPrefId = response.kp_ref || response.user_id;
+                    window.location.href = `/line/dashboard/${targetPrefId}/${org_id_text.value}`;
                 } else {
-                    // กรณีอื่นๆ
+                    Swal.fire('ผิดพลาด', response.msg || 'ไม่สามารถลงทะเบียนได้', 'error');
                 }
             } catch (error) {
                 console.error("API Error:", error);
-                alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+                Swal.fire('ผิดพลาด', 'เกิดข้อผิดพลาดในการบันทึกข้อมูล', 'error');
             }
         });
-
-
-
     </script>
 
     <script>
-        // 1. รับข้อมูล Org จาก Blade (PHP)
-        let allOrganizations = JSON.parse(document.querySelector('.liff-card').dataset.organizations);
-
-        // Cache Data สำหรับ Modal
-        let orgListCache = [];     // เก็บรายชื่อหน่วยงานที่กรองแล้ว
+        let allOrganizations = JSON.parse(document.querySelector('.liff-card').dataset.organizations || '[]');
+        let orgListCache = [];
         let zoneListCache = [];
         let subzoneListCache = [];
-
-        // ตัวบอกสถานะ Modal ว่ากำลังเลือกอะไร
-        let currentModalType = ''; // 'org', 'zone', 'subzone'
+        let currentModalType = '';
 
         $(document).ready(function () {
-            // $('#user_id').select2({ width: '100%' }); // อันนี้ค้นหาชื่อเก่า เก็บ select2 ไว้ หรือจะแก้เป็น modal ก็ได้
-
-            // เริ่มต้น: กรองหน่วยงานแบบ มหาวิทยาลัย รอไว้
             filterOrgList('uni');
         });
 
-        // ==========================================
-        // 1. จัดการเลือกประเภทหน่วยงาน (Radio Change)
-        // ==========================================
         $('input[name="org_type_selector"]').change(function () {
             let type = $(this).val();
-            let org_type_id = 1;// default  เทศบาล
-            let org_label = 'เลือกเทศบาล/อบต. ที่ท่านสังกัด'
+            let org_type_id = 1;
+            let org_label = 'เลือกเทศบาล/อบต. ที่ท่านสังกัด';
             if (type === 'uni') {
                 org_type_id = 6;
-                org_label = 'เลือกสถานศึกษา ที่ท่านสังกัด'
+                org_label = 'เลือกสถานศึกษา ที่ท่านสังกัด';
             } else if (type === 'hospital') {
                 org_type_id = 5;
-                org_label = 'เลือกโรงพยาบาล ที่ท่านสังกัด'
-            }
-            else if (type === 'school') {
+                org_label = 'เลือกโรงพยาบาล ที่ท่านสังกัด';
+            } else if (type === 'school') {
                 org_type_id = 4;
-                org_label = 'เลือกสถานศึกษา ที่ท่านสังกัด'
+                org_label = 'เลือกสถานศึกษา ที่ท่านสังกัด';
             }
-            $('#org_label').html(org_label)
-            resetForm(); // ล้างค่าเก่าออก
+            $('#org_label').html(org_label);
+            resetForm();
             $.get(`/api/line/get_org_lists/${org_type_id}`).done(function (data) {
-                allOrganizations = data.orgs
-                console.log('d', data.orgs)
-                filterOrgList(type); // กรองข้อมูลใหม่ใส่ Cache
+                allOrganizations = data.orgs || [];
+                filterOrgList(type);
             }).fail(function () {
-                Swal.fire('ผิดพลาด', 'ไม่สามารถบันทึกเซสชันได้', 'error');
+                Swal.fire('ผิดพลาด', 'ไม่สามารถดึงรายชื่อหน่วยงานได้', 'error');
             });
-
         });
 
-        // ฟังก์ชันกรองข้อมูล (เก็บลง Array แทนการสร้าง Option)
         function filterOrgList(type) {
+            orgListCache = [];
+            for (const [key, org] of Object.entries(allOrganizations || {})) {
+                if (!org) continue;
+                const orgTypeCode = org.org_type?.code || '';
+                const orgTypeName = org.org_type?.name || '';
+                const districtName = org.districts?.district_name || '-';
+                const provinceName = org.provinces?.province_name || '-';
 
-            orgListCache = []; // Reset Cache
-            // Loop ข้อมูลดิบ แล้วเลือกเฉพาะที่ตรงประเภท
-            for (const [key, org] of Object.entries(allOrganizations)) {
-                let isUni = (org.org_type.code === 'ม.');
-                let isHospital = (org.org_type.code === 'รพ.' || org.org_type.code === 'รพสต.');
-                let isSchool = (org.org_type.code === 'รร.');
+                let isUni = (orgTypeCode === 'ม.');
+                let isHospital = (orgTypeCode === 'รพ.' || orgTypeCode === 'รพสต.');
+                let isSchool = (orgTypeCode === 'รร.');
 
-                if ((type === 'uni' && isUni) || (type === 'general' && !isUni) || (type === 'hospital' && (isHospital))
-                    || (type === 'school' && (isSchool))
-                ) {
-                    // สร้าง Object สำหรับ Modal
+                if ((type === 'uni' && isUni) ||
+                    (type === 'general' && !isUni && !isHospital && !isSchool) ||
+                    (type === 'hospital' && isHospital) ||
+                    (type === 'school' && isSchool)) {
                     orgListCache.push({
-                        id: key, // key คือ ID ใน object json
-                        name: `${org.org_type.name}${org.org_name}`, // ชื่อที่จะโชว์ตัวหนา
-                        desc: `อ.${org.districts.district_name} จ.${org.provinces.province_name}`, // รายละเอียดตัวเล็ก
-                        fullData: org // เก็บ object เต็มไว้ใช้ตอนเลือก
+                        id: key,
+                        name: `${orgTypeName}${org.org_name || ''}`,
+                        desc: `อ.${districtName} จ.${provinceName}`,
+                        fullData: org
                     });
                 }
             }
 
-            // เคลียร์ค่าที่แสดงอยู่
             $('#org_display').val('').attr('placeholder', 'แตะเพื่อเลือกหน่วยงาน...');
         }
 
-        // ==========================================
-        // 2. จัดการ Modal (รวม Org, Zone, Subzone)
-        // ==========================================
-
-        // 2.1 เปิด Modal เลือก "หน่วยงาน"
         $('#org_display').click(function () {
             currentModalType = 'org';
             $('#modalTitle').text('เลือกหน่วยงาน');
-            renderModalList(orgListCache); // ส่งข้อมูลที่กรองแล้วไปแสดง
+            renderModalList(orgListCache);
             new bootstrap.Modal(document.getElementById('selectionModal')).show();
         });
 
-        // 2.2 เปิด Modal เลือก "คณะ/โซน"
         $('#zone_display').click(function () {
             if (!$('#org_id').val()) { alert('กรุณาเลือกหน่วยงานก่อน'); return; }
 
@@ -1242,7 +1233,6 @@
             new bootstrap.Modal(document.getElementById('selectionModal')).show();
         });
 
-        // 2.3 เปิด Modal เลือก "สาขา/อาคาร"
         $('#subzone_display').click(function () {
             if ($(this).is(':disabled')) return;
 
@@ -1252,11 +1242,6 @@
             new bootstrap.Modal(document.getElementById('selectionModal')).show();
         });
 
-        // ==========================================
-        // 3. ฟังก์ชัน Render & Select
-        // ==========================================
-
-        // สร้าง List ใน Modal (ใช้ได้กับทุกประเภท)
         function renderModalList(items) {
             let html = '';
             $('#modalSearch').val('');
@@ -1265,86 +1250,66 @@
                 html = '<div class="p-4 text-center text-muted">ไม่พบข้อมูล</div>';
             } else {
                 items.forEach(item => {
-                    // เช็คว่า data มาท่าไหน (Org มี field name/desc, Zone อาจมีแค่ zone_name)
                     let name = item.name || item.zone_name || item.subzone_name;
                     let desc = item.desc || item.location || '';
                     let id = item.id;
 
                     html += `
-                                    <a href="#" class="list-group-item list-group-item-action py-3 select-item-btn"
-                                       data-id="${id}" data-type="${currentModalType}">
-                                        <div class="d-flex w-100 justify-content-between align-items-center">
-                                            <div>
-                                                <div class="fw-bold text-dark">${name}</div>
-                                                ${desc ? `<small class="text-muted">${desc}</small>` : ''}
-                                            </div>
-                                            <i class="bi bi-chevron-right text-muted opacity-50"></i>
-                                        </div>
-                                    </a>`;
+                        <a href="#" class="list-group-item list-group-item-action py-3 select-item-btn"
+                           data-id="${id}" data-type="${currentModalType}">
+                            <div class="d-flex w-100 justify-content-between align-items-center">
+                                <div>
+                                    <div class="fw-bold text-dark">${name}</div>
+                                    ${desc ? `<small class="text-muted">${desc}</small>` : ''}
+                                </div>
+                                <i class="bi bi-chevron-right text-muted opacity-50"></i>
+                            </div>
+                        </a>`;
                 });
             }
             $('#modalListContainer').html(html);
         }
 
-        // เมื่อกดเลือกรายการใน Modal
         $(document).on('click', '.select-item-btn', function (e) {
             e.preventDefault();
             let id = $(this).data('id');
             let type = $(this).data('type');
-            console.log('idd', id)
-
-            // หา Object เต็มจาก Cache (เพื่อเอาข้อมูลอื่นมาใช้)
-            // สำหรับ Org เราเก็บ fullData ไว้, สำหรับ Zone/Subzone อาจจะต้อง find
-            let selectedItem = null;
 
             if (type === 'org') {
-                selectedItem = orgListCache.find(x => x.id == id);
-                console.log('selectedItem', selectedItem)
+                let selectedItem = orgListCache.find(x => x.id == id);
                 if (selectedItem) handleOrgSelection(selectedItem.fullData, id);
-
             } else if (type === 'zone') {
-                let name = $(this).find('.fw-bold').text(); // ดึงชื่อจาก HTML หรือจะหาจาก cache ก็ได้
+                let name = $(this).find('.fw-bold').text();
                 $('#zone_id').val(id);
                 $('#zone_display').val(name);
-
-                // Logic โหลด Subzone (สาขา)
                 fetchSubzones(id);
-
             } else if (type === 'subzone') {
                 let name = $(this).find('.fw-bold').text();
                 $('#subzone_id').val(id);
                 $('#subzone_display').val(name);
             }
 
-            // ปิด Modal
-            bootstrap.Modal.getInstance(document.getElementById('selectionModal')).hide();
+            bootstrap.Modal.getInstance(document.getElementById('selectionModal'))?.hide();
         });
 
-        // ==========================================
-        // 4. Logic เฉพาะเมื่อเลือกหน่วยงาน (แยกออกมาให้ชัด)
-        // ==========================================
         function handleOrgSelection(orgData, id) {
-            // 1. Set ค่าพื้นฐาน
-            console.log('orgData.org_type_name', orgData)
-            $('#org_id').val(orgData.id); // ใช้ ID จริงจาก DB
-            $('#org_display').val(`${orgData.org_type.name}${orgData.org_name}`);
+            const orgTypeName = orgData.org_type?.name || '';
+            const orgTypeCode = orgData.org_type?.code || '';
+            $('#org_id').val(orgData.id);
+            $('#org_display').val(`${orgTypeName}${orgData.org_name || ''}`);
 
-            // 2. Set Hidden Location
             $('#province_id').val(orgData.org_province_id_fk);
             $('#district_id').val(orgData.org_district_id_fk);
             $('#tambon_id').val(orgData.org_tambon_id_fk);
 
-            // 3. Set Display Location (สำหรับ อบต.)
-            $('#show_province').val('จ. ' + orgData.provinces.province_name);
-            $('#show_district').val('อ. ' + orgData.districts.district_name);
-            $('#show_tambon').val('ต. ' + orgData.tambons.tambon_name);
+            $('#show_province').val('จ. ' + (orgData.provinces?.province_name || '-'));
+            $('#show_district').val('อ. ' + (orgData.districts?.district_name || '-'));
+            $('#show_tambon').val('ต. ' + (orgData.tambons?.tambon_name || '-'));
 
-            // 4. Check Type (ม. หรือ อบต.)
-            let isUni = (orgData.org_type.code === 'ม.');
-            let isHospital = (orgData.org_type.code === 'รพ.' || orgData.org_type.code === 'รพสต.');
+            let isUni = (orgTypeCode === 'ม.');
+            let isHospital = (orgTypeCode === 'รพ.' || orgTypeCode === 'รพสต.');
 
             if (isUni) {
-                // === มหาวิทยาลัย ===
                 $('#location_info_display').addClass('d-none');
                 $('#address_div').addClass('d-none');
                 $('#address').val('-');
@@ -1362,9 +1327,7 @@
                 $('#subzone_label').text('หน่วย');
                 $('#zone_display').attr('placeholder', 'แตะเพื่อเลือกแผนก...');
                 $('#subzone_display').attr('placeholder', 'แตะเพื่อเลือกหน่วย...');
-            }
-            else {
-                // === อบต. ===
+            } else {
                 $('#location_info_display').removeClass('d-none');
                 $('#address_div').removeClass('d-none');
                 if ($('#address').val() === '-') $('#address').val('');
@@ -1375,7 +1338,6 @@
                 $('#subzone_display').attr('placeholder', 'แตะเพื่อเลือกซอย...');
             }
 
-            // 5. Reset & Load Zones
             $('#form_details').removeClass('d-none');
             $('#zone_id').val('');
             $('#zone_display').val('');
@@ -1383,20 +1345,18 @@
             $('#subzone_display').val('').prop('disabled', true);
             $('#location_info_display').removeClass('d-none');
 
-
-            // AJAX Get Zones
-            $.get(`/api/line/getzones/${orgData.tambons.id}`).done(function (data) {
-                console.log('z', data)
-                zoneListCache = data.zones || [];
-            });
+            const tambonId = orgData.tambons?.id || orgData.org_tambon_id_fk;
+            if (tambonId) {
+                $.get(`/api/line/getzones/${tambonId}`).done(function (data) {
+                    zoneListCache = data.zones || [];
+                });
+            }
         }
 
-        // ฟังก์ชันย่อย: โหลด Subzone
         function fetchSubzones(zoneId) {
             $('#subzone_id').val('');
             $('#subzone_display').val('กำลังโหลด...').prop('disabled', true);
 
-            // ** อย่าลืมแก้ URL ให้ตรงกับ Route ของคุณ **
             $.get(`/api/subzone/get_subzones_in_zone/${zoneId}`).done(function (data) {
                 subzoneListCache = data || [];
                 if (subzoneListCache.length > 0) {
@@ -1409,7 +1369,6 @@
             });
         }
 
-        // Reset Form Helper
         function resetForm() {
             $('#form_details').addClass('d-none');
             $('#org_id').val('');
@@ -1420,11 +1379,10 @@
             subzoneListCache = [];
         }
 
-        // Search ใน Modal
         $('#modalSearch').on('keyup', function () {
             let value = $(this).val().toLowerCase();
             $("#modalListContainer a").filter(function () {
-                $(this).toggle($(this).text().toLowerCase().indexOf(value) > -1)
+                $(this).toggle($(this).text().toLowerCase().indexOf(value) > -1);
             });
         });
     </script>

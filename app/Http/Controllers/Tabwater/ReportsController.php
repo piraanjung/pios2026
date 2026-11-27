@@ -233,7 +233,7 @@ class ReportsController extends Controller
     // =================================================================================
 
     public function dailypayment(Request $request)
-    {
+    {        
         // [FIX] เอา ManagesTenantConnection ออก
         $orgId = Auth::user()->org_id_fk;
 
@@ -373,7 +373,7 @@ class ReportsController extends Controller
         'undertake_zone:id,zone_name',
         'tw_invoices' => function ($q) use ($fromDate, $toDate, $request) { 
             $q->select( 
-                'id', 'meter_id_fk', 'acc_trans_id_fk', 'updated_at', 
+                'id', 'inv_no', 'org_id_fk', 'meter_id_fk', 'acc_trans_id_fk', 'updated_at', 
                 'inv_period_id_fk', 'lastmeter', 'currentmeter', 'water_used', 
                 'paid', 'vat', 'reserve_meter', 'totalpaid', 'status' 
             ) 
@@ -445,8 +445,21 @@ class ReportsController extends Controller
         $amountText = $this->bahtText($totals['totalpaid']);
         $todayThai = date('j') . ' ' . FunctionsController::fullThaiMonth(date('m')) . ' ' . ((int) date('Y') + 543);
 
+        $sortedByInvNo = $invoices
+            ->filter(fn($inv) => !empty($inv->inv_no ?: $inv->id))
+            ->sortBy(fn($inv) => (string) $inv->full_inv_no)
+            ->values();
+
+        if ($sortedByInvNo->isNotEmpty()) {
+            $minReceiptNo = $sortedByInvNo->first()->full_inv_no;
+            $maxReceiptNo = $sortedByInvNo->last()->full_inv_no;
+            $defaultNote  = "เลขที่ใบเสร็จ {$minReceiptNo} - {$maxReceiptNo} รวมเป็น " . number_format($totals['bill_count']) . " ฉบับ";
+        } else {
+            $defaultNote = '';
+        }
+
         return view('reports.dailypayment_cover', compact(
-            'rows', 'totals', 'cashierName', 'org', 'filters', 'fromdateTh', 'todateTh', 'amountText', 'todayThai'
+            'rows', 'totals', 'cashierName', 'org', 'filters', 'fromdateTh', 'todateTh', 'amountText', 'todayThai', 'defaultNote'
         ));
     }
 
