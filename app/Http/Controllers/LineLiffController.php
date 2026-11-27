@@ -39,11 +39,39 @@ class   LineLiffController extends Controller
 
     public function dashboard(Request $request, $pref_id, $org_id)
     {
-        // 1. ดึงข้อมูล User และตรวจสอบความตรงกันขององค์กร (org_id)
+        // 1. ดึงข้อมูล User และตรวจสอบความตรงกันขององค์กร (รองรับทั้ง pref_id และ user_id)
         $pref = KpUserWastePreference::where('id', $pref_id)
             ->when($org_id, fn($q) => $q->where('org_id_fk', $org_id))
-            ->firstOrFail();
+            ->first();
 
+        if (!$pref) {
+            $pref = KpUserWastePreference::where('user_id', $pref_id)
+                ->when($org_id, fn($q) => $q->where('org_id_fk', $org_id))
+                ->first();
+        }
+
+        if (!$pref) {
+            $fallbackUser = User::where('id', $pref_id)
+                ->when($org_id, fn($q) => $q->where('org_id_fk', $org_id))
+                ->firstOrFail();
+
+            $pref = KpUserWastePreference::firstOrCreate(
+                ['user_id' => $fallbackUser->id],
+                [
+                    'org_id_fk'            => $fallbackUser->org_id_fk ?: ($org_id ?: 1),
+                    'is_waste_bank'        => 1,
+                    'is_annual_collection' => 0,
+                    'address'              => $fallbackUser->address,
+                    'zone_id'              => $fallbackUser->zone_id,
+                    'subzone_id'           => $fallbackUser->subzone_id,
+                    'tambon_code'          => $fallbackUser->tambon_code,
+                    'district_code'        => $fallbackUser->district_code,
+                    'province_code'        => $fallbackUser->province_code,
+                ]
+            );
+        }
+
+        $pref_id = $pref->id;
         $userId = $pref->user_id;
         $user = User::where('id', $userId)
             ->when($org_id, fn($q) => $q->where('org_id_fk', $org_id))

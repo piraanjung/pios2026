@@ -66,21 +66,36 @@ class InvoicePeriodController extends Controller
             }])
             ->get(['meter_id', 'user_id', 'last_meter_recording', 'inv_no_index']);
 
+        // ดึงค่า currentmeter ล่าสุดจาก tw_invoice ของรอบบิลก่อนหน้า เพื่อป้องกันกรณี last_meter_recording ใน tw_meter_infos ยังไม่ได้ซิงค์
+        $latestInvoiceReadings = TwInvoice::where('inv_period_id_fk', '<', $current_inv_prd->id)
+            ->where('status', '!=', 'deleted')
+            ->orderBy('inv_period_id_fk', 'asc')
+            ->get(['meter_id_fk', 'currentmeter'])
+            ->pluck('currentmeter', 'meter_id_fk');
+
         $newInvoiceArray = [];
         $now = now();
         $orgId = Auth::user()->org_id_fk;
 
-        $invoiceModel = new TwInvoice();
-
-        $i = 1;
+        // รันเลข inv_no รูปแบบ {org_code}{yy}{00001} ต่อเนื่องภายในปีงบประมาณเดียวกัน (เมื่อตั้งปีงบประมาณใหม่จะเริ่มนับ 00001 ใหม่อัตโนมัติ)
+        $budgetYearId = (int) $current_inv_prd->budgetyear_id;
+        $i = TwInvoice::getMaxInvNoInBudgetYear($budgetYearId, (int) $orgId) + 1;
         foreach ($user_meter_infos as $user_meter_info) {
-            $newInvNo = $invoiceModel->generateInvNo($user_meter_info->meter_id);
+            $meterReading = max(
+                (float) ($user_meter_info->last_meter_recording ?? 0),
+                (float) ($latestInvoiceReadings[$user_meter_info->meter_id] ?? 0)
+            );
+
+            if ($meterReading > (float) ($user_meter_info->last_meter_recording ?? 0)) {
+                TwMeterInfos::where('meter_id', $user_meter_info->meter_id)
+                    ->update(['last_meter_recording' => $meterReading]);
+            }
 
             $newInvoiceArray[] = [
                 'meter_id_fk' => $user_meter_info->meter_id,
-                'inv_no' => $i++,
+                'inv_no' => TwInvoice::formatBudgetInvNo($budgetYearId, (int) $orgId, $i++),
                 'inv_period_id_fk' => $current_inv_prd->id,
-                'lastmeter' => $user_meter_info->last_meter_recording,
+                'lastmeter' => $meterReading,
                 'currentmeter' => 0,
                 'water_used' => 0,
                 'paid' => 0,
@@ -97,7 +112,7 @@ class InvoicePeriodController extends Controller
             // จัดการยอดค้างชำระเดิม (ถ้ามี)
             if ($user_meter_info->invoice_not_paid->isNotEmpty()) {
                 $accTrans = TwAccTransactions::create([
-                    'user_id_fk' => $user_meter_info->user_id,
+                    'meter_id_fk' => $user_meter_info->meter_id,
                     'inv_no_fk' => 0,
                     'paidsum' => 0,
                     'vatsum' => 0,
@@ -118,6 +133,23 @@ class InvoicePeriodController extends Controller
         // บันทึกข้อมูลแบบ Bulk Insert
         if (!empty($newInvoiceArray)) {
             TwInvoice::insert($newInvoiceArray);
+        }
+
+        // ปรับสถานะรอบบิลก่อนหน้าเป็น inactive (พร้อมปรับบิลที่ค้างของรอบก่อนเป็น owe) และตั้งรอบบิลที่เพิ่งสร้างใบแจ้งหนี้เป็น active
+        $prevActivePeriods = InvoicePeriod::where('budgetyear_id', $current_inv_prd->budgetyear_id)
+            ->where('id', '!=', $current_inv_prd->id)
+            ->where('status', 'active')
+            ->get();
+
+        foreach ($prevActivePeriods as $prevPrd) {
+            $prevPrd->update(['status' => 'inactive']);
+            TwInvoice::where('inv_period_id_fk', $prevPrd->id)
+                ->where('status', 'invoice')
+                ->update(['status' => 'owe']);
+        }
+
+        if ($current_inv_prd->status !== 'active') {
+            $current_inv_prd->update(['status' => 'active']);
         }
 
         return redirect()->route('admin.invoice_period.index')
@@ -217,20 +249,34 @@ class InvoicePeriodController extends Controller
         $currentYearMonth = date('ym');
         // หมายเหตุ: ถ้าอยากได้ พ.ศ. ให้ใช้: (date('y') + 43) . date('m');
 
-        $loopCounter = 1;
+        // ดึงค่า currentmeter ล่าสุดจาก tw_invoice ของรอบบิลก่อนหน้า เพื่อป้องกันกรณี last_meter_recording ใน tw_meter_infos ยังไม่ได้ซิงค์
+        $latestInvoiceReadings = TwInvoice::where('inv_period_id_fk', '<', $current_inv_prd->id)
+            ->where('status', '!=', 'deleted')
+            ->orderBy('inv_period_id_fk', 'asc')
+            ->get(['meter_id_fk', 'currentmeter'])
+            ->pluck('currentmeter', 'meter_id_fk');
+
+        // รันเลข inv_no รูปแบบ {org_code}{yy}{00001} ต่อเนื่องภายในปีงบประมาณเดียวกัน (เริ่ม 00001 ใหม่ทุกปีงบประมาณ)
+        $budgetYearId = (int) ($current_inv_prd->budgetyear_id ?? 0);
+        $nextRunningNo = TwInvoice::getMaxInvNoInBudgetYear($budgetYearId, (int) $orgId) + 1;
 
         foreach ($user_meter_infos as $user_meter_info) {
+            $meterReading = max(
+                (float) ($user_meter_info->last_meter_recording ?? 0),
+                (float) ($latestInvoiceReadings[$user_meter_info->meter_id] ?? 0)
+            );
 
-            // คำนวณเลขใหม่
-            $nextNumber = $lastRunningNo + $loopCounter;
-            $runningString = str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
-            $newInvNo = $currentYearMonth . $runningString;
+            if ($meterReading > (float) ($user_meter_info->last_meter_recording ?? 0)) {
+                TwMeterInfos::where('meter_id', $user_meter_info->meter_id)
+                    ->update(['last_meter_recording' => $meterReading]);
+            }
 
             $newInvoiceArray[] = [
                 // เช็คตรงนี้ดีๆ ว่าใช้ 'id' หรือ 'meter_id' (ปกติ Eloquent มักคืนค่า id เป็น PK)
                 'meter_id_fk'       => $user_meter_info->meter_id,
+                'inv_no'            => TwInvoice::formatBudgetInvNo($budgetYearId, (int) $orgId, $nextRunningNo++),
                 'inv_period_id_fk'  => $current_inv_prd->id,
-                'lastmeter'         => $user_meter_info->last_meter_recording,
+                'lastmeter'         => $meterReading,
                 'currentmeter'      => 0,
                 'water_used'        => 0,
                 'paid'              => 0,

@@ -40,29 +40,31 @@ use App\Http\Controllers\Kiosk\KioskController;
 use App\Http\Controllers\Kiosk\KioskSensorController;
 
 Route::prefix('keptkayas')->name('keptkayas.')->group(function () {
-    Route::get('/unknown-review', function () {
-        return view('keptkayas.unknown_review');
-    })->name('kiosk.unknown.review');
+    Route::middleware(['auth'])->group(function () {
+        Route::get('/unknown-review', function () {
+            return view('keptkayas.unknown_review');
+        })->name('kiosk.unknown.review');
 
-    // System Settings
-    Route::get('/settings', [KpSettingController::class, 'index'])->name('settings.index');
-    Route::post('/settings', [KpSettingController::class, 'update'])->name('settings.update');
+        // System Settings
+        Route::get('/settings', [KpSettingController::class, 'index'])->name('settings.index');
+        Route::post('/settings', [KpSettingController::class, 'update'])->name('settings.update');
 
-    
+        Route::get('/batches/{show_div?}', [KpWithdrawBatchController::class, 'index'])->name('batches.index');
+        Route::post('/batches/create', [KpWithdrawBatchController::class, 'createBatch'])->name('batches.create');
+        Route::get('/batches/{id}', [KpWithdrawBatchController::class, 'show'])->name('batches.show');
+        Route::get('/batches/{id}/print', [KpWithdrawBatchController::class, 'printReport'])->name('batches.print');
+        Route::post('/batches/{id}/status', [KpWithdrawBatchController::class, 'updateStatus'])->name('batches.update_status');
+        Route::get('/batches/{id}/print-view', [KpWithdrawBatchController::class, 'printReport'])->name('batches.print_view');
+        Route::post('/batches/{id}/approve-step', [KpWithdrawBatchController::class, 'approveStep'])->name('batches.approve_step');
+    });
+
     Route::get('/history/{pref_id}', [HistoryController::class, 'index'])->name('history');
     Route::get('/impact/{pref_id}', [ImpactController::class, 'index'])->name('impact');
-    Route::get('/withdraw/create/{user_id?}', [WithdrawController::class, 'create'])->name('withdraw.create');    Route::post('/withdraw/store', [WithdrawController::class, 'storeRequest'])->name('withdraw.store');
+    Route::get('/withdraw/create/{user_id?}', [WithdrawController::class, 'create'])->name('withdraw.create');
+    Route::post('/withdraw/store', [WithdrawController::class, 'storeRequest'])->name('withdraw.store');
     Route::get('/withdraw/success/{id}', [WithdrawController::class, 'showSuccess'])->name('withdraw.success');
     Route::get('/withdraw/{id}/print-slip', [WithdrawController::class, 'printSlip'])->name('withdraw.print_slip');
 
-    Route::get('/batches/{show_div?}', [KpWithdrawBatchController::class, 'index'])->name('batches.index');
-    Route::post('/batches/create', [KpWithdrawBatchController::class, 'createBatch'])->name('batches.create');
-    Route::get('/batches/{id}', [KpWithdrawBatchController::class, 'show'])->name('batches.show');
-    Route::get('/batches/{id}/print', [KpWithdrawBatchController::class, 'printReport'])->name('batches.print');
-    Route::post('/batches/{id}/status', [KpWithdrawBatchController::class, 'updateStatus'])->name('batches.update_status');
-    Route::get('/batches/{id}/print-view', [KpWithdrawBatchController::class, 'printReport'])->name('batches.print_view');
-    Route::post('/batches/{id}/approve-step', [KpWithdrawBatchController::class, 'approveStep'])->name('batches.approve_step');
-    
     Route::get('/transfer-points/{pref_id}', [PointController::class, 'create'])->name('transfer_points');
     Route::post('/transfer-points', [PointController::class, 'transfer'])->name('transfer_points.store');
 });

@@ -74,7 +74,7 @@
                         <select name="undertake_zone_id" class="form-select bg-light border-0 py-2" required>
                             <option value="">-- เลือกเขตจัดเก็บ --</option>
                             @foreach($zones as $zone)
-                                <option value="{{ $zone->id }}" {{ (old('undertake_zone_id') ?? $user->zone_id) == $zone->id ? 'selected' : '' }}>
+                                <option value="{{ $zone->id }}" {{ (old('undertake_zone_id') ?? ($memberUndertakeZoneId ?? $user->zone_id)) == $zone->id ? 'selected' : '' }}>
                                     {{ $zone->zone_name }}
                                 </option>
                             @endforeach

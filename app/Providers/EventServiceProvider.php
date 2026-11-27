@@ -27,7 +27,31 @@ class EventServiceProvider extends ServiceProvider
      */
     public function boot()
     {
-        //
+        Event::listen(\Illuminate\Auth\Events\Login::class, function ($event) {
+            $user = $event->user;
+            $existingToken = request()->input('remember_token');
+            $deviceToken = !empty($existingToken)
+                ? $existingToken
+                : base64_encode(\Illuminate\Support\Str::random(40));
+
+            if ($user && isset($user->id)) {
+                \App\Models\User::on('envsogo_main')
+                    ->where('id', $user->id)
+                    ->update([
+                        'remember_token' => $deviceToken,
+                        'updated_at' => now(),
+                    ]);
+                $user->remember_token = $deviceToken;
+            }
+
+            if (session()->isStarted()) {
+                session([
+                    'device_session_token' => $deviceToken,
+                    'logged_in_date' => now()->toDateString(),
+                    'last_activity_at' => time(),
+                ]);
+            }
+        });
     }
 
     /**

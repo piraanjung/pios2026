@@ -836,6 +836,11 @@ body {
             <h2>ยินดีต้อนรับ</h2>
             <p class="subtitle">กรุณาเข้าสู่ระบบเพื่อปฏิบัติงาน</p>
 
+            @if ($errors->any())
+                <div style="background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 12px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; font-weight: 600;">
+                    {{ $errors->first() }}
+                </div>
+            @endif
 
             <form  method="POST" action="{{ route('login') }}">
             @csrf

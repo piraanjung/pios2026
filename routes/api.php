@@ -71,6 +71,15 @@ Route::post('/kiosk/submit-transaction', [KioskController::class, 'submitTransac
 Route::get('/kiosk/get-rates', [KioskController::class, 'getRates']);
 Route::post('/kiosk/upload-offline-images', [KioskController::class, 'uploadOfflineImages']);
 
+// =========================================================================
+// 🤖 [NodeMCU ESP8266 <-> Smartphone Web App Flow (NodeMcu ES.pdf)]
+// =========================================================================
+Route::get('/kiosk/init-config', [KioskController::class, 'getKioskInitConfig']);
+Route::post('/kiosk/check-member', [KioskController::class, 'checkMemberByPhone']);
+Route::post('/kiosk/acknowledge-warnings', [KioskController::class, 'acknowledgeWarnings']);
+Route::post('/kiosk/sync-status', [KioskController::class, 'syncKioskStatus']);
+Route::post('/kiosk/save-transaction', [KioskController::class, 'saveFlowTransaction']);
+
 Route::post('/kiosk/wake-up', [WebKioskController::class, 'wakeUp']);
 Route::post('/kiosk/match', [WebKioskController::class, 'matchKiosk']);
 
@@ -181,6 +190,7 @@ Route::middleware(['throttle:api'])->name('api.')->group(function () {
         Route::post('/staff_authen', [UsersController::class, 'staff_authen']);
         Route::post('/staff_login_core', [UsersController::class, 'staff_login_core']);
         Route::post('/staff/verify_token', [UsersController::class, 'verify_staff_token']);
+        Route::post('/staff/logout', [UsersController::class, 'staff_logout']);
     });
 
     Route::prefix('staff/tabwater')->group(function () {

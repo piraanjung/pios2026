@@ -93,36 +93,23 @@ Route::get('/liff', function () {
 });
 
 Route::get('/login_staff', function () {
-    Auth::logout();
+    Auth::guard('web')->logoutCurrentDevice();
+    Session()->invalidate();
+    Session()->regenerateToken();
     return view('auth.login_staff');
-});
+})->name('login_staff');
 
 Route::get('acc', function () {
-    Auth::logout();
+    Auth::guard('web')->logoutCurrentDevice();
+    Session()->invalidate();
+    Session()->regenerateToken();
     return view('staff.mobile.staff_accessmenu');
     // return view('staff.mobile');
 });
 Route::post('/inventory/items/iframe/session', [InvItemController::class, 'startIframeSession'])
     ->name('inventory.items.iframe.session');
 
-Route::get('/logout', function () {
-    Auth::logout();
-    Session()->invalidate();
-    Session()->regenerateToken();
-    Session()->flush();
-
-    $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
-
-    // ตรวจสอบคำที่บ่งชี้ถึงอุปกรณ์มือถือ
-    $ismobile = preg_match(
-        "/(android|avantgo|blackberry|bolt|boost|cello|hiptop|irengin|mobi|mini|mo(bil|si)|ntellect|palm|pda|phone|plucker|pocket|psp|series(4|6)0|symbian|treo|up\.(browser|link)|wap|windows ce|xda|xiino)/i",
-        $userAgent
-    );
-    if ($ismobile) {
-        return redirect()->route('login_staff');
-    }
-    return redirect('/');
-});
+Route::get('/logout', [\App\Http\Controllers\Auth\AuthenticatedSessionController::class, 'destroy']);
 
 Route::prefix('tabwater/notify')->name('tabwater.notify.')->group(function () {
     Route::get('/', [NotifyController::class, 'index'])->name('index');
@@ -202,7 +189,7 @@ Route::prefix('zones')->name('zones.')->group(function () {
     Route::get('/getzones/{tambon_id}', [ZoneController::class, 'getZones'])->name('getzones');
 });
 
-Route::prefix('tabwater/staff/mobile/')->name('tabwater.staff.mobile.')->group(function () {
+Route::middleware(['auth'])->prefix('tabwater/staff/mobile/')->name('tabwater.staff.mobile.')->group(function () {
     Route::get('{subzone_id}/{status}/members', [StaffMobileController::class, 'members'])->name('members');
     Route::get('{subzone_id}/membersJson', [StaffMobileController::class, 'membersJson'])->name('membersJson');
     Route::get('{meter_id}/meter_reading', [StaffMobileController::class, 'meter_reading'])->name('meter_reading');
@@ -210,13 +197,11 @@ Route::prefix('tabwater/staff/mobile/')->name('tabwater.staff.mobile.')->group(f
     Route::resource('/', StaffMobileController::class)->except(['create', 'show', 'edit', 'update', 'destroy']);
 });
 
-
-
-
-
-Route::get('twmanmobile', [TwManMobileController::class, 'index'])->name('twmanmobile');
-Route::get('twmanmobile/main', [TwManMobileController::class, 'main'])->name('twmanmobile.main');
-Route::get('twmanmobile/edit_members_subzone_selected', [TwManMobileController::class, 'edit_members_subzone_selected'])->name('twmanmobile.edit_members_subzone_selected');
+Route::middleware(['auth'])->group(function () {
+    Route::get('twmanmobile', [TwManMobileController::class, 'index'])->name('twmanmobile');
+    Route::get('twmanmobile/main', [TwManMobileController::class, 'main'])->name('twmanmobile.main');
+    Route::get('twmanmobile/edit_members_subzone_selected', [TwManMobileController::class, 'edit_members_subzone_selected'])->name('twmanmobile.edit_members_subzone_selected');
+});
 
 Route::middleware(['auth', 'role:User|Admin|Super Admin'])->name('admin.')->prefix('admin/')->group(function () {
     Route::post('users/update-metrics', [UserController::class, 'updateMetrics'])->name('users.update_metrics');

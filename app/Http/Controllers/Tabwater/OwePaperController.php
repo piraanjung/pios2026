@@ -165,6 +165,7 @@ class OwePaperController extends Controller
 
             $oweSum = (float) $oweByInvoicePeriod->sum('totalpaid');
             $latestInvoice = $oweByInvoicePeriod->last();
+            $recordedAt = $latestInvoice->meter_recorded_at ?? $latestInvoice->updated_at ?? $latestInvoice->created_at;
 
             $init = "000000000000000000";
             $meter_id_str = substr($init, strlen((string) $meterId)) . $meterId;
@@ -174,11 +175,12 @@ class OwePaperController extends Controller
             $qrcodeStr = "|099400035262000\n" . $meter_id_str . "\n" . $acc_trans_id_fk_str . "\n" . $paidVal;
 
             $oweArray[] = [
-                'res'     => $oweByInvoicePeriod->values(),
-                'meter'   => $oweByInvoicePeriod->first()->tw_meter_infos,
-                'latest'  => $latestInvoice,
-                'owe_sum' => $oweSum,
-                'qrcode'  => $qrcodeStr,
+                'res'               => $oweByInvoicePeriod->values(),
+                'meter'             => $oweByInvoicePeriod->first()->tw_meter_infos,
+                'latest'            => $latestInvoice,
+                'meter_recorded_at' => $recordedAt,
+                'owe_sum'           => $oweSum,
+                'qrcode'            => $qrcodeStr,
             ];
         }
 

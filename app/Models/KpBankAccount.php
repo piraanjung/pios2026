@@ -4,21 +4,30 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-class KPBankAccount extends Model
+class KpBankAccount extends Model
 {
-protected $table = 'kp_bank_accounts';
+    protected $table = 'kp_bank_accounts';
 
-protected $fillable = [
-    'user_pref_id', 'org_id_fk', 'account_no', 'balance', 'points', 'status'
-];
+    protected $fillable = [
+        'user_id',
+        'org_id_fk',
+        'entity_type',
+        'account_no',
+        'balance',
+        'points',
+        'total_weight',
+        'total_carbon',
+        'status',
+    ];
 
-protected $casts = [
-    'balance' => 'decimal:2',
-    'points'  => 'integer',
-];
+    protected $casts = [
+        'balance' => 'decimal:2',
+        'points'  => 'integer',
+    ];
 
-public function user()
-{
-    return $this->belongsTo(User::class);
+    public function user()
+    {
+        return $this->belongsTo(User::class, 'user_id', 'id');
+    }
 }
-}
+

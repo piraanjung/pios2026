@@ -27,39 +27,68 @@ class UserMeterInfosController extends Controller
     public function index(Request $request)
     {
         $orgId = getAuthOrgId();
-        $zones = Zone::where('org_id_fk', $orgId)->orWhereNull('org_id_fk')->get();
+        $zoneId = $request->input('undertake_zone_id', $request->input('zone_id'));
+        $subzoneId = $request->input('undertake_subzone_id', $request->input('subzone_id'));
+        $search = trim((string) $request->input('search', ''));
+
+        $zones = Zone::where(function ($q) use ($orgId) {
+            $q->where('org_id_fk', $orgId)->orWhereNull('org_id_fk');
+        })->orderBy('id')->get();
+
+        $subzones = Subzone::where(function ($q) use ($orgId) {
+            $q->where('org_id_fk', $orgId)->orWhereNull('org_id_fk');
+        })
+            ->when(!empty($zoneId), function ($q) use ($zoneId) {
+                $q->where('zone_id', $zoneId);
+            })
+            ->orderBy('zone_id')
+            ->orderBy('id')
+            ->get();
+
+        $meterFilter = function ($q) use ($orgId, $zoneId, $subzoneId) {
+            $q->where('org_id_fk', $orgId);
+            if (!empty($zoneId)) {
+                $q->where('undertake_zone_id', $zoneId);
+            }
+            if (!empty($subzoneId)) {
+                $q->where('undertake_subzone_id', $subzoneId);
+            }
+        };
 
         // ดึง User ที่มีมิเตอร์ประปาใน อปท. นี้
         $query = User::where('org_id_fk', $orgId)
-            ->whereHas('usermeterinfos', function ($q) use ($orgId) {
-                $q->where('org_id_fk', $orgId);
-            })
-            ->with(['usermeterinfos' => function ($q) use ($orgId) {
-                $q->where('org_id_fk', $orgId)->with(['meter_type', 'undertake_zone']);
-            }, 'user_zone']);
+            ->whereHas('usermeterinfos', $meterFilter)
+            ->with([
+                'usermeterinfos' => function ($q) use ($meterFilter) {
+                    $meterFilter($q);
+                    $q->with(['meter_type', 'undertake_zone', 'undertake_subzone']);
+                },
+                'user_zone'
+            ]);
 
-        // ค้นหาด้วยชื่อ, นามสกุล, เบอร์โทร หรือเลขมิเตอร์
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
+        // ค้นหาด้วยชื่อ, นามสกุล, เบอร์โทร, บ้านเลขที่ หรือเลขมิเตอร์
+        if ($search !== '') {
+            $query->where(function ($q) use ($search, $meterFilter) {
                 $q->where('firstname', 'like', "%{$search}%")
                     ->orWhere('lastname', 'like', "%{$search}%")
+                    ->orWhereRaw("CONCAT(COALESCE(prefix, ''), COALESCE(firstname, ''), ' ', COALESCE(lastname, '')) LIKE ?", ["%{$search}%"])
                     ->orWhere('phone', 'like', "%{$search}%")
-                    ->orWhereHas('usermeterinfos', function ($m) use ($search) {
-                        $m->where('meter_id', 'like', "%{$search}%")
-                            ->orWhereRaw("CONCAT('TW-', LPAD(COALESCE(org_id_fk, 1), 3, '0'), '-', LPAD(meter_id, 4, '0')) LIKE ?", ["%{$search}%"])
-                            ->orWhere('factory_no', 'like', "%{$search}%");
+                    ->orWhere('address', 'like', "%{$search}%")
+                    ->orWhereHas('usermeterinfos', function ($m) use ($search, $meterFilter) {
+                        $meterFilter($m);
+                        $m->where(function ($sub) use ($search) {
+                            $sub->where('meter_id', 'like', "%{$search}%")
+                                ->orWhere('meter_address', 'like', "%{$search}%")
+                                ->orWhereRaw("CONCAT('TW-', LPAD(COALESCE(org_id_fk, 1), 3, '0'), '-', LPAD(meter_id, 4, '0')) LIKE ?", ["%{$search}%"])
+                                ->orWhere('factory_no', 'like', "%{$search}%");
+                        });
                     });
             });
         }
 
-        if ($request->filled('zone_id')) {
-            $query->where('zone_id', $request->zone_id);
-        }
+        $members = $query->orderBy('id', 'desc')->paginate(15)->withQueryString();
 
-        $members = $query->orderBy('id', 'desc')->paginate(15);
-
-        return view('tabwater.members.index', compact('members', 'zones'));
+        return view('tabwater.members.index', compact('members', 'zones', 'subzones'));
     }
     public function get_subzone_members(Request $request)
     {
@@ -305,15 +334,16 @@ public function exportExcel(Request $request)
             $totalPaid = $subtotal + $vatAmount;
 
             // 7. UPDATE ข้อมูลลงใน TwInvoice
-            $invoice->currentmeter  = $currentReading;
-            $invoice->water_used    = $waterUsed;
-            $invoice->reserve_meter = $reserveMeter;
-            $invoice->vat           = $vatAmount;
-            $invoice->totalpaid     = $totalPaid;
-            $invoice->paid          = $waterCharge;
-            $invoice->recorder_id   = $recorderId;
-            $invoice->status        = 'invoice';
-            $invoice->updated_at    = now();
+            $invoice->currentmeter      = $currentReading;
+            $invoice->water_used        = $waterUsed;
+            $invoice->reserve_meter     = $reserveMeter;
+            $invoice->vat               = $vatAmount;
+            $invoice->totalpaid         = $totalPaid;
+            $invoice->paid              = $waterCharge;
+            $invoice->recorder_id       = $recorderId;
+            $invoice->meter_recorded_at = now();
+            $invoice->status            = 'invoice';
+            $invoice->updated_at        = now();
             $invoice->save();
 
             // 8. อัปเดตเลขมิเตอร์ล่าสุดกลับไปยัง TwMeterInfos
@@ -434,8 +464,6 @@ public function exportExcel(Request $request)
 
         DB::beginTransaction();
         try {
-            $maxMeterNo = (int) (TwMeterInfos::where('org_id_fk', $orgId)->max('meter_id') ?? 0);
-
             foreach ($request->user_ids as $userId) {
                 // ดึงเฉพาะ User จากตารางหลัก (users) ที่สังกัดองค์กรนี้เท่านั้น และยังไม่ได้เป็นสมาชิกประปา
                 $user = User::where('org_id_fk', $orgId)->find($userId);
@@ -444,10 +472,11 @@ public function exportExcel(Request $request)
                 $alreadyMember = TwMeterInfos::where('org_id_fk', $orgId)->where('user_id', $user->id)->exists();
                 if ($alreadyMember) continue;
 
-                $maxMeterNo++;
+                $targetZoneId = (int) ($request->undertake_zone_id[$userId] ?? $user->zone_id);
+                $nextMeterNo = $this->getNextMeterId((int) $orgId, $user, $targetZoneId);
 
                 $userService->registerToTabwater($user, [
-                    'meter_id'             => $maxMeterNo,
+                    'meter_id'             => $nextMeterNo,
                     'factory_no'           => $request->factory_no[$userId] ?? null,
                     'last_meter_recording' => $request->last_meter_recording[$userId] ?? 0,
                     'meter_address'        => $user->address,
@@ -503,15 +532,53 @@ public function exportExcel(Request $request)
         }
     }
 
+    /**
+     * คำนวณเลข meter_id ถัดไป
+     * - กรณีทั่วไป: ใช้ค่า max(meter_id) ของทั้งองค์กร + 1
+     * - กรณี org_id_fk == 4: หาค่า meter_id สุดท้าย (max) ตาม undertake_zone_id ของ member แล้ว + 1
+     */
+    private function getNextMeterId(int $orgId, User $user, ?int $undertakeZoneId = null): int
+    {
+        if ((int) $orgId === 4) {
+            $zoneId = $undertakeZoneId;
+
+            if (!$zoneId) {
+                $zoneId = TwMeterInfos::where('org_id_fk', $orgId)
+                    ->where('user_id', $user->id)
+                    ->orderBy('meter_id', 'desc')
+                    ->value('undertake_zone_id') ?? $user->zone_id;
+            }
+
+            if ($zoneId) {
+                $maxInZone = (int) (TwMeterInfos::where('org_id_fk', $orgId)
+                    ->where('undertake_zone_id', $zoneId)
+                    ->max('meter_id') ?? 0);
+
+                if ($maxInZone > 0) {
+                    return $maxInZone + 1;
+                }
+            }
+        }
+
+        $maxMeterNo = (int) (TwMeterInfos::where('org_id_fk', $orgId)->max('meter_id') ?? 0);
+        return $maxMeterNo + 1;
+    }
+
     public function addMeter($userId)
     {
-        $orgId = getAuthOrgId();
+        $orgId = (int) getAuthOrgId();
         $user = User::where('org_id_fk', $orgId)->findOrFail($userId);
         $zones = Zone::where('org_id_fk', $orgId)->orWhereNull('org_id_fk')->get();
-        $maxMeterNo = (int) (TwMeterInfos::where('org_id_fk', $orgId)->max('meter_id') ?? 0);
         $meterTypes = TwMeterType::all();
-        $meterNo = $maxMeterNo + 1;
-        return view('tabwater.members.add_meter', compact('user', 'zones', 'meterTypes', 'meterNo'));
+
+        $memberUndertakeZoneId = TwMeterInfos::where('org_id_fk', $orgId)
+            ->where('user_id', $user->id)
+            ->orderBy('meter_id', 'desc')
+            ->value('undertake_zone_id') ?? $user->zone_id;
+
+        $meterNo = $this->getNextMeterId($orgId, $user, $memberUndertakeZoneId ? (int) $memberUndertakeZoneId : null);
+
+        return view('tabwater.members.add_meter', compact('user', 'zones', 'meterTypes', 'meterNo', 'memberUndertakeZoneId'));
     }
 
     public function storeAdditionalMeter(Request $request, $userId)
@@ -531,12 +598,11 @@ public function exportExcel(Request $request)
 
         DB::beginTransaction();
         try {
-            // Auto Run เลข meter_id ถัดไป
-            $maxMeterNo = (int) (TwMeterInfos::where('org_id_fk', $orgId)->max('meter_id') ?? 0);
-            $maxMeterNo++;
+            // Auto Run เลข meter_id ถัดไป (ถ้า org_id_fk == 4 จะนับ max เฉพาะในกลุ่ม meter_id ของ user เช่น 70..)
+            $nextMeterNo = $this->getNextMeterId((int) $orgId, $user, (int) $request->undertake_zone_id);
 
             $meter = TwMeterInfos::create([
-                'meter_id'             => $maxMeterNo,
+                'meter_id'             => $nextMeterNo,
                 'org_id_fk'            => $orgId,
                 'user_id'              => $user->id,
                 'factory_no'           => $request->factory_no,
@@ -594,6 +660,7 @@ public function update(Request $request, $id)
     try {
         $meter->update([
             'factory_no'           => $request->factory_no,
+            'submeter_name'         => $request->submeter_name,
             'last_meter_recording' => $request->last_meter_recording,
             'metertype_id'         => $request->metertype_id,
             'undertake_zone_id'    => $request->undertake_zone_id,

@@ -309,7 +309,7 @@
             // --------------------------------------------------------
             // 4. กราฟสถานะการชำระเงินแยกตามซับโซน (รอบบิลเดือนปัจจุบัน)
             // --------------------------------------------------------
-            var currentData = @json(isset($subzone_current_chart) ? $subzone_current_chart : ['labels'=>[], 'paid'=>[], 'unpaid'=>[]]);
+            var currentData = @json($subzone_current_chart ?? $subzone_payment_chart_data ?? ['labels'=>[], 'paid'=>[], 'unpaid'=>[]]);
 
             if(currentData.labels && currentData.labels.length > 0) {
                 var ctxCurrent = document.getElementById('subzoneCurrentBarChart').getContext('2d');

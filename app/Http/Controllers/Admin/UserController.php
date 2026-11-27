@@ -225,38 +225,51 @@ class UserController extends Controller
     /**
      * อัปเดตข้อมูลผู้ใช้งานและสิทธิ์บริการ (Update)
      */
-    public function update(Request $request,$id) 
+    public function update(Request $request, $id) 
     { 
         $messages = [ 
             'required' => 'กรุณากรอกข้อมูลในช่อง :attribute', 
             'unique'   => ':attribute นี้ถูกใช้งานแล้ว', 
+            'min'      => ':attribute ต้องมีความยาวอย่างน้อย :min ตัวอักษร',
+        ]; 
+
+        $attributes = [ 
+            'username'   => 'ชื่อผู้ใช้งาน', 
+            'password'   => 'รหัสผ่าน', 
+            'firstname'  => 'ชื่อจริง', 
+            'lastname'   => 'นามสกุล', 
+            'phone'      => 'เบอร์โทรศัพท์', 
+            'id_card'    => 'เลขบัตรประชาชน', 
+            'zone_id'    => 'โซน', 
+            'subzone_id' => 'ซอย/ชุมชนย่อย', 
         ]; 
 
         $request->validate([ 
             'username'   => 'required|string|max:255|unique:users,username,' . $id, 
             'firstname'  => 'required|string|max:255', 
-            'lastname'   => 'required|string|max:255', 
-            'phone'      => 'nullable|string|max:20|unique:users,phone,' . $id, 
-            'id_card'    => 'nullable|string|max:13|unique:users,id_card,' . $id, 
+            'lastname'   => 'nullable|string|max:255', 
+            'phone'      => 'nullable|string|max:20', 
+            'id_card'    => 'nullable|string|max:20', 
             'password'   => 'nullable|min:6', 
             'zone_id'    => 'required', 
-            'subzone_id' => 'required', 
-        ], $messages); 
+            'subzone_id' => 'nullable', 
+        ], $messages, $attributes); 
 
         DB::beginTransaction(); 
         try { 
             $user = User::findOrFail($id); 
+            $orgId = $user->org_id_fk ?: $this->userService->resolveOrgId($user);
             
             // 1. อัปเดตข้อมูลบุคคล
-            $user->username   =$request->username; 
-            $user->prefix     =$request->prefix; 
-            $user->firstname  =$request->firstname; 
-            $user->lastname   =$request->lastname; 
-            $user->phone      =$request->phone; 
-            $user->id_card    =$request->id_card; 
-            $user->address    =$request->address; 
-            $user->zone_id    =$request->zone_id; 
-            $user->subzone_id =$request->subzone_id; 
+            $user->username   = $request->username; 
+            $user->prefix     = $request->prefix ?? ''; 
+            $user->firstname  = $request->firstname; 
+            $user->lastname   = $request->lastname ?? ''; 
+            $user->phone      = $request->phone; 
+            $user->id_card    = $request->id_card; 
+            $user->address    = $request->address; 
+            $user->zone_id    = $request->zone_id; 
+            $user->subzone_id = $request->subzone_id; 
 
             if ($request->filled('password')) { 
                 $user->password = Hash::make($request->password); 
@@ -266,19 +279,22 @@ class UserController extends Controller
             // 2. แมปค่าสวิตช์บริการจาก Blade (`svc_*`) ส่งเข้า UserService
             $serviceData = [
                 'recycle'      => $request->has('svc_recycle') ? '1' : '0',
-                'food_waste'   => $request->has('svc_food_waste') ? '1' : '0',                 'annual_trash' =>$request->has('svc_annual_trash') ? '1' : '0',
+                'food_waste'   => $request->has('svc_food_waste') ? '1' : '0',
+                'annual_trash' => $request->has('svc_annual_trash') ? '1' : '0',
             ];
 
             // 3. ซิงค์สิทธิ์เปิด/ปิดบัญชีบริการ
-            $this->userService->syncUserServices($user,$serviceData);
+            $this->userService->syncUserServices($user, $serviceData);
 
-            // 4. อัปเดต KpUserWastePreference
+            // 4. อัปเดต KpUserWastePreference (ต้องระบุ org_id_fk เสมอเผื่อกรณีสร้างแถวใหม่)
             KpUserWastePreference::updateOrCreate(
                 ['user_id' => $user->id],
                 [
+                    'org_id_fk'            => $orgId,
                     'zone_id'              => $user->zone_id,
                     'subzone_id'           => $user->subzone_id,
-                    'is_annual_collection' => $request->has('svc_annual_trash') ? 1 : 0,                     'is_recycle_bank'      =>$request->has('svc_recycle') ? 1 : 0,
+                    'is_annual_collection' => $request->has('svc_annual_trash') ? 1 : 0,
+                    'is_recycle_bank'      => $request->has('svc_recycle') ? 1 : 0,
                 ]
             );
 
@@ -292,39 +308,47 @@ class UserController extends Controller
     }
 
     public function edit($user_id, $addmeter = "") 
-{ 
-    $user = User::where('id', $user_id) 
-        ->with([ 
-            'user_zone', 
-            'user_subzone', 
-            'recycleBankAccount', 
-            'foodWasteBankAccount', 
-            'annualTrashSubscription',
-            // ดึงความสัมพันธ์มิเตอร์น้ำประปาจาก User Model
-            'usermeterinfos.undertake_zone',
-            'usermeterinfos.undertake_subzone',
-            'usermeterinfos.meter_type'
-        ]) 
-        ->firstOrFail(); 
+    { 
+        $user = User::where('id', $user_id) 
+            ->with([ 
+                'user_zone', 
+                'user_subzone', 
+                'recycleBankAccount', 
+                'foodWasteBankAccount', 
+                'annualTrashSubscription',
+                // ดึงความสัมพันธ์มิเตอร์น้ำประปาจาก User Model
+                'usermeterinfos.undertake_zone',
+                'usermeterinfos.undertake_subzone',
+                'usermeterinfos.meter_type'
+            ]) 
+            ->firstOrFail(); 
 
-    $org = Organization::find(Auth::user()->org_id_fk); 
-    $defaultAddress = [ 
-        'province' => $org->provinces->province_name ?? '-', 
-        'amphure'  => $org->districts->district_name ?? '-', 
-        'district' => $org->tambons->tambon_name ?? '-' 
-    ]; 
-    
-    $zones = Zone::where('org_id_fk', Auth::user()->org_id_fk)->get(); 
-    $subzones   = Subzone::where('zone_id', $user->zone_id)->get(); 
-    $meterTypes = \App\Models\Tabwater\TwMeterType::all();
-    
-    $nextMeterCount   = collect($user->usermeterinfos)->count() + 1;
-    $generatedMeterId = 'MTR-' . substr('000', strlen($org->id)).$org->id . '-' . substr('0000',strlen($user->id)).$user->id.'-'.$nextMeterCount;
+        $orgId = $user->org_id_fk ?: $this->userService->resolveOrgId($user);
+        $org = Organization::find($orgId); 
+        $defaultAddress = [ 
+            'province' => $org->provinces->province_name ?? '-', 
+            'amphure'  => $org->districts->district_name ?? '-', 
+            'district' => $org->tambons->tambon_name ?? '-' 
+        ]; 
+        
+        $zones = Zone::where('org_id_fk', $orgId)->get(); 
+        $activeZoneId = $zones->contains('id', $user->zone_id)
+            ? $user->zone_id
+            : ($zones->first()->id ?? $user->zone_id);
+        $subzones   = $activeZoneId ? Subzone::where('zone_id', $activeZoneId)->get() : collect(); 
+        $meterTypes = \App\Models\Tabwater\TwMeterType::where('org_id_fk', $orgId)->get();
+        if ($meterTypes->isEmpty()) {
+            $meterTypes = \App\Models\Tabwater\TwMeterType::all();
+        }
+        
+        $orgIdStr         = (string) ($org->id ?? $orgId);
+        $nextMeterCount   = collect($user->usermeterinfos)->count() + 1;
+        $generatedMeterId = 'MTR-' . substr('000', strlen($orgIdStr)) . $orgIdStr . '-' . substr('0000', strlen((string) $user->id)) . $user->id . '-' . $nextMeterCount;
 
-    return view('admin.users.edit', compact( 
-        'user', 'zones', 'subzones', 'defaultAddress', 'addmeter', 'meterTypes', 'generatedMeterId'
-    )); 
-}
+        return view('admin.users.edit', compact( 
+            'user', 'zones', 'subzones', 'defaultAddress', 'addmeter', 'meterTypes', 'generatedMeterId'
+        )); 
+    }
 
  public function edit_invoices($meter_id)
     {

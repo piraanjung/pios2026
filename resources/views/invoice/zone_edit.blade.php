@@ -96,9 +96,15 @@
                                     continue;
                                 }
 
-                                $rateConfig = $u_meter_info->meter_type?->rateConfigs?->first() ?? null;
+                                $rateConfig = $u_meter_info->meter_type?->rateConfigs?->first() ?? ($defaultRateConfig ?? null);
                                 $pricingTypeId = $rateConfig->pricing_type_id ?? 1;
-                                $pricePerUnit = $rateConfig->fixed_rate_per_unit ?? 0;
+                                $inferredUnitRate = (($inv->water_used ?? 0) > 0 && ($inv->paid ?? 0) > 0)
+                                    ? round((float) $inv->paid / (float) $inv->water_used, 2)
+                                    : 8;
+                                $pricePerUnit = (float) ($rateConfig->fixed_rate_per_unit ?? 0);
+                                if ($pricePerUnit <= 0 && (int) $pricingTypeId === 1) {
+                                    $pricePerUnit = $inferredUnitRate > 0 ? $inferredUnitRate : 8;
+                                }
                                 $minUsageCharge = $rateConfig->min_usage_charge ?? 0;
                                 $chargeMinOnlyZeroUse = (int) ($rateConfig->charge_min_only_zero_use ?? 0);
                                 $vatRate = $rateConfig->vat ?? 0;
@@ -351,27 +357,34 @@ $(document).ready(function() {
     });
 
     // 3. Logic การคำนวณเมื่อแก้ไขเลขมิเตอร์
-    $(document).on('keyup', '.currentmeter, .lastmeter', function() {
+    function recalculateCard(id, markEdited = true) {
         try {
-            let id = $(this).data('id');
             let currentInput = $('#currentmeter' + id);
             let lastInput = $('#lastmeter' + id);
+            if (!currentInput.length || !lastInput.length) return;
 
-            // ทำเครื่องหมายว่าการ์ดนี้ถูกแก้ไขแล้ว
-            $('#changevalue' + id).val(1);
-            currentInput.closest('.filter-item').attr('data-edited', '1');
-            $('#card_box_' + id).removeClass('border-warning').addClass('card-edited');
+            if (markEdited) {
+                $('#changevalue' + id).val(1);
+                currentInput.closest('.filter-item').attr('data-edited', '1');
+                $('#card_box_' + id).removeClass('border-warning').addClass('card-edited');
+            }
 
             let currentmeter = parseFloat(currentInput.val()) || 0;
             let lastmeter = parseFloat(lastInput.val()) || 0;
             let water_used = currentmeter - lastmeter;
 
-            let pricing_type = currentInput.data('pricing-type');
-            let price_per_unit = parseFloat(currentInput.data('price')) || 0;
-            let tiers_data = currentInput.data('tiers');
-            let vat_rate = parseFloat(currentInput.data('vat')) || 0;
-            let reserve_price = parseFloat(currentInput.data('reserve')) || 0;
-            let charge_min_only_zero = parseInt(currentInput.data('charge-min-only-zero')) || 0;
+            let pricing_type = currentInput.attr('data-pricing-type') || currentInput.data('pricing-type') || 1;
+            let price_per_unit = parseFloat(currentInput.attr('data-price') ?? currentInput.data('price')) || 8;
+            let tiers_raw = currentInput.attr('data-tiers');
+            let tiers_data = [];
+            try {
+                tiers_data = tiers_raw ? JSON.parse(tiers_raw) : (currentInput.data('tiers') || []);
+            } catch (e) {
+                tiers_data = currentInput.data('tiers') || [];
+            }
+            let vat_rate = parseFloat(currentInput.attr('data-vat') ?? currentInput.data('vat')) || 0;
+            let reserve_price = parseFloat(currentInput.attr('data-reserve') ?? currentInput.data('reserve')) || 0;
+            let charge_min_only_zero = parseInt(currentInput.attr('data-charge-min-only-zero') ?? currentInput.data('charge-min-only-zero')) || 0;
 
             let waterUsedField = $('#water_used_net' + id);
             waterUsedField.val(water_used);
@@ -390,10 +403,30 @@ $(document).ready(function() {
         } catch (error) {
             console.error("Calculation Error:", error);
         }
+    }
+
+    // ตรวจสอบการ์ดที่หน่วยใช้น้ำหรือยอดเงินเป็น 0 ทั้งที่ currentmeter != lastmeter ตอนโหลดหน้า
+    $('.currentmeter').each(function() {
+        let id = $(this).data('id');
+        let currentVal = parseFloat($('#currentmeter' + id).val()) || 0;
+        let lastVal = parseFloat($('#lastmeter' + id).val()) || 0;
+        let usedVal = parseFloat($('#water_used_net' + id).val()) || 0;
+        let paidVal = parseFloat($('#paid' + id).val()) || 0;
+        let diff = currentVal - lastVal;
+
+        if (diff > 0 && (usedVal !== diff || paidVal <= 0)) {
+            recalculateCard(id, true);
+        }
+    });
+
+    $(document).on('input keyup', '.currentmeter, .lastmeter', function() {
+        recalculateCard($(this).data('id'), true);
     });
 
     $(document).on('change', '.currentmeter, .lastmeter', function() {
         let id = $(this).data('id');
+        recalculateCard(id, true);
+
         let currentInput = $('#currentmeter' + id);
         let lastInput = $('#lastmeter' + id);
         let currentmeter = parseFloat(currentInput.val()) || 0;
@@ -449,6 +482,7 @@ $(document).ready(function() {
             let currentInput = card.find('.currentmeter');
             let lastInput = card.find('.lastmeter');
             let changeInput = card.find('.changevalue-input');
+            let id = currentInput.data('id');
 
             let originalCurrent = parseFloat(currentInput.attr('data-original')) || 0;
             let originalLast = parseFloat(lastInput.attr('data-original')) || 0;
@@ -459,6 +493,7 @@ $(document).ready(function() {
             let isChanged = (currentVal !== originalCurrent) || (lastVal !== originalLast) || (card.attr('data-edited') === '1') || (changeInput.val() == '1');
 
             if (isChanged && currentVal >= lastVal) {
+                recalculateCard(id, true);
                 changeInput.val(1);
                 hasChange = true;
             } else {

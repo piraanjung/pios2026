@@ -42,12 +42,16 @@
                 @method('PUT')
 
                 <div class="row g-4">
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="form-label text-muted small fw-bold">เลขทะเบียนมิเตอร์ (Meter No.)</label>
                         <input type="text" class="form-control bg-light border-0 py-2 fw-bold text-primary" value="{{ $meter->meternumber }}" readonly>
                     </div>
+                    <div class="col-md-4">
+                        <label class="form-label text-muted small fw-bold">ชื่อมิเตอร์</label>
+                        <input type="text" name="submeter_name" class="form-control bg-light border-0 py-2" placeholder="ระบุเลขซีเรียลมิเตอร์ (ถ้ามี)" value="{{ old('submeter_name', $meter->submeter_name) }}">
+                    </div>
 
-                    <div class="col-md-6">
+                    <div class="col-md-4">  
                         <label class="form-label text-muted small fw-bold">เลขซีเรียลโรงงาน (Factory No.)</label>
                         <input type="text" name="factory_no" class="form-control bg-light border-0 py-2" value="{{ old('factory_no', $meter->factory_no) }}" placeholder="ระบุเลขซีเรียล">
                     </div>

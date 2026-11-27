@@ -69,7 +69,7 @@
             </div>
         </div>
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/versions/2.22.3/sdk.js"></script>
+    <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 
             <script>
         const LINE_BOT_API = "https://api.line.me/v2/bot";

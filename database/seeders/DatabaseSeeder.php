@@ -24,14 +24,17 @@ class DatabaseSeeder extends Seeder
         // $this->call(RolesSeeder::class);
         // $this->call(PermissionsSeeder::class);
         // $this->call(AdminSeeder::class);
+        $this->call(TabwaterStaffSeeder::class);
 
-        // $this->call(SwatM8User::class);
-        // $this->call(SwatM8Invoice::class);
-        // $this->call(SwatM15User::class);
-        // $this->call(SwatM15Invoice::class);
-        // $this->call(SwatM7User::class);
-        // $this->call(SwatM7Invoice::class);
-        $this->call(SwatM16User::class);
-        $this->call(SwatM16Invoice::class);
+
+        //   $this->call(swat\SwatM7User::class);
+        $this->call(swat\SwatM7Invoice::class);
+        // $this->call(swat\SwatM8User::class);
+        $this->call(swat\SwatM8Invoice::class);
+        // $this->call(swat\SwatM15User::class);
+        $this->call(swat\SwatM15Invoice::class);
+      
+        // $this->call(swat\SwatM16User::class);
+        $this->call(swat\SwatM16Invoice::class);
     }
 }

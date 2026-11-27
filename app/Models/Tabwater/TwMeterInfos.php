@@ -42,9 +42,10 @@ class TwMeterInfos extends Model
      */
     public function getMeternumberAttribute($value = null): string
     {
+        $org = Organization::find($this->attributes['org_id_fk'] ?? (function_exists('getAuthOrgId') ? getAuthOrgId() : 1));
         $orgId = $this->attributes['org_id_fk'] ?? (function_exists('getAuthOrgId') ? getAuthOrgId() : 1);
         $meterId = $this->attributes['meter_id'] ?? $this->attributes['id'] ?? 0;
-        return sprintf('TW-%03d-%04d', (int) $orgId, (int) $meterId);
+        return sprintf('TW-%04d-%04d', (int) $org->org_tambon_id_fk, (int) $meterId);
     }
 
     /**

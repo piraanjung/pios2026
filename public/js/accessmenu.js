@@ -50,7 +50,7 @@ let inventoryIframeLoadPromise = null;
 
 function hydrateStaffInfo() {
     try {
-        const rawStaffInfo = sessionStorage.getItem('staffInfo') || localStorage.getItem('staffInfo');
+        const rawStaffInfo = sessionStorage.getItem('staffInfo');
         if (rawStaffInfo) {
             staffInfo = JSON.parse(rawStaffInfo);
         }
@@ -58,22 +58,31 @@ function hydrateStaffInfo() {
         console.warn('Cannot parse staffInfo:', e);
     }
 
-    const staffName = sessionStorage.getItem('staff_name') || localStorage.getItem('staff_name');
+    const staffName = sessionStorage.getItem('staff_name');
     if (staffName) {
         if (document.getElementById('staffName')) document.getElementById('staffName').innerText = staffName;
         if (document.getElementById('lblMainStaffName')) document.getElementById('lblMainStaffName').innerText = staffName;
         if (document.getElementById('lblActiveStaffName')) document.getElementById('lblActiveStaffName').innerText = staffName;
     }
 
-    const orgName = sessionStorage.getItem('staff_org_name') || localStorage.getItem('staff_org_name');
+    const orgName = sessionStorage.getItem('staff_org_name');
     if (orgName && document.getElementById('lblActiveOrgName')) {
         document.getElementById('lblActiveOrgName').innerText = orgName;
     }
 }
 
+function clearLegacyLocalStorageAuth() {
+    localStorage.removeItem('staff_token');
+    localStorage.removeItem('staff_name');
+    localStorage.removeItem('staff_user_id');
+    localStorage.removeItem('staff_id');
+    localStorage.removeItem('staff_org_id');
+    localStorage.removeItem('staffInfo');
+    localStorage.removeItem('staff_org_name');
+}
+
 function setStaffActiveOrg(orgId, staffId, profileObj = null) {
-    localStorage.setItem('staff_org_id', orgId);
-    localStorage.setItem('staff_id', staffId);
+    clearLegacyLocalStorageAuth();
     sessionStorage.setItem('staff_org_id', orgId);
     sessionStorage.setItem('staff_id', staffId);
 
@@ -96,9 +105,7 @@ function setStaffActiveOrg(orgId, staffId, profileObj = null) {
             }
         };
         staffInfo = normalizedStaffInfo;
-        localStorage.setItem('staffInfo', JSON.stringify(normalizedStaffInfo));
         sessionStorage.setItem('staffInfo', JSON.stringify(normalizedStaffInfo));
-        localStorage.setItem('staff_org_name', normalizedStaffInfo.org.org_name);
         sessionStorage.setItem('staff_org_name', normalizedStaffInfo.org.org_name);
     }
 
@@ -147,15 +154,26 @@ function selectOrgAndContinue(orgId, staffId, fullName, profileIndex = null) {
 }
 
 async function checkExistingSession() {
-    const staffToken = sessionStorage.getItem('staff_token') || localStorage.getItem('staff_token');
-    const staffUserId = sessionStorage.getItem('staff_user_id') || localStorage.getItem('staff_user_id');
-    const savedName = sessionStorage.getItem('staff_name') || localStorage.getItem('staff_name');
+    // ล้างค่า Auth เก่าที่เคยค้างอยู่ใน localStorage เพื่อไม่ให้ปิด Browser แล้วเปิดใหม่วันถัดมาแล้วยังค้าง Login อยู่
+    clearLegacyLocalStorageAuth();
+
+    const staffToken = sessionStorage.getItem('staff_token');
+    const staffUserId = sessionStorage.getItem('staff_user_id');
+    const loginDate = sessionStorage.getItem('staff_login_date');
+    const lastActivity = parseInt(sessionStorage.getItem('staff_last_activity') || '0', 10);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const maxIdleMs = 120 * 60 * 1000; // 120 นาที
     currentScreenGlobal = sessionStorage.getItem('current_screen');
 
     if (!staffToken || !staffUserId) {
         sessionStorage.setItem('current_screen', 'loginScreen');
         currentScreenGlobal = 'loginScreen';
         navigateTo('loginScreen');
+        return;
+    }
+
+    if ((loginDate && loginDate !== todayStr) || (lastActivity > 0 && (Date.now() - lastActivity) > maxIdleMs)) {
+        handleForceLogout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
         return;
     }
 
@@ -176,12 +194,13 @@ async function checkExistingSession() {
         const resData = await response.json();
 
         if (resData.code === 200 && resData.data && resData.data.valid === true) {
+            sessionStorage.setItem('staff_last_activity', String(Date.now()));
             hydrateStaffInfo();
 
             if (!currentScreenGlobal || currentScreenGlobal === 'loginScreen') {
-                navigateTo('mainScreen');
+                await navigateTo('mainScreen');
             } else {
-                navigateTo(currentScreenGlobal);
+                await navigateTo(currentScreenGlobal);
             }
 
         } else {
@@ -227,15 +246,15 @@ async function handleStaffLogin() {
         if (resData.code === 200 && resData.data && resData.data.logged === true) {
             const staffUser = resData.data;
             const fullName = `${staffUser.prefix || ''}${staffUser.firstname || ''} ${staffUser.lastname || ''}`.trim();
+            const todayStr = new Date().toISOString().slice(0, 10);
 
+            clearLegacyLocalStorageAuth();
             sessionStorage.setItem('staff_token', staffUser.token || '');
             sessionStorage.setItem('staff_name', fullName);
             sessionStorage.setItem('staff_user_id', staffUser.id);
+            sessionStorage.setItem('staff_login_date', todayStr);
+            sessionStorage.setItem('staff_last_activity', String(Date.now()));
             sessionStorage.setItem('twman', JSON.stringify(staffUser));
-
-            localStorage.setItem('staff_token', staffUser.token || '');
-            localStorage.setItem('staff_name', fullName);
-            localStorage.setItem('staff_user_id', staffUser.id);
 
             const profiles = staffUser.staff_profiles || [];
 
@@ -260,7 +279,25 @@ async function handleStaffLogin() {
     }
 }
 
-function handleForceLogout(message) {
+function handleForceLogout(message, shouldRevokeServerToken = false) {
+    const staffUserId = sessionStorage.getItem('staff_user_id') || localStorage.getItem('staff_user_id');
+    const staffToken = sessionStorage.getItem('staff_token') || localStorage.getItem('staff_token');
+
+    // ล้าง remember_token บน Server เฉพาะเมื่อผู้ใช้กดปุ่มออกจากระบบเอง (เพื่อไม่ให้ไปลบ Token ของอุปกรณ์ใหม่ที่เพิ่งล็อกอินเข้ามาแทน)
+    if (shouldRevokeServerToken && (staffUserId || staffToken)) {
+        fetch(`${API_BASE_URL}/users/staff/logout`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify({
+                user_id: staffUserId,
+                remember_token: staffToken
+            })
+        }).catch(() => {});
+    }
+
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
     const iframe = document.getElementById('inventoryIframe');
     const endSessionUrl = iframe?.dataset.sessionEndUrl;
@@ -273,12 +310,7 @@ function handleForceLogout(message) {
     }
 
     sessionStorage.clear();
-    localStorage.removeItem('staff_token');
-    localStorage.removeItem('staff_name');
-    localStorage.removeItem('staff_user_id');
-    localStorage.removeItem('staff_id');
-    localStorage.removeItem('staff_org_id');
-    localStorage.removeItem('staffInfo');
+    clearLegacyLocalStorageAuth();
 
     navigateTo('loginScreen');
 
@@ -386,6 +418,39 @@ const authenticatedScreens = [
 
 async function navigateTo(rawModuleName) {
     const moduleName = screenAliases[rawModuleName] || rawModuleName;
+    const isAuthScreen = authenticatedScreens.includes(moduleName);
+
+    // ตรวจสอบ remember_token กับ Server ทุกครั้งที่เปลี่ยนหน้าเมนู เพื่อเช็คว่ามีการ Login ซ้อนจากอุปกรณ์อื่นหรือไม่
+    if (isAuthScreen) {
+        const staffToken = sessionStorage.getItem('staff_token');
+        const staffUserId = sessionStorage.getItem('staff_user_id');
+        if (!staffToken || !staffUserId) {
+            handleForceLogout('กรุณาเข้าสู่ระบบก่อนใช้งาน');
+            return;
+        }
+        try {
+            const verifyRes = await fetch(`${API_BASE_URL}/users/staff/verify_token`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'ngrok-skip-browser-warning': 'true'
+                },
+                body: JSON.stringify({
+                    user_id: staffUserId,
+                    remember_token: staffToken
+                })
+            });
+            const verifyData = await verifyRes.json();
+            if (verifyData.code !== 200 || !verifyData.data || verifyData.data.valid !== true) {
+                handleForceLogout('เซสชันหมดอายุ หรือมีการเข้าสู่ระบบจากอุปกรณ์อื่น กรุณาเข้าสู่ระบบใหม่');
+                return;
+            }
+            sessionStorage.setItem('staff_last_activity', String(Date.now()));
+        } catch (err) {
+            console.warn('Verify token on navigate error:', err);
+        }
+    }
 
     sessionStorage.setItem('current_screen', moduleName);
     currentScreenGlobal = moduleName;
@@ -397,7 +462,6 @@ async function navigateTo(rawModuleName) {
     closeFullSidebar();
 
     // 3. จัดการการแสดงผล Floating Assistive Button & Bottom Navigation Bar
-    const isAuthScreen = authenticatedScreens.includes(moduleName);
     if (isAuthScreen) {
         $('#appSidebar').removeClass('is-hidden');
         $('#assistiveBtn').removeClass('is-hidden');
@@ -1044,9 +1108,7 @@ function generateWaterBillHTML(data) {
     const org_img = window.ASSET_URL ? window.ASSET_URL + `logo/${data.org?.logo_img || 'ko_envsogo.png'}` : '/logo/hs_logo.png';
 
     let oweHtml = '';
-    let increaseH = 1600;
     if (data.owes && data.owes.length > 0) {
-        increaseH += (data.owes.length * 20);
         oweHtml = `
             <div style="border-top: 1px dotted #000; margin: 4px 0;"></div>
             <div style="font-weight: bold; font-size: 1.7rem;">รายการค้างชำระเดิม:</div>
@@ -1065,7 +1127,7 @@ function generateWaterBillHTML(data) {
     const paddedMeterId = zero18.slice(0, 18 - meterIdStr.length) + meterIdStr;
     const qrPayload = `|099400035262000\n${paddedMeterId}\n${paddedInvId}\n${String(data.net_paid || 0).replace('.', '')}`;
 
-    $('#card-reciept').css('height', `${increaseH}px`);
+    $('#card-reciept').css({ height: 'auto', width: '384px', paddingBottom: '12px' });
     $('#card-reciept').html(`
         <style>
             #card-reciept { font-family: "Kanit", sans-serif; }
@@ -1075,7 +1137,8 @@ function generateWaterBillHTML(data) {
             .style-body { font-size: 1.7rem; }
             .style-small { font-size: 1.3rem; }
             .logo { width: 200px; height: 200px; }
-            #qrcode img, #qrcode canvas { display: block; margin: 0 auto; }
+            #qrcode { padding: 10px; background: #ffffff; display: inline-block; }
+            #qrcode img, #qrcode canvas { display: block; margin: 0 auto; image-rendering: pixelated; }
         </style>
         <div class="receipt-container">
             <div class="text-center mb-1">
@@ -1166,11 +1229,11 @@ function generateWaterBillHTML(data) {
     if (typeof QRCode !== 'undefined' && document.getElementById('qrcode')) {
         new QRCode(document.getElementById('qrcode'), {
             text: qrPayload,
-            width: 230,
-            height: 230,
+            width: 210,
+            height: 210,
             colorDark: '#000000',
             colorLight: '#ffffff',
-            correctLevel: QRCode.CorrectLevel.H
+            correctLevel: QRCode.CorrectLevel.M
         });
     }
 }
@@ -1839,20 +1902,64 @@ function onDisconnected() {
 function getMonochromeBitmapData(ctx, width, height) {
     const imageData = ctx.getImageData(0, 0, width, height);
     const data = imageData.data;
-    const bitmap = new Uint8Array(Math.ceil(width / 8) * height);
+    const bytesPerRow = Math.ceil(width / 8);
+    const bitmap = new Uint8Array(bytesPerRow * height);
+    let lastNonEmptyRow = 0;
 
     for (let y = 0; y < height; y++) {
+        let rowHasBlack = false;
+        const rowOffset = y * bytesPerRow;
+
         for (let x = 0; x < width; x++) {
             const i = (y * width + x) * 4;
-            const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
-            if (avg < 128) {
-                const byteIndex = y * Math.ceil(width / 8) + Math.floor(x / 8);
-                const bitIndex = 7 - (x % 8);
-                bitmap[byteIndex] |= (1 << bitIndex);
+            const alpha = data[i + 3];
+            if (alpha > 128) {
+                // ใช้ค่าความสว่าง Luminance และ Threshold 165 เพื่อให้ฟอนต์ภาษาไทยและสระคมชัดไม่ขาดเส้น
+                const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                if (lum < 165) {
+                    const byteIndex = rowOffset + (x >> 3);
+                    const bitIndex = 7 - (x & 7);
+                    bitmap[byteIndex] |= (1 << bitIndex);
+                    rowHasBlack = true;
+                }
             }
         }
+
+        if (rowHasBlack) {
+            lastNonEmptyRow = y;
+        }
     }
-    return bitmap;
+
+    // ตัดพื้นที่สีขาวว่างด้านล่างใบเสร็จออกอัตโนมัติ (เว้นขอบล่าง 12px) เพื่อไม่ให้เสียเวลาส่งข้อมูลว่างผ่าน Bluetooth
+    const trimmedHeight = Math.min(height, Math.max(24, lastNonEmptyRow + 12));
+    return {
+        bitmap: bitmap.subarray(0, trimmedHeight * bytesPerRow),
+        width: width,
+        height: trimmedHeight,
+        bytesPerRow: bytesPerRow
+    };
+}
+
+async function writeBleChunk(characteristic, chunk) {
+    if (typeof characteristic.writeValueWithoutResponse === 'function') {
+        await characteristic.writeValueWithoutResponse(chunk);
+    } else {
+        await characteristic.writeValue(chunk);
+    }
+}
+
+async function waitForImagesInElement(container, timeoutMs = 1200) {
+    const imgs = Array.from(container.querySelectorAll('img'));
+    if (imgs.length === 0) return;
+
+    await Promise.all(imgs.map(img => {
+        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+        return new Promise(resolve => {
+            const timer = setTimeout(resolve, timeoutMs);
+            img.onload = () => { clearTimeout(timer); resolve(); };
+            img.onerror = () => { clearTimeout(timer); resolve(); };
+        });
+    }));
 }
 
 async function printReceipt() {
@@ -1868,56 +1975,129 @@ async function printReceipt() {
     if (printButton) printButton.disabled = true;
     if (printBtnText) printBtnText.textContent = 'กำลังส่งข้อมูล...';
 
+    let isTemporaryTestContent = false;
+
     try {
         const receiptElement = document.getElementById('card-reciept');
         if (!receiptElement) throw new Error('ไม่พบ Element #card-reciept');
 
+        // กรณีกดปุ่ม "ทดสอบพิมพ์ใบเสร็จ" จากหน้าตั้งค่าเครื่องพิมพ์โดยที่ยังไม่มีข้อมูลบิล
+        if (!receiptElement.innerHTML.trim()) {
+            isTemporaryTestContent = true;
+            receiptElement.style.height = 'auto';
+            receiptElement.style.width = '384px';
+            receiptElement.innerHTML = `
+                <div style="font-family: 'Kanit', sans-serif; text-align: center; padding: 12px; color: #000; background: #fff;">
+                    <div style="font-size: 26px; font-weight: bold;">ทดสอบเครื่องพิมพ์ความร้อน</div>
+                    <div style="font-size: 20px; margin-top: 4px;">${printer_name || 'Bluetooth Thermal Printer'}</div>
+                    <div style="border-top: 2px dashed #000; margin: 10px 0;"></div>
+                    <div style="font-size: 20px;">สถานะ: พร้อมใช้งาน 100%</div>
+                    <div style="font-size: 16px; margin-top: 4px;">${new Date().toLocaleString('th-TH')}</div>
+                </div>
+            `;
+        }
+
+        // รอให้รูปโลโก้และ QR Code เรนเดอร์เสร็จสมบูรณ์ก่อนจับภาพ
+        await waitForImagesInElement(receiptElement, 1200);
+
+        const printerWidth = 384; // 48 bytes ต่อบรรทัด (มาตรฐานเครื่องพิมพ์พกพา 58mm/38mm)
         const canvas = await html2canvas(receiptElement, {
-            scale: 2,
+            scale: 1,
+            width: printerWidth,
+            windowWidth: printerWidth,
             useCORS: true,
+            logging: false,
             backgroundColor: '#ffffff'
         });
 
-        const printerWidth = 384;
-        const scaleFactor = printerWidth / canvas.width;
-        const printerHeight = Math.floor(canvas.height * scaleFactor);
+        let targetCtx;
+        let targetHeight;
 
-        const printCanvas = document.createElement('canvas');
-        printCanvas.width = printerWidth;
-        printCanvas.height = printerHeight;
-        const ctx = printCanvas.getContext('2d');
-
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, printerWidth, printerHeight);
-        ctx.drawImage(canvas, 0, 0, printerWidth, printerHeight);
-
-        const bitmapData = getMonochromeBitmapData(ctx, printerWidth, printerHeight);
-        const bytesPerRow = Math.ceil(printerWidth / 8);
-
-        const command = new Uint8Array([
-            0x1D, 0x76, 0x30, 0x00,
-            bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
-            printerHeight & 0xFF, (printerHeight >> 8) & 0xFF
-        ]);
-
-        const dataToSend = new Uint8Array(command.length + bitmapData.length);
-        dataToSend.set(command, 0);
-        dataToSend.set(bitmapData, command.length);
-
-        const CHUNK_SIZE = 170;
-        for (let i = 0; i < dataToSend.length; i += CHUNK_SIZE) {
-            const chunk = dataToSend.slice(i, i + CHUNK_SIZE);
-            await printCharacteristic.writeValueWithoutResponse(chunk);
-            await new Promise(r => setTimeout(r, 20));
+        if (canvas.width === printerWidth) {
+            targetCtx = canvas.getContext('2d');
+            targetHeight = canvas.height;
+        } else {
+            const scaleFactor = printerWidth / canvas.width;
+            targetHeight = Math.floor(canvas.height * scaleFactor);
+            const printCanvas = document.createElement('canvas');
+            printCanvas.width = printerWidth;
+            printCanvas.height = targetHeight;
+            targetCtx = printCanvas.getContext('2d');
+            targetCtx.fillStyle = '#ffffff';
+            targetCtx.fillRect(0, 0, printerWidth, targetHeight);
+            targetCtx.drawImage(canvas, 0, 0, printerWidth, targetHeight);
         }
 
-        await printCharacteristic.writeValueWithoutResponse(new Uint8Array([0x0A, 0x0A, 0x0A]));
+        const { bitmap, height: printerHeight, bytesPerRow } = getMonochromeBitmapData(
+            targetCtx,
+            printerWidth,
+            targetHeight
+        );
+
+        // 1. รีเซ็ตสถานะบัฟเฟอร์คำสั่งของเครื่องพิมพ์ (ESC @) ป้องกันไบต์ค้างจากรอบก่อน
+        await writeBleChunk(printCharacteristic, new Uint8Array([0x1B, 0x40]));
+        await new Promise(r => setTimeout(r, 15));
+
+        // 2. แบ่งภาพส่งเป็นแถบแนวนอน (Banded GS v 0) แถบละ 24 บรรทัด (24 * 48 = 1,152 bytes)
+        //    และซอยส่งผ่าน BLE ทีละ 144 bytes (3 บรรทัดพอดี ไม่เกิน BLE MTU 180 bytes)
+        //    ทำให้บัฟเฟอร์เครื่องพิมพ์ไม่ล้น ไม่เพี้ยนเป็นเส้นดำ และพิมพ์เร็วขึ้น 2-3 เท่า
+        const BAND_ROWS = 24;
+        const CHUNK_SIZE = 144; // 48 bytes/row * 3 rows = 144 bytes (หาร 48 ลงตัวเสมอ)
+
+        for (let y = 0; y < printerHeight; y += BAND_ROWS) {
+            const rowsInBand = Math.min(BAND_ROWS, printerHeight - y);
+            const startByte = y * bytesPerRow;
+            const endByte = (y + rowsInBand) * bytesPerRow;
+            const bandData = bitmap.subarray(startByte, endByte);
+
+            // ตรวจว่าแถบนี้เป็นพื้นที่ว่างสีขาวทั้งหมดหรือไม่
+            let nonZeroCount = 0;
+            for (let k = 0; k < bandData.length; k++) {
+                if (bandData[k] !== 0) nonZeroCount++;
+            }
+
+            // ถ้าแถบนี้เป็นพื้นที่ว่างสีขาวล้วน ให้ส่งคำสั่งเลื่อนกระดาษ ESC J n (เพียง 3 ไบต์ แทนการส่งรูป 1,152 ไบต์)
+            if (nonZeroCount === 0) {
+                await writeBleChunk(printCharacteristic, new Uint8Array([0x1B, 0x4A, rowsInBand]));
+                await new Promise(r => setTimeout(r, 8));
+                continue;
+            }
+
+            // สร้างคำสั่ง GS v 0 เฉพาะแถบนี้
+            const bandHeader = new Uint8Array([
+                0x1D, 0x76, 0x30, 0x00,
+                bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
+                rowsInBand & 0xFF, (rowsInBand >> 8) & 0xFF
+            ]);
+
+            const bandPayload = new Uint8Array(bandHeader.length + bandData.length);
+            bandPayload.set(bandHeader, 0);
+            bandPayload.set(bandData, bandHeader.length);
+
+            for (let i = 0; i < bandPayload.length; i += CHUNK_SIZE) {
+                const chunk = bandPayload.subarray(i, i + CHUNK_SIZE);
+                await writeBleChunk(printCharacteristic, chunk);
+                await new Promise(r => setTimeout(r, 7));
+            }
+
+            // หน่วงเวลาสั้นๆ ท้ายแถบตามความหนาแน่นของจุดดำ เพื่อให้หัวพิมพ์ความร้อนเผาจุดทันโดยบัฟเฟอร์ไม่ล้น
+            const density = nonZeroCount / bandData.length;
+            const bandPauseMs = density > 0.35 ? 20 : 10;
+            await new Promise(r => setTimeout(r, bandPauseMs));
+        }
+
+        // 3. เลื่อนกระดาษขึ้น 3 บรรทัดท้ายบิลเพื่อฉีกกระดาษ
+        await writeBleChunk(printCharacteristic, new Uint8Array([0x0A, 0x0A, 0x0A]));
         updateStatus('พิมพ์เสร็จสิ้น', 'success');
         return true;
     } catch (error) {
         updateStatus(`Error: ${error.message || error}`, 'error');
         return false;
     } finally {
+        if (isTemporaryTestContent) {
+            const receiptElement = document.getElementById('card-reciept');
+            if (receiptElement) receiptElement.innerHTML = '';
+        }
         if (printButton) printButton.disabled = false;
         if (printBtnText) printBtnText.textContent = originalText;
     }
@@ -1978,7 +2158,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnLogout = document.getElementById('btnLogout');
     if (btnLogout) {
         btnLogout.addEventListener('click', () => {
-            handleForceLogout();
+            handleForceLogout('', true);
         });
     }
 

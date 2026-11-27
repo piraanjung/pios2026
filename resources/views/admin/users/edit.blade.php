@@ -2,6 +2,18 @@
 
 @section('content') 
 <div class="container-fluid py-4"> 
+    @if ($errors->any())
+        <div class="alert alert-danger alert-dismissible fade show text-white mb-4" role="alert">
+            <strong class="d-block mb-1"><i class="fas fa-exclamation-triangle me-1"></i> ไม่สามารถบันทึกข้อมูลได้ กรุณาตรวจสอบข้อมูล:</strong>
+            <ul class="mb-0 ps-3 text-sm">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+
     <form action="{{ route('admin.users.update', $user->id) }}" method="POST"> 
         @csrf 
         @method('PUT') 
@@ -26,23 +38,27 @@
                             </div> 
                             <div class="col-md-3 mb-3"> 
                                 <label class="form-label text-sm">คำนำหน้า</label> 
-                                <input type="text" class="form-control" name="prefix" value="{{ old('prefix', $user->prefix ?? 'นาย') }}"> 
+                                <input type="text" class="form-control" name="prefix" value="{{ old('prefix', $user->prefix ?? '') }}"> 
                             </div> 
                             <div class="col-md-4 mb-3"> 
                                 <label class="form-label text-sm">ชื่อจริง</label> 
                                 <input type="text" class="form-control @error('firstname') is-invalid @enderror" name="firstname" required value="{{ old('firstname', $user->firstname) }}"> 
+                                @error('firstname') <div class="invalid-feedback">{{ $message }}</div> @enderror 
                             </div> 
                             <div class="col-md-5 mb-3"> 
                                 <label class="form-label text-sm">นามสกุล</label> 
-                                <input type="text" class="form-control @error('lastname') is-invalid @enderror" name="lastname" required value="{{ old('lastname', $user->lastname) }}"> 
+                                <input type="text" class="form-control @error('lastname') is-invalid @enderror" name="lastname" value="{{ old('lastname', $user->lastname) }}"> 
+                                @error('lastname') <div class="invalid-feedback">{{ $message }}</div> @enderror 
                             </div> 
                             <div class="col-md-6 mb-3"> 
                                 <label class="form-label text-sm">เบอร์โทรศัพท์</label> 
                                 <input type="text" class="form-control @error('phone') is-invalid @enderror" name="phone" value="{{ old('phone', $user->phone) }}"> 
+                                @error('phone') <div class="invalid-feedback">{{ $message }}</div> @enderror 
                             </div> 
                             <div class="col-md-6 mb-3"> 
                                 <label class="form-label text-sm">เลขบัตรประชาชน</label> 
                                 <input type="text" class="form-control @error('id_card') is-invalid @enderror" name="id_card" value="{{ old('id_card', $user->id_card) }}"> 
+                                @error('id_card') <div class="invalid-feedback">{{ $message }}</div> @enderror 
                             </div> 
                         </div> 
 
@@ -52,23 +68,25 @@
                         <div class="row"> 
                             <div class="col-md-6 mb-3"> 
                                 <label class="form-label text-primary fw-bold">โซน (Zone)</label> 
-                                <select class="form-select border-primary" id="zone_id" name="zone_id" required> 
+                                <select class="form-select border-primary @error('zone_id') is-invalid @enderror" id="zone_id" name="zone_id" required> 
                                     @foreach($zones as $zone) 
                                         <option value="{{ $zone->id }}" {{ old('zone_id', $user->zone_id) ==$zone->id ? 'selected' : '' }}> 
                                             {{ $zone->zone_name }} 
                                         </option> 
                                     @endforeach 
                                 </select> 
+                                @error('zone_id') <div class="invalid-feedback">{{ $message }}</div> @enderror 
                             </div> 
                             <div class="col-md-6 mb-3"> 
                                 <label class="form-label text-primary fw-bold">ซอย/ชุมชนย่อย (Subzone)</label> 
-                                <select class="form-select border-primary" id="subzone_id" name="subzone_id" required> 
+                                <select class="form-select border-primary @error('subzone_id') is-invalid @enderror" id="subzone_id" name="subzone_id"> 
                                     @foreach($subzones as $sub) 
                                         <option value="{{ $sub->id }}" {{ old('subzone_id', $user->subzone_id) ==$sub->id ? 'selected' : '' }}> 
                                             {{ $sub->subzone_name }} 
                                         </option> 
                                     @endforeach 
                                 </select> 
+                                @error('subzone_id') <div class="invalid-feedback">{{ $message }}</div> @enderror 
                             </div> 
                             <div class="col-md-12 mb-3"> 
                                 <label class="form-label">เลขที่บ้าน / รายละเอียดที่อยู่เพิ่มเติม</label> 

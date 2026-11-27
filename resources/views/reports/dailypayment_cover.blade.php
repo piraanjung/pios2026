@@ -76,25 +76,44 @@
             line-height: 1.7;
         }
 
+        .print-only {
+            display: none;
+        }
+
         @media print {
-            body {
+            html, body {
                 background: #fff !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+
+            .wrapper, .content-wrappe, .content {
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
 
             .no-print {
                 display: none !important;
             }
 
+            .print-only {
+                display: inline !important;
+            }
+
             .cover-page {
-                margin: 0;
-                padding: 0;
-                width: auto;
-                min-height: 0;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 8mm 10mm !important;
+                box-shadow: none !important;
             }
 
             @page {
                 size: A4 portrait;
-                margin: 15mm 18mm;
+                margin: 8mm;
             }
         }
     </style>
@@ -121,7 +140,7 @@
         </div>
 
         <div class="mt-2"><strong>เรื่อง</strong> &nbsp; นำส่งเงินรับชำระค่าน้ำประปาประจำวันที่ {{ $dateRange }}</div>
-        <div><strong>เรียน</strong> &nbsp; ผู้อำนวยการกองคลัง / หัวหน้าฝ่ายการเงินและบัญชี</div>
+        <div><strong>เรียน</strong> &nbsp; เจ้าหน้าที่จัดเก็บรายได้</div>
 
         <div class="indent mt-2">
             ด้วย{{ $orgDeptName }} {{ $orgName }}
@@ -190,33 +209,65 @@
         <div class="mt-2">
             ประเภทเงิน: &#9744; เงินสด &nbsp;&nbsp; &#9744; เงินโอน &nbsp;&nbsp; &#9744; เช็ค &nbsp;&nbsp; &#9744; อื่น ๆ ........................
         </div>
-        <div>หมายเหตุ ........................................................................................................</div>
+        <div class="mt-2 d-flex align-items-start">
+            <span class="mr-2 me-2" style="white-space: nowrap;">หมายเหตุ</span>
+            <textarea id="cover-note-input" class="form-control no-print" rows="2"
+                style="font-size: 14pt; line-height: 1.5;"
+                placeholder="ระบุหมายเหตุ...">{{ $defaultNote ?? '' }}</textarea>
+            <span id="cover-note-print" class="print-only" style="white-space: pre-wrap;">{{ !empty($defaultNote) ? $defaultNote : '........................................................................................................' }}</span>
+        </div>
 
         <div class="indent mt-3">จึงเรียนมาเพื่อโปรดตรวจรับเงินและลงบัญชีต่อไป</div>
 
         <div class="row mt-4 sign-box">
-            <div class="col-4">
+            <div class="col-6 text-center">
                 <div>ลงชื่อ ............................ ผู้นำส่ง</div>
-                <div>( ............................ )</div>
-                <div>ตำแหน่ง ............................</div>
+                <div>(&nbsp;&nbsp;นายทวีชัย สมคะเณย์&nbsp;&nbsp;)</div>
+                <div>ผู้ช่วยนายช่างโยธา</div>
                 <div>วันที่ ........../........../..........</div>
             </div>
-            <div class="col-4">
+            <div class="col-6 text-center">
                 <div>ลงชื่อ ............................ ผู้ตรวจสอบ</div>
-                <div>( ............................ )</div>
-                <div>ตำแหน่ง ............................</div>
+                <div>(&nbsp;&nbsp;นางสาวธนฤทัย ธนภัควงศ์&nbsp;&nbsp;)</div>
+                <div>ผู้ช่วยเจ้าหน้าที่การเงินและบัญชี</div>
                 <div>วันที่ ........../........../..........</div>
             </div>
-            <div class="col-4">
-                <div>ลงชื่อ ............................ ผู้รับเงิน</div>
-                <div>( ............................ )</div>
-                <div>ตำแหน่ง ............................</div>
-                <div>วันที่ ........../........../..........</div>
-            </div>
+           
         </div>
+         <div class="row mt-4 sign-box">
+             <div class="col-6 text-center">
+                <div>ลงชื่อ ............................ ผู้รับเงิน</div>
+                <div>(&nbsp;&nbsp;นางสาวณาดาว วรมงคลโภคิณ&nbsp;&nbsp;)</div>
+                <div>เจ้าพนักงานจัดเก็บรายได้</div>
+                <div>วันที่ ........../........../..........</div>
+            </div>
+         </div>
 
         <div class="text-muted mt-4" style="font-size: 10pt;">
             เอกสารนี้ใช้ปะหน้ารายงานการรับชำระค่าน้ำประจำวัน (แนบไฟล์ Excel / รายงานประกอบ)
         </div>
     </div>
+@endsection
+
+@section('script')
+    <script>
+        (function () {
+            var noteInput = document.getElementById('cover-note-input');
+            var notePrint = document.getElementById('cover-note-print');
+            var emptyPlaceholder = '........................................................................................................';
+
+            function syncNoteToPrint() {
+                if (!noteInput || !notePrint) return;
+                var val = noteInput.value.trim();
+                notePrint.textContent = val !== '' ? noteInput.value : emptyPlaceholder;
+            }
+
+            if (noteInput) {
+                noteInput.addEventListener('input', syncNoteToPrint);
+                noteInput.addEventListener('change', syncNoteToPrint);
+                window.addEventListener('beforeprint', syncNoteToPrint);
+                syncNoteToPrint();
+            }
+        })();
+    </script>
 @endsection

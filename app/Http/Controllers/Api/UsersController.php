@@ -258,8 +258,22 @@ class UsersController extends Controller
             ], 401);
         }
 
-        // (เพิ่มเติม) ตรวจสอบเงื่อนไขบทบาทสิทธิ์พนักงาน เช่น role == 'staff'
-        // if ($staff->role !== 'staff') { ... }
+        // 3.1 ตรวจสอบว่า Token ข้ามวันหรือหมดอายุตามเวลา Session Lifetime หรือไม่
+        $lifetimeMinutes = (int) config('session.lifetime', 120);
+        $isExpiredByDate = !$staff->updated_at || !$staff->updated_at->isToday();
+        $isExpiredByIdle = !$staff->updated_at || ($staff->updated_at->diffInMinutes(now()) > $lifetimeMinutes);
+
+        if ($isExpiredByDate || $isExpiredByIdle) {
+            $staff->remember_token = null;
+            $staff->save();
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'
+            ], 401);
+        }
+
+        $staff->touch();
 
         // 4. ส่งข้อมูลยืนยันกลับไปว่าผ่าน
         return response()->json([
@@ -269,9 +283,35 @@ class UsersController extends Controller
                 'id' => $staff->id,
                 'name' => $staff->name ?? $staff->username,
                 'valid' => true
-                // ข้อมูลอื่นๆ ที่จำเป็นต้องใช้ต่อหน้าบ้าน
             ],
             'code' => 200
+        ], 200);
+    }
+
+    public function staff_logout(Request $request)
+    {
+        $userId = $request->input('user_id');
+        $token = $request->input('remember_token') ?? $request->bearerToken();
+
+        if ($userId && $token) {
+            User::on('envsogo_main')
+                ->where('id', $userId)
+                ->where('remember_token', $token)
+                ->update(['remember_token' => null]);
+        } elseif ($token) {
+            User::on('envsogo_main')
+                ->where('remember_token', $token)
+                ->update(['remember_token' => null]);
+        } elseif ($userId) {
+            User::on('envsogo_main')
+                ->where('id', $userId)
+                ->update(['remember_token' => null]);
+        }
+
+        return response()->json([
+            'code' => 200,
+            'status' => 'success',
+            'message' => 'ออกจากระบบสำเร็จ'
         ], 200);
     }
 
