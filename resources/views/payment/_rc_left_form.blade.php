@@ -82,12 +82,18 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
         </td>
       
         <td colspan="5" class="address pt-3" style="height: 3rem !important;  {{ $page == 1 ? 'padding-left:17px !important' : 'padding-left:35px !important' }}">
-            {{ $invoicesPaidForPrint[0]->tw_meter_infos->user->address }}
-            {{ $invoicesPaidForPrint[0]->tw_meter_infos->undertake_zone->zone_name }}
-            ต.{{ $invoicesPaidForPrint[0]->tw_meter_infos->user->user_tambon->tambon_name }}
-            อ.{{ $invoicesPaidForPrint[0]->tw_meter_infos->user->user_district->district_name }}
-            จ.{{ $invoicesPaidForPrint[0]->tw_meter_infos->user->user_province->province_name }}
-            {{ $invoicesPaidForPrint[0]->tw_meter_infos->user->user_tambon->zipcode }}
+            @php
+                $rcLeftMeter = $invoicesPaidForPrint[0]->tw_meter_infos ?? null;
+                $rcLeftMeterAddr = trim((string) ($rcLeftMeter->meter_address ?? ''));
+                $rcLeftUserAddr  = trim((string) ($rcLeftMeter?->user?->address ?? ''));
+                $rcLeftDisplayAddr = ($rcLeftMeterAddr !== '' && $rcLeftMeterAddr !== '-') ? $rcLeftMeterAddr : ($rcLeftUserAddr !== '' ? $rcLeftUserAddr : '-');
+            @endphp
+            {{ $rcLeftDisplayAddr }}
+            {{ $rcLeftMeter?->undertake_zone?->zone_name }}
+            ต.{{ $rcLeftMeter?->user?->user_tambon?->tambon_name ?? '-' }}
+            อ.{{ $rcLeftMeter?->user?->user_district?->district_name ?? '-' }}
+            จ.{{ $rcLeftMeter?->user?->user_province?->province_name ?? '-' }}
+            {{ $rcLeftMeter?->user?->user_tambon?->zipcode ?? '' }}
         </td>
 
     </tr>
