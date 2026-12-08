@@ -18,10 +18,10 @@ final class FileInfo extends \SplFileInfo
 {
 	public function __construct(
 		string $file,
-		private readonly string $relativePath = '',
+		private string $relativePath = '',
 	) {
 		parent::__construct($file);
-		$this->setInfoClass(self::class);
+		$this->setInfoClass(static::class);
 	}
 
 
