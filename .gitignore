@@ -14,3 +14,4 @@ yarn-error.log
 /.idea
 /.vscode
 /storage/logs/*.log
+qa_envsogo_pios_deploy.zip
