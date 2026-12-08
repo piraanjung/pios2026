@@ -2,16 +2,17 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\KeptKaya\KPAccounts;
 use App\Models\KeptKaya\KpShopCategory;
 use App\Models\KeptKaya\KpShopProduct;
 use App\Models\KeptKaya\KpShopOrder;
 use App\Models\KeptKaya\KpShopOrderDetail;
-use App\Models\KpBankAccount;
+use App\Models\KeptKaya\KpUserWastePreference;
 use App\Models\User;
+use App\Services\RecycleWalletService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
@@ -113,82 +114,90 @@ class KpMemberShopController extends Controller
     /**
      * Process the order from the shopping cart.
      */
-    public function placeOrder(Request $request)
+    public function placeOrder(Request $request, RecycleWalletService $walletService)
     {
         $carts = Session::get('shop_cart', []);
-        $user = User::where('id', 1940)->with('wastePreference', 'wastePreference.kp_account')->get()->first();
-        if ($user->zone_id == '') {
-            //ยังไม่มีข้อมูลที่อยู้จัดส่งให้กรอกข้อมูลก่อน
+        $user = User::with('wastePreference')->findOrFail(Auth::id());
+
+        if (empty($user->zone_id)) {
             return redirect()->route('admin.register');
         }
         if (empty($carts)) {
             return redirect()->route('keptkayas.shop.index')->with('error', 'รถเข็นว่างเปล่า ไม่สามารถทำรายการได้');
         }
 
-        $totalPointsInCart  = 0;
-        $totalCashInCart  = 0;
+        $orgId = $walletService->resolveOrgId($user);
+        $pref = $user->wastePreference ?? KpUserWastePreference::firstOrCreate(
+            ['user_id' => $user->id],
+            ['org_id_fk' => $orgId, 'zone_id' => $user->zone_id, 'subzone_id' => $user->subzone_id, 'address' => $user->address]
+        );
+
+        $totalPointsInCart = 0.0;
+        $totalCashInCart = 0.0;
         foreach ($carts as $cart) {
-            $totalPointsInCart += $cart['points']['total_points'];
-            $totalCashInCart += $cart['cash']['total_cash'];
+            $totalPointsInCart += (float) ($cart['points']['total_points'] ?? 0);
+            $totalCashInCart += (float) ($cart['cash']['total_cash'] ?? 0);
         }
-        // TODO: Add logic to check user's actual points/cash balance
-        // if ($user->points_balance < $totalPointsInCart) {
-        //     return back()->with('error', 'คะแนนสะสมไม่เพียงพอ');
-        // }
 
-        // DB::beginTransaction();
-        // try {
-        // 1. Create the main order
-        $order = KpShopOrder::create([
-            'order_no' => 'ORD-' . Carbon::now()->format('YmdHis') . Str::random(4),
-            'user_wpref_id' => $user->kpUserPreferenceid,
-            'total_points' => $totalPointsInCart,
-            'total_cash' => $totalCashInCart,
-            'order_status' => 'pending',
-            'recorder_id' => Auth::id(), // Recorder is the user themselves
-        ]);
+        try {
+            DB::transaction(function () use ($carts, $user, $pref, $orgId, $totalPointsInCart, $totalCashInCart, $walletService) {
+                $orderType = $totalPointsInCart >= $totalCashInCart ? 'points' : 'cash';
 
-        // 2. Create the order details
-        foreach ($carts as $cart) {
-            foreach (['cash', 'points'] as $item) {
-                if ($cart[$item]['quantity'] > 0) {
-                    KpShopOrderDetail::create([
-                        'kp_shop_order_id' => $order->id,
-                        'kp_shop_product_id' => $cart['product_id'],
-                        'order_type' => $item,
-                        'quantity' => $cart[$item]['quantity'],
-                        'point_per_unit' => $cart['point_price'],
-                        'cash_per_unit' => $cart['cash_price'],
-                        'total_points' => $cart[$item]['total_points'],
-                        'total_cash' => $cart[$item]['total_cash'],
-                        'status' => 'pending'
-                    ]);
+                $order = KpShopOrder::create([
+                    'order_no'        => 'ORD-' . Carbon::now()->format('YmdHis') . strtoupper(Str::random(4)),
+                    'user_wpref_id'   => $pref->id,
+                    'order_type'      => $orderType,
+                    'points_per_unit' => 0,
+                    'cash_per_unit'   => 0,
+                    'total_points'    => $totalPointsInCart,
+                    'total_cash'      => $totalCashInCart,
+                    'order_status'    => 'pending',
+                    'recorder_id'     => Auth::id(),
+                ]);
 
+                foreach ($carts as $cart) {
+                    $product = KpShopProduct::where('id', $cart['product_id'])->lockForUpdate()->firstOrFail();
 
-                    // 3. Update product stock
-                    $product = KpShopProduct::find($cart['product_id']);
-                    $product->stock -= $cart[$item]['quantity'];
-                    $product->save();
+                    foreach (['cash', 'points'] as $itemType) {
+                        $qty = (int) ($cart[$itemType]['quantity'] ?? 0);
+                        if ($qty <= 0) {
+                            continue;
+                        }
+                        if ($product->stock < $qty) {
+                            throw new \RuntimeException("สินค้า \"{$product->product_name}\" มีสต็อกคงเหลือไม่เพียงพอ");
+                        }
+
+                        KpShopOrderDetail::create([
+                            'kp_shop_order_id'   => $order->id,
+                            'kp_shop_product_id' => $product->id,
+                            'order_type'         => $itemType,
+                            'quantity'           => $qty,
+                            'points_at_purchase' => (float) ($cart[$itemType]['total_points'] ?? 0),
+                            'cash_at_purchase'   => (float) ($cart[$itemType]['total_cash'] ?? 0),
+                            'status'             => 'pending',
+                        ]);
+
+                        $product->stock -= $qty;
+                        $product->save();
+                    }
                 }
-            }
+
+                $walletService->debitForShopOrder(
+                    (int) $user->id,
+                    (int) $orgId,
+                    $totalPointsInCart,
+                    $totalCashInCart,
+                    (int) $order->id,
+                    (int) Auth::id(),
+                    "สั่งซื้อสินค้า {$order->order_no}"
+                );
+            });
+
+            Session::forget('shop_cart');
+            return redirect()->route('keptkayas.shop.order_history')->with('success', 'คำสั่งซื้อถูกบันทึกเรียบร้อยแล้ว');
+        } catch (\Throwable $e) {
+            return back()->with('error', 'เกิดข้อผิดพลาดในการทำรายการ: ' . $e->getMessage());
         }
-
-        // 4. Clear the cart session
-        Session::forget('shop_cart');
-
-        // 5. Update user's points/cash balance (placeholder)
-        $kpAcc = KPAccounts::find($user->kpUserPreferencekp_account->id);
-        $kpAcc->balance -= $totalPointsInCart;
-        $kpAcc->points -= $totalCashInCart;
-        $kpAcc->save();
-
-        // DB::commit();
-
-        return redirect()->route('keptkayas.shop.order_history')->with('success', 'คำสั่งซื้อถูกบันทึกเรียบร้อยแล้ว');
-        // } catch (\Exception $e) {
-        //     DB::rollBack();
-        //     return back()->with('error', 'เกิดข้อผิดพลาดในการทำรายการ: ' . $e->getMessage());
-        // }
     }
 
     /**
@@ -197,7 +206,6 @@ class KpMemberShopController extends Controller
     public function removeFromCart($productId)
     {
         $cart = Session::get('shop_cart', []);
-        // คืนจำนวนเงินและแต้ม ที่ KPAccounts Table
         if (isset($cart[$productId])) {
             unset($cart[$productId]);
             Session::put('shop_cart', $cart);
@@ -216,7 +224,7 @@ class KpMemberShopController extends Controller
             return redirect()->route('accessmenu')
                 ->with('warning', 'บัญชีนี้ยังไม่ได้ลงทะเบียนธนาคารขยะ');
         }
-        $orders = KpShopOrder::where('user_wpref_id', $user->kpUserPreferenceid)
+        $orders = KpShopOrder::where('user_wpref_id', $user->wastePreference->id)
             ->with('details.product')
             ->orderByDesc('created_at')
             ->get();

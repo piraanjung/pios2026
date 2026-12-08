@@ -18,9 +18,23 @@ class WelfareContribution extends Model
         'amount',
         'payment_method',
         'status',
+        'receipt_no',
+        'collected_by',
+        'wallet_tx_id',
         'paid_at',
         'slip_img',
+        'note',
     ];
+
+    protected $casts = [
+        'amount' => 'decimal:2',
+        'paid_at' => 'datetime',
+    ];
+
+    public function collector()
+    {
+        return $this->belongsTo(User::class, 'collected_by');
+    }
 
     public function user()
     {

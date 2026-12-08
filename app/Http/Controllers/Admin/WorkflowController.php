@@ -3,38 +3,72 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin\Organization;
 use Illuminate\Http\Request;
 use App\Models\ApprovalWorkflow;
 use App\Models\ApprovalWorkflowStep;
 use App\Models\User;
 use Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\FacadesDB;
+use Illuminate\Validation\Rule;
 use Spatie\Permission\Models\Role;
 
 class WorkflowController extends Controller
 {
-    // 1. แสดงรายการ Workflow ทั้งหมด (Read)
+    protected function resolveOrgId(): int
+    {
+        return (int) (session('active_org_id') ?? (Auth::check() ? Auth::user()->org_id_fk : null) ?? 1);
+    }
+
+    // 1. แสดงรายการ Workflow ขององค์กร (Read)
     public function index()
     {
-        $workflows = ApprovalWorkflow::withCount('steps')->get();
-        return view('admin.workflows.index', compact('workflows'));
+        $orgId = $this->resolveOrgId();
+        $query = ApprovalWorkflow::with(['steps.specificUser', 'organization'])->withCount('steps');
+        if (!Auth::user()->hasRole('Super Admin')) {
+            $query->where('org_id_fk', $orgId);
+        }
+        $workflows = $query->orderBy('id', 'desc')->get();
+        $org = Organization::find($orgId);
+        $orgWorkflows = ApprovalWorkflow::where('org_id_fk', $orgId)->where('is_active', 1)->get();
+
+        return view('admin.workflows.index', compact('workflows', 'org', 'orgWorkflows'));
+    }
+
+    // กำหนดสายงานอนุมัติหลักสำหรับงานแก้ไขบิล/มิเตอร์ประปาขององค์กร
+    public function setTabwaterWorkflow(Request $request)
+    {
+        $orgId = $this->resolveOrgId();
+        $request->validate([
+            'tabwater_adjust_workflow_id' => 'nullable|integer|exists:approval_workflows,id',
+        ]);
+
+        $wfId = $request->input('tabwater_adjust_workflow_id');
+        if ($wfId) {
+            $wf = ApprovalWorkflow::where('id', $wfId)->where('org_id_fk', $orgId)->firstOrFail();
+            $wfId = $wf->id;
+        }
+
+        Organization::where('id', $orgId)->update(['tabwater_adjust_workflow_id' => $wfId]);
+
+        return back()->with('success', 'บันทึกสายงานอนุมัติสำหรับการแก้ไขบิล/มิเตอร์ประปาขององค์กรเรียบร้อยแล้ว');
     }
 
     // 2. หน้าฟอร์มสร้าง Workflow ใหม่ (Create Form)
     public function create()
     {
-        // ➕ ดึง Role และ User มาส่งให้หน้า View ด้วย เพื่อไม่ให้เกิด Error ตัวแปรหาย
+        $orgId = $this->resolveOrgId();
         $roles = Role::all();
-        $users = User::Role('Staff')->get();
+        $users = User::where('org_id_fk', $orgId)->orderBy('firstname')->get();
 
         return view('admin.workflows.create', compact('roles', 'users'));
     }
 
     public function store(Request $request)
     {
+        $orgId = $this->resolveOrgId();
         $request->validate([
-            'name' => 'required|string|max:255|unique:approval_workflows,name',
+            'name' => ['required', 'string', 'max:255', Rule::unique('approval_workflows', 'name')->where('org_id_fk', $orgId)],
             'description' => 'nullable|string',
             'steps' => 'required|array|min:1', // ต้องมีอย่างน้อย 1 ขั้นตอน
             'steps.*.step_order' => 'required|integer',
@@ -46,7 +80,7 @@ class WorkflowController extends Controller
             // 1. สร้างหัวข้อ Workflow หลัก
             $workflow = ApprovalWorkflow::create([
                 'name' => $request->name,
-                'org_id_fk' => Auth::user()->org_id_fk,
+                'org_id_fk' => $orgId,
                 'description' => $request->description,
                 'is_active' => $request->has('is_active'),
             ]);
@@ -71,17 +105,17 @@ class WorkflowController extends Controller
 
     public function update(Request $request, $id)
     {
+        $workflow = ApprovalWorkflow::findOrFail($id);
+        $orgId = (int) $workflow->org_id_fk;
         $request->validate([
-            'name' => 'required|string|max:255|unique:approval_workflows,name,' . $id,
+            'name' => ['required', 'string', 'max:255', Rule::unique('approval_workflows', 'name')->where('org_id_fk', $orgId)->ignore($id)],
             'description' => 'nullable|string',
             'steps' => 'required|array|min:1',
             'steps.*.step_order' => 'required|integer',
         ]);
-        
+
         DB::beginTransaction();
         try {
-            $workflow = ApprovalWorkflow::findOrFail($id);
-
             // 1. อัปเดตข้อมูลหลัก
             $workflow->update([
                 'name' => $request->name,
@@ -113,9 +147,8 @@ class WorkflowController extends Controller
     public function edit($id)
     {
         $workflow = ApprovalWorkflow::with('steps')->findOrFail($id);
-        // ดึง Role หรือ User ทั้งหมดไปให้ Admin เลือกตอนตั้งค่าขั้นอนุมัติ
-        $roles = Role::all(); // ตัวอย่างใช้ Spatie Role
-        $users = User::Role('Staff')->get();
+        $roles = Role::all();
+        $users = User::where('org_id_fk', $workflow->org_id_fk)->orderBy('firstname')->get();
 
         return view('admin.workflows.edit', compact('workflow', 'roles', 'users'));
     }

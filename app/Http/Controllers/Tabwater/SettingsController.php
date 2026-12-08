@@ -16,6 +16,7 @@ use App\Models\UserMerterInfo;
 use App\Models\UserMeterInfoOld;
 use App\Models\UserOld;
 use App\Models\Admin\Organization;
+use App\Models\Admin\OrganizationSignatory;
 use App\Models\Admin\OrganizationType;
 use App\Models\Admin\Province;
 use App\Models\Admin\District;
@@ -26,7 +27,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx as ReaderXlsx;
 use Illuminate\Support\Facades\Auth;
-use Spatie\Permission\Contracts\Role;
+use Spatie\Permission\Models\Role;
 
 class SettingsController extends Controller
 {
@@ -74,43 +75,107 @@ class SettingsController extends Controller
         $zones = DB::connection('envsogo_main')->table('zones')
             ->when($tambonId, fn($query) => $query->where('tambon_id', $tambonId))
             ->orderBy('zone_name')->get(['id', 'zone_name', 'tambon_id']);
+        $workflows = \App\Models\ApprovalWorkflow::where('org_id_fk', $orgId)
+            ->where('is_active', 1)
+            ->orderBy('id')
+            ->get(['id', 'name']);
 
-        $legacySettingsAvailable = Schema::hasTable('settings');
-        $organizations = [];
-        $logo = null;
-        $meternumber_code = null;
-        $payment_expired_date = null;
-        $owe_count = null;
-        $signs = collect();
+        $customerRoles = ['User', 'Tabwater User', 'Recycle Bank User', 'Food Waste User', 'Annual Fee User'];
+        $roles = Role::on('envsogo_main')
+            ->whereNotIn('name', $customerRoles)
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
-        if ($legacySettingsAvailable) {
-            $organizationSql = Setting::where('name', 'organization')->value('values');
-            $organizations = $organizationSql ? (json_decode($organizationSql, true) ?: []) : [];
-            $logo = Setting::where('name', 'logo')->first(['values']);
-            $meternumber_code = Setting::where('name', 'meternumber_code')->first(['values']);
-            $payment_expired_date = Setting::where('name', 'payment_expired_date')->first(['values']);
-            $owe_count = Setting::where('name', 'owe_count')->first(['values']);
-            $signs = Setting::where('name', 'sign')->get(['values'])
-                ->map(fn($sign) => json_decode($sign['values']))
-                ->flatten();
+        $staffUserIds = DB::connection('envsogo_main')->table('staffs')
+            ->where('org_id_fk', $orgId)
+            ->where('deleted', '0')
+            ->pluck('user_id')
+            ->map(fn($id) => (int) $id)
+            ->all();
+
+        $staffUsers = User::on('envsogo_main')
+            ->with('roles:id,name')
+            ->where('org_id_fk', $orgId)
+            ->where(function ($q) use ($staffUserIds, $customerRoles) {
+                if (!empty($staffUserIds)) {
+                    $q->whereIn('id', $staffUserIds);
+                }
+                $q->orWhereHas('roles', function ($rq) use ($customerRoles) {
+                    $rq->whereNotIn('name', $customerRoles);
+                });
+            })
+            ->orderBy('firstname')
+            ->orderBy('lastname')
+            ->get(['id', 'prefix', 'firstname', 'lastname', 'username', 'signature_img']);
+
+        $signatories = collect();
+        if (Schema::connection('envsogo_main')->hasTable('organization_signatories')) {
+            $signatories = OrganizationSignatory::where('org_id_fk', $orgId)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get();
+        }
+
+        if ($signatories->isEmpty()) {
+            $findUserIdByName = function (?string $name) use ($staffUsers): ?int {
+                $target = trim((string) $name);
+                if ($target === '') {
+                    return null;
+                }
+                foreach ($staffUsers as $u) {
+                    $fullNoPrefix = trim(($u->firstname ?? '') . ' ' . ($u->lastname ?? ''));
+                    $fullWithPrefix = trim(($u->prefix ?? '') . $fullNoPrefix);
+                    if ($target === $fullNoPrefix || $target === $fullWithPrefix || $target === $u->username) {
+                        return (int) $u->id;
+                    }
+                }
+                return null;
+            };
+            $roleByName = $roles->pluck('id', 'name');
+            $signatories = collect([
+                (object) [
+                    'id' => null,
+                    'position_key' => 'org_head',
+                    'position_title' => 'หัวหน้าหน่วยงาน',
+                    'role_id' => $roleByName['Admin'] ?? null,
+                    'user_id' => $findUserIdByName($organization->org_head_name),
+                    'display_name' => $organization->org_head_name,
+                    'signature_img' => $organization->org_head_license_img,
+                ],
+                (object) [
+                    'id' => null,
+                    'position_key' => 'fin_head',
+                    'position_title' => 'หัวหน้าการเงิน',
+                    'role_id' => $roleByName['Finance Header'] ?? ($roleByName['Finance Staff'] ?? null),
+                    'user_id' => $findUserIdByName($organization->fin_head_name),
+                    'display_name' => $organization->fin_head_name,
+                    'signature_img' => $organization->fin_head_license_img,
+                ],
+                (object) [
+                    'id' => null,
+                    'position_key' => 'tw_head',
+                    'position_title' => 'หัวหน้าฝ่ายบริการ',
+                    'role_id' => $roleByName['Tabwater Header'] ?? ($roleByName['Tabwater Staff'] ?? null),
+                    'user_id' => $findUserIdByName($organization->tw_head_name),
+                    'display_name' => $organization->tw_head_name,
+                    'signature_img' => $organization->tw_head_license_img,
+                ],
+            ]);
         }
 
         return view(
             'admin.settings.index',
             \compact(
-                'logo',
-                'signs',
-                'organizations',
-                'meternumber_code',
-                'payment_expired_date',
-                'owe_count',
                 'organization',
                 'organizationTypes',
                 'provinces',
                 'districts',
                 'tambons',
                 'zones',
-                'legacySettingsAvailable'
+                'workflows',
+                'roles',
+                'staffUsers',
+                'signatories'
             )
         );
     }
@@ -140,13 +205,36 @@ class SettingsController extends Controller
             'tw_head_name' => 'nullable|string|max:255',
             'meternumbercode' => 'nullable|string|max:255',
             'cutmeter_count' => 'required|integer|min:0',
+            'cutmeter_require_workflow' => 'nullable|boolean',
+            'cutmeter_workflow_id' => 'nullable|integer|exists:approval_workflows,id',
+            'owepaper_require_workflow' => 'nullable|boolean',
+            'owepaper_workflow_id' => 'nullable|integer|exists:approval_workflows,id',
+            'owepaper_doc_prefix' => 'nullable|string|max:100',
+            'payment_expired_days' => 'required|integer|min:0|max:365',
             'vat' => 'required|numeric|between:0,100',
+            'payment_qr_type' => 'nullable|in:none,promptpay,bill_payment,bank_format,static_image',
+            'payment_qr_id' => 'nullable|string|max:50',
+            'payment_qr_label' => 'nullable|string|max:191',
+            'payment_qr_format' => 'nullable|string|max:500',
+            'payment_qr_ref1_source' => 'nullable|in:meter_id,meternumber,user_id,id_card,org_code',
+            'payment_qr_ref2_source' => 'nullable|in:invoice_id,acc_trans_id_fk,inv_no,inv_period_id,org_code',
+            'payment_qr_ref_pad' => 'nullable|integer|min:0|max:32',
             'lat' => 'nullable|numeric|between:-90,90',
             'lng' => 'nullable|numeric|between:-180,180',
             'org_logo_upload' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'payment_qr_img_upload' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
             'org_head_license_upload' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
             'fin_head_license_upload' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
             'tw_head_license_upload' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            'signatories' => 'nullable|array',
+            'signatories.*.position_key' => 'nullable|string|max:60',
+            'signatories.*.position_title' => 'nullable|string|max:191',
+            'signatories.*.role_id' => 'nullable|integer|exists:envsogo_main.roles,id',
+            'signatories.*.user_id' => 'nullable|integer|exists:envsogo_main.users,id',
+            'signatories.*.display_name' => 'nullable|string|max:255',
+            'signatories.*.existing_signature' => 'nullable|string|max:255',
+            'signatories.*.remove_signature' => 'nullable|boolean',
+            'signatories.*.signature_file' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
         ]);
 
         $duplicateCode = Organization::on('envsogo_main')
@@ -186,11 +274,22 @@ class SettingsController extends Controller
             'org_tambon_id_fk', 'org_district_id_fk', 'org_province_id_fk', 'org_route',
             'org_zipcode', 'org_phone', 'org_dept_name', 'org_dept_short_name', 'org_dept_phone',
             'org_head_name', 'fin_head_name', 'tw_head_name', 'meternumbercode',
-            'cutmeter_count', 'vat', 'lat', 'lng',
+            'cutmeter_count', 'cutmeter_workflow_id', 'owepaper_workflow_id', 'owepaper_doc_prefix',
+            'payment_expired_days', 'vat',
+            'payment_qr_type', 'payment_qr_id', 'payment_qr_label',
+            'payment_qr_format', 'payment_qr_ref1_source', 'payment_qr_ref2_source', 'payment_qr_ref_pad',
+            'lat', 'lng',
         ])->all();
+        $data['cutmeter_require_workflow'] = $request->boolean('cutmeter_require_workflow');
+        $data['owepaper_require_workflow'] = $request->boolean('owepaper_require_workflow');
+        $data['payment_qr_type'] = ($data['payment_qr_type'] ?? null) ?: 'none';
+        $data['payment_qr_ref1_source'] = ($data['payment_qr_ref1_source'] ?? null) ?: 'meter_id';
+        $data['payment_qr_ref2_source'] = ($data['payment_qr_ref2_source'] ?? null) ?: 'invoice_id';
+        $data['payment_qr_ref_pad'] = isset($data['payment_qr_ref_pad']) ? (int) $data['payment_qr_ref_pad'] : 18;
 
         foreach ([
             'org_logo_upload' => ['column' => 'org_logo_img', 'directory' => 'logo'],
+            'payment_qr_img_upload' => ['column' => 'payment_qr_img', 'directory' => 'uploads/organizations'],
             'org_head_license_upload' => ['column' => 'org_head_license_img', 'directory' => 'uploads/organizations'],
             'fin_head_license_upload' => ['column' => 'fin_head_license_img', 'directory' => 'uploads/organizations'],
             'tw_head_license_upload' => ['column' => 'tw_head_license_img', 'directory' => 'uploads/organizations'],
@@ -208,12 +307,153 @@ class SettingsController extends Controller
             }
         }
 
-        DB::connection('envsogo_main')->transaction(function () use ($organization, $data) {
+        DB::connection('envsogo_main')->transaction(function () use ($request, $organization, $data, $orgId) {
+            if ($request->has('signatories') && Schema::connection('envsogo_main')->hasTable('organization_signatories')) {
+                $sigDir = public_path('uploads/organizations/signatures');
+                if (!is_dir($sigDir)) {
+                    mkdir($sigDir, 0755, true);
+                }
+
+                $rowsToSave = [];
+                $order = 1;
+                foreach ((array) $request->input('signatories', []) as $idx => $item) {
+                    $title = trim((string) ($item['position_title'] ?? ''));
+                    $roleId = !empty($item['role_id']) ? (int) $item['role_id'] : null;
+                    $userId = !empty($item['user_id']) ? (int) $item['user_id'] : null;
+                    $hasNewFile = $request->hasFile("signatories.{$idx}.signature_file");
+
+                    if ($title === '' && !$roleId && !$userId && !$hasNewFile) {
+                        continue;
+                    }
+
+                    $user = $userId ? User::on('envsogo_main')->find($userId) : null;
+                    $role = $roleId ? Role::on('envsogo_main')->find($roleId) : null;
+
+                    if ($title === '' && $role) {
+                        $title = $role->name;
+                    }
+                    if ($title === '') {
+                        $title = 'เจ้าหน้าที่ผู้รับผิดชอบ';
+                    }
+
+                    $displayName = $user
+                        ? (trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? '')) ?: $user->username)
+                        : trim((string) ($item['display_name'] ?? ''));
+
+                    $sigPath = !empty($item['remove_signature'])
+                        ? null
+                        : (trim((string) ($item['existing_signature'] ?? '')) ?: null);
+
+                    if ($hasNewFile) {
+                        $uploaded = $request->file("signatories.{$idx}.signature_file");
+                        $filename = 'sig_' . $orgId . '_' . $order . '_' . bin2hex(random_bytes(5)) . '.' . $uploaded->extension();
+                        $uploaded->move($sigDir, $filename);
+                        $sigPath = 'uploads/organizations/signatures/' . $filename;
+                    }
+
+                    if ($user) {
+                        if ($hasNewFile && Schema::connection('envsogo_main')->hasColumn('users', 'signature_img')) {
+                            $user->signature_img = $sigPath;
+                            $user->save();
+                        }
+                        if ($role && !$user->hasRole($role->name)) {
+                            $user->assignRole($role->name);
+                        }
+                        $staffExists = DB::connection('envsogo_main')->table('staffs')
+                            ->where('org_id_fk', $orgId)
+                            ->where('user_id', $user->id)
+                            ->exists();
+                        if (!$staffExists) {
+                            DB::connection('envsogo_main')->table('staffs')->insert([
+                                'org_id_fk' => $orgId,
+                                'user_id' => $user->id,
+                                'status' => 'active',
+                                'deleted' => '0',
+                                'created_at' => now(),
+                                'updated_at' => now(),
+                            ]);
+                        }
+                    }
+
+                    $posKey = trim((string) ($item['position_key'] ?? ''));
+                    if ($posKey === '') {
+                        $posKey = 'custom_' . $order;
+                    }
+
+                    $rowsToSave[] = [
+                        'org_id_fk' => $orgId,
+                        'position_key' => $posKey,
+                        'position_title' => $title,
+                        'role_id' => $roleId,
+                        'user_id' => $user?->id,
+                        'display_name' => $displayName !== '' ? $displayName : null,
+                        'signature_img' => $sigPath,
+                        'sort_order' => $order++,
+                        'is_active' => true,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ];
+                }
+
+                OrganizationSignatory::where('org_id_fk', $orgId)->delete();
+                if (!empty($rowsToSave)) {
+                    OrganizationSignatory::insert($rowsToSave);
+                }
+
+                // Sync 3 คอลัมน์มาตรฐานกลับไปยังตาราง organizations เพื่อรองรับเอกสารเดิม
+                $findByKeyOrTitle = function (string $key, array $keywords) use ($rowsToSave): ?array {
+                    foreach ($rowsToSave as $r) {
+                        if ($r['position_key'] === $key) {
+                            return $r;
+                        }
+                    }
+                    foreach ($rowsToSave as $r) {
+                        foreach ($keywords as $kw) {
+                            if (str_contains($r['position_title'], $kw)) {
+                                return $r;
+                            }
+                        }
+                    }
+                    return null;
+                };
+
+                $orgHead = $findByKeyOrTitle('org_head', ['หัวหน้าหน่วยงาน', 'นายก']);
+                $finHead = $findByKeyOrTitle('fin_head', ['การเงิน', 'คลัง']);
+                $twHead = $findByKeyOrTitle('tw_head', ['บริการ', 'ประปา', 'ขยะ']);
+
+                $data['org_head_name'] = $orgHead['display_name'] ?? null;
+                $data['org_head_license_img'] = $orgHead['signature_img'] ?? null;
+                $data['fin_head_name'] = $finHead['display_name'] ?? null;
+                $data['fin_head_license_img'] = $finHead['signature_img'] ?? null;
+                $data['tw_head_name'] = $twHead['display_name'] ?? null;
+                $data['tw_head_license_img'] = $twHead['signature_img'] ?? null;
+            }
+
             $organization->fill($data);
             $organization->save();
         });
 
-        return redirect()->route('admin.settings.index')->with('organization_success', 'บันทึกข้อมูลทะเบียนองค์กรเรียบร้อยแล้ว');
+        return redirect()->route('admin.settings.index')->with('organization_success', 'บันทึกข้อมูลทะเบียนองค์กรและลายเซ็นผู้รับผิดชอบเรียบร้อยแล้ว');
+    }
+
+    public function quickStoreRole(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|min:2|max:100|unique:envsogo_main.roles,name',
+        ], [
+            'name.required' => 'กรุณาระบุชื่อตำแหน่ง (Role)',
+            'name.unique' => 'มีตำแหน่ง (Role) นี้อยู่ในระบบแล้ว',
+        ]);
+
+        $role = Role::on('envsogo_main')->create([
+            'name' => trim($validated['name']),
+            'guard_name' => 'web',
+        ]);
+
+        return response()->json([
+            'id' => $role->id,
+            'name' => $role->name,
+        ]);
     }
 
     public function organizationLocationOptions(Request $request)
@@ -331,24 +571,7 @@ class SettingsController extends Controller
 
     public function invoice()
     {
-        if ($missing = $this->settingsTableMissing()) {
-            return $missing;
-        }
-
-        $meternumber_code = Setting::where('name', 'meternumber_code')->get(['values'])->first();
-        $invoice_expired = Setting::where('name', 'invoice_expired')->get(['values'])->first();
-        $owe_count = Setting::where('name', 'owe_count')->get(['values'])->first();
-        $vat = Setting::where('name', 'vat')->get(['values'])->first();
-
-        return view(
-            'admin.settings.invoice.index',
-            \compact(
-                'meternumber_code',
-                'invoice_expired',
-                'vat',
-                'owe_count'
-            )
-        );
+        return redirect()->route('admin.settings.index');
     }
 
     public function update_invoice_and_vat(REQUEST $request)

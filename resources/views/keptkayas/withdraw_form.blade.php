@@ -53,7 +53,10 @@
                     <div class="col-6">
                         <div class="border border-radius-lg p-3 h-100">
                             <p class="text-xs text-secondary text-uppercase font-weight-bold mb-1">ยอดเงินในสมุดทั้งหมด</p>
-                            <h5 class="font-weight-bolder mb-0">{{ number_format($account->balance ?? 0, 2) }} บาท</h5>
+                            <h5 class="font-weight-bolder mb-0">{{ number_format($wallet['balance'] ?? $account->balance ?? 0, 2) }} บาท</h5>
+                            @if(($wallet['held_balance'] ?? 0) > 0)
+                                <small class="text-warning d-block mt-1">อายัดรอจ่าย: {{ number_format($wallet['held_balance'], 2) }} บาท</small>
+                            @endif
                         </div>
                     </div>
                     <div class="col-6">

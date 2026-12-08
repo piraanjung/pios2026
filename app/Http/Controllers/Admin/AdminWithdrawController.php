@@ -3,57 +3,88 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\KeptKaya\KpMoneyRequest;
+use App\Services\RecycleWalletService;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class AdminWithdrawController extends Controller
 {
-    // แสดงรายการคำขอทั้งหมดที่ยังไม่ได้จ่ายเงิน
-    public function index()
+    public function index(RecycleWalletService $walletService)
     {
-        $requests = KpMoneyRequest::whereIn('status', ['pending', 'ready'])
-                    ->with('user')
-                    ->orderBy('payout_date', 'asc')
-                    ->get();
+        $orgId = $walletService->resolveOrgId();
+        $requests = KpMoneyRequest::where('org_id_fk', $orgId)
+            ->whereIn('status', ['pending', 'ready', 'in_review'])
+            ->with('user')
+            ->orderBy('payout_date', 'asc')
+            ->get();
 
         return view('admin.withdraws.index', compact('requests'));
     }
 
-    // ฟังก์ชันยืนยันการจ่ายเงินด้วยรหัสลับ
-    public function verifyCode(Request $request, $id)
+    public function verifyCode(Request $request, $id, RecycleWalletService $walletService)
     {
-        $withdraw = KpMoneyRequest::findOrFail($id);
+        $orgId = $walletService->resolveOrgId();
 
-        // ตรวจสอบรหัสลับที่ Admin กรอกมา
-        if ($request->input_code !== $withdraw->verification_code) {
-            return back()->with('error', 'รหัสยืนยันไม่ถูกต้อง กรุณาตรวจสอบรหัสจากมือถือผู้รับเงิน');
+        try {
+            $paidAmount = DB::transaction(function () use ($request, $id, $orgId, $walletService) {
+                $withdraw = KpMoneyRequest::where('org_id_fk', $orgId)
+                    ->where('id', $id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($withdraw->status === 'completed') {
+                    throw new \RuntimeException('รายการนี้ได้จ่ายเงินเรียบร้อยแล้ว');
+                }
+                if ($withdraw->status === 'rejected') {
+                    throw new \RuntimeException('รายการนี้ถูกยกเลิก/ไม่อนุมัติไปแล้ว');
+                }
+                if ((string) $request->input_code !== (string) $withdraw->verification_code) {
+                    throw new \RuntimeException('รหัสยืนยันไม่ถูกต้อง กรุณาตรวจสอบรหัสจากมือถือผู้รับเงิน');
+                }
+
+                $wasHeld = ($withdraw->hold_status ?? 'none') === 'held';
+                $walletService->finalizeWithdrawPayout(
+                    (int) $withdraw->user_id,
+                    (int) $orgId,
+                    (float) $withdraw->amount,
+                    (int) $withdraw->id,
+                    (int) Auth::id(),
+                    $wasHeld,
+                    "จ่ายเงินสดตามคำขอถอนเงิน #{$withdraw->id}"
+                );
+
+                $withdraw->update([
+                    'status'       => 'completed',
+                    'hold_status'  => 'completed',
+                    'admin_id'     => Auth::id(),
+                    'completed_at' => now(),
+                ]);
+
+                return (float) $withdraw->amount;
+            });
+
+            return back()->with('success', 'ยืนยันการจ่ายเงินและหักยอดบัญชีเรียบร้อยแล้ว จำนวน ' . number_format($paidAmount, 2) . ' บาท');
+        } catch (\Throwable $e) {
+            return back()->with('error', $e->getMessage());
         }
-
-        // ถ้ารหัสถูกต้อง -> อัปเดตสถานะและบันทึกผู้จ่ายเงิน
-        $withdraw->update([
-            'status' => 'completed',
-            'admin_id' => Auth::id(),
-            'completed_at' => now(),
-        ]);
-
-        return back()->with('success', 'ยืนยันการจ่ายเงินเรียบร้อยแล้ว จำนวน ' . number_format($withdraw->amount, 2) . ' บาท');
     }
 
-    public function payoutSummary()
-{
-    // ดึงยอดรวมเงินที่ต้องจ่าย แยกตามวันที่นัดรับ (เฉพาะรายการที่ยังไม่ได้จ่าย)
-    $summary = KpMoneyRequest::whereIn('status', ['pending', 'ready'])
-        ->selectRaw('payout_date, COUNT(*) as total_requests, SUM(amount) as total_amount')
-        ->groupBy('payout_date')
-        ->orderBy('payout_date', 'asc')
-        ->get();
+    public function payoutSummary(RecycleWalletService $walletService)
+    {
+        $orgId = $walletService->resolveOrgId();
 
-    // หา "วันอังคารหน้า" เพื่อเน้นย้ำยอดที่ต้องเตรียมเร็วๆ นี้
-    $nextTuesday = now()->next(\Carbon\Carbon::TUESDAY)->toDateString();
+        $summary = KpMoneyRequest::where('org_id_fk', $orgId)
+            ->whereIn('status', ['pending', 'ready', 'in_review'])
+            ->selectRaw('payout_date, COUNT(*) as total_requests, SUM(amount) as total_amount')
+            ->groupBy('payout_date')
+            ->orderBy('payout_date', 'asc')
+            ->get();
 
-    $urgentAmount = $summary->where('payout_date', $nextTuesday)->first()->total_amount ?? 0;
+        $nextTuesday = now()->next(Carbon::TUESDAY)->toDateString();
+        $urgentAmount = $summary->where('payout_date', $nextTuesday)->first()->total_amount ?? 0;
 
-    return view('admin.withdraws.summary', compact('summary', 'urgentAmount', 'nextTuesday'));
-}
+        return view('admin.withdraws.summary', compact('summary', 'urgentAmount', 'nextTuesday'));
+    }
 }

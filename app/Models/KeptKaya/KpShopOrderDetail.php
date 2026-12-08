@@ -17,11 +17,9 @@ class KpShopOrderDetail extends Model
         'kp_shop_product_id',
         'order_type',
         'quantity',
-        'points_per_unit',
-        'cash_per_unit',
-        'total_points',
+        'points_at_purchase',
+        'cash_at_purchase',
         'status',
-        'total_cash',
     ];
 
     /**
@@ -29,7 +27,7 @@ class KpShopOrderDetail extends Model
      */
     public function order(): BelongsTo
     {
-        return $this->belongsTo(KpShopOrder::class, 'order_id');
+        return $this->belongsTo(KpShopOrder::class, 'kp_shop_order_id');
     }
 
     /**

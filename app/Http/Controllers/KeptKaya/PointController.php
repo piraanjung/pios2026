@@ -5,70 +5,76 @@ namespace App\Http\Controllers\KeptKaya;
 use App\Http\Controllers\Controller;
 use App\Models\KeptKaya\KpUserWastePreference;
 use App\Models\KpPointTransfer;
-use App\Models\KpBankAccount;
 use App\Models\User;
+use App\Services\RecycleWalletService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class PointController extends Controller
 {
-
-    public function create($pref_id)
+    public function create($pref_id, RecycleWalletService $walletService)
     {
-
-        // ดึงยอดแต้มปัจจุบันมาโชว์ในหน้าโอน
         $userPref = KpUserWastePreference::findOrFail($pref_id);
-        $account = KpBankAccount::where('user_id', $userPref->user_id)->where('entity_type', 'recycle_bank')->first();
-        $recycleTotalPoints = $account ? $account->points : 0;
+        $orgId = (int) ($userPref->org_id_fk ?: $walletService->resolveOrgId());
+        $wallet = $walletService->getWalletSummary((int) $userPref->user_id, $orgId);
+        $recycleTotalPoints = $wallet['points'];
 
         return view('keptkayas.transfer_points', compact('recycleTotalPoints', 'pref_id'));
     }
-    public function transfer(Request $request)
+
+    public function transfer(Request $request, RecycleWalletService $walletService)
     {
         $request->validate([
             'receiver_phone' => 'required',
-            'amount' => 'required|integer|min:1',
+            'amount'         => 'required|integer|min:1',
+            'pref_id'        => 'nullable|integer',
         ]);
 
-        $senderId = Auth::id();
-        $amount = $request->amount;
+        $sender = Auth::user();
+        $senderId = (int) $sender->id;
+        $orgId = $walletService->resolveOrgId($sender);
+        $amount = (int) $request->amount;
+        $prefId = $request->input('pref_id')
+            ?? KpUserWastePreference::where('user_id', $senderId)->value('id');
 
-        // 1. ค้นหาผู้รับจากเบอร์โทรศัพท์ (หรือ ID)
-        $receiver = User::where('phone', $request->receiver_phone)->first();
-        if (!$receiver) return back()->with('error', 'ไม่พบผู้รับในระบบ');
-        if ($receiver->id === $senderId) return back()->with('error', 'ไม่สามารถโอนให้ตัวเองได้');
+        $receiver = User::where('org_id_fk', $orgId)
+            ->where('phone', $request->receiver_phone)
+            ->where('id', '!=', $senderId)
+            ->first();
 
-        return DB::transaction(function () use ($senderId, $receiver, $amount, $request) {
-            $senderAcc = KpBankAccount::where('user_id', $senderId)->where('entity_type', 'recycle_bank')->first();
-            if (! $senderAcc || ($senderAcc->points ?? 0) < $amount) {
-                return back()->with('error', 'แต้มของคุณไม่เพียงพอ');
+        if (!$receiver) {
+            if ((string) $sender->phone === (string) $request->receiver_phone) {
+                return back()->with('error', 'ไม่สามารถโอนให้ตัวเองได้');
             }
+            return back()->with('error', 'ไม่พบผู้รับในองค์กรเดียวกัน');
+        }
 
-            $senderAcc->decrement('points', $amount);
+        try {
+            DB::transaction(function () use ($senderId, $receiver, $orgId, $amount, $request, $walletService) {
+                $transfer = KpPointTransfer::create([
+                    'sender_id'   => $senderId,
+                    'receiver_id' => $receiver->id,
+                    'amount'      => $amount,
+                    'note'        => $request->note,
+                ]);
 
-            $receiverAcc = KpBankAccount::firstOrCreate(
-                ['user_id' => $receiver->id, 'entity_type' => 'recycle_bank'],
-                [
-                    'org_id_fk'  => $receiver->org_id_fk,
-                    'account_no' => 'ACC-' . str_pad($receiver->id, 6, '0', STR_PAD_LEFT),
-                    'balance'    => 0,
-                    'points'     => 0,
-                    'status'     => 'active'
-                ]
-            );
-            $receiverAcc->increment('points', $amount);
-
-            KpPointTransfer::create([
-                'sender_id' => $senderId,
-                'receiver_id' => $receiver->id,
-                'amount' => $amount,
-                'note' => $request->note,
-            ]);
+                $walletService->transferPoints(
+                    $senderId,
+                    (int) $receiver->id,
+                    $orgId,
+                    (float) $amount,
+                    (int) $transfer->id,
+                    $senderId,
+                    $request->note ?: "โอนแต้มให้ {$receiver->firstname}"
+                );
+            });
 
             $receiverDisplay = trim(($receiver->name ?? '') ?: (($receiver->firstname ?? '') . ' ' . ($receiver->lastname ?? '')));
-
-            return redirect()->route('keptkayas.transfer_points')->with('success', "โอนแต้มให้ {$receiverDisplay} สำเร็จ!");
-        });
+            return redirect()->route('keptkayas.transfer_points', ['pref_id' => $prefId])
+                ->with('success', "โอนแต้มให้ {$receiverDisplay} สำเร็จ!");
+        } catch (\Throwable $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
     }
 }

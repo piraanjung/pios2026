@@ -92,24 +92,65 @@ class KioskSensorController extends Controller
         return redirect()->back()->with('success', 'ลบเซ็นเซอร์เรียบร้อยแล้ว');
     }
 
+    public function seedDefaults($kiosk_id)
+    {
+        $kiosk = Kiosk::withoutGlobalScopes()->findOrFail($kiosk_id);
+        $created = self::seedDefaultSensorsForKiosk($kiosk->id);
+
+        return redirect()->back()->with('success', "เพิ่มเซ็นเซอร์มาตรฐานครบชุดสำเร็จ ({$created} รายการใหม่)");
+    }
+
+    public static function seedDefaultSensorsForKiosk($kioskId): int
+    {
+        $defaults = [
+            ['sensor_code' => 'ULTRASONIC_BIN',   'sensor_name' => 'Ultrasonic วัดระดับถังเก็บขวดเต็ม (D3/D0)', 'sensor_type' => 'mcu_sensor', 'last_val' => 'NORMAL'],
+            ['sensor_code' => 'ULTRASONIC_CHUTE', 'sensor_name' => 'Ultrasonic ตรวจจับการหย่อนขวด (D5/D6)',   'sensor_type' => 'mcu_sensor', 'last_val' => 'READY'],
+            ['sensor_code' => 'SERVO_TOP',        'sensor_name' => 'Servo ฝาเปิด-ปิดด้านบน (D1)',             'sensor_type' => 'actuator',   'last_val' => '0°'],
+            ['sensor_code' => 'SERVO_BOTTOM',     'sensor_name' => 'Servo ช่องปล่อยขวดด้านล่าง (D2)',        'sensor_type' => 'actuator',   'last_val' => '0°'],
+            ['sensor_code' => 'NODEMCU_WS',       'sensor_name' => 'การเชื่อมต่อ NodeMCU WebSocket (Port 81)', 'sensor_type' => 'system',     'last_val' => 'STANDBY'],
+            ['sensor_code' => 'CAMERA_AI',        'sensor_name' => 'กล้องและโมเดล AI จำแนกขวด',               'sensor_type' => 'camera',     'last_val' => 'READY'],
+        ];
+
+        $createdCount = 0;
+        foreach ($defaults as $item) {
+            $exists = KioskSensor::where('kiosk_id', $kioskId)
+                ->where('sensor_code', $item['sensor_code'])
+                ->exists();
+            if (!$exists) {
+                KioskSensor::create([
+                    'kiosk_id' => $kioskId,
+                    'sensor_code' => $item['sensor_code'],
+                    'sensor_name' => $item['sensor_name'],
+                    'sensor_type' => $item['sensor_type'],
+                    'status' => 'ok',
+                    'last_val' => $item['last_val'],
+                    'last_ping_at' => now(),
+                ]);
+                $createdCount++;
+            }
+        }
+        return $createdCount;
+    }
+
     public function sensorAlerts()
-{
-    $userOrgId = Auth::user()->org_id_fk;
+    {
+        $user = Auth::user();
+        $userOrgId = $user?->org_id_fk;
 
-    // ดึงเฉพาะเซ็นเซอร์ที่มีสถานะ error หรือ warning ของตู้ในหน่วยงานผู้ใช้
-    $problematicSensors = KioskSensor::whereHas('kiosk', function ($query) use ($userOrgId) {
-            $query->where('org_id_fk', $userOrgId);
-        })
-        ->whereIn('status', ['error', 'warning'])
-        ->with('kiosk')
-        ->orderBy('status', 'asc') // error ขึ้นก่อน warning
-        ->orderBy('updated_at', 'desc')
-        ->get();
+        $problematicSensors = KioskSensor::whereHas('kiosk', function ($query) use ($userOrgId, $user) {
+                if ($userOrgId && !$user?->hasRole('Super Admin')) {
+                    $query->where('org_id_fk', $userOrgId);
+                }
+            })
+            ->whereIn('status', ['error', 'warning', 'offline'])
+            ->with('kiosk')
+            ->orderByRaw("FIELD(status, 'error', 'offline', 'warning')")
+            ->orderBy('updated_at', 'desc')
+            ->get();
 
-    // นับจำนวนแยกระดับความรุนแรง
-    $errorCount = $problematicSensors->where('status', 'error')->count();
-    $warningCount = $problematicSensors->where('status', 'warning')->count();
+        $errorCount = $problematicSensors->whereIn('status', ['error', 'offline'])->count();
+        $warningCount = $problematicSensors->where('status', 'warning')->count();
 
-    return view('kiosk.sensors.alert', compact('problematicSensors', 'errorCount', 'warningCount'));
-}
+        return view('kiosk.sensors.alert', compact('problematicSensors', 'errorCount', 'warningCount'));
+    }
 }

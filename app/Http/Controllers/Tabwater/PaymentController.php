@@ -208,8 +208,8 @@ class PaymentController extends Controller
         $accTrans->totalpaidsum      = $sum_total;
         $accTrans->status            = '1';
         $accTrans->cashier           = Auth::id();
-        $accTrans->created_at        = ($meter_id >= 7001 && $meter_id <= 7600) ? '2026-10-16 09:53:12' : now();
-        $accTrans->updated_at        = ($meter_id >= 7001 && $meter_id <= 7600) ? '2026-10-16 09:53:12' : now();
+        $accTrans->created_at        =  now();
+        $accTrans->updated_at        =  now();
         $accTrans->save();
 
         // 5. เตรียมข้อมูล User และ Running Number ใบเสร็จ

@@ -39,8 +39,8 @@
         /* Container หลัก จัดวางวงกลมชิดขอบฝั่งขวา */
         .main-container {
             position: relative;
-            width: 420px;
-            height: 420px;
+            width: 320px;
+            height: 320px;
             margin-right: 16rem;
             /* เว้นระยะห่างจากขอบขวา */
         }

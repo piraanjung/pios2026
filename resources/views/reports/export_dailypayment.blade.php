@@ -58,69 +58,66 @@
                     {{-- @dd($infos) --}}
                         <?php $firstRow = 1; ?>
                         @foreach ($infos as $owe)
+                            @php
+                                $meterInfo   = optional($owe->tw_meter_infos);
+                                $meterUser   = optional($meterInfo->user);
+                                $cashierInfo = optional(optional($owe->tw_acc_transactions)->cashier_info);
+                                $cashierName = trim(($cashierInfo->prefix ?? '') . ($cashierInfo->firstname ?? '') . ' ' . ($cashierInfo->lastname ?? ''));
+                                $rowWaterUsed = (float) ($owe->water_used ?? 0);
+                                $rowPaid      = (float) ($owe->paid ?? 0);
+                                $rowReserve   = (float) ($owe->reserve_meter ?? 0);
+                                $rowVat       = (float) ($owe->vat ?? 0);
+                                $rowTotalPaid = (float) ($owe->totalpaid ?? 0);
+                            @endphp
                             <tr>
                                 @if ($firstRow == 1)
                                     <td>{{ $i }}</td>
-                                    <td class="text-right">{{ $owe->tw_meter_infos->meternumber }}</td>
-
+                                    <td class="text-right">{{ $meterInfo->meternumber ?? '-' }}</td>
                                     <td class="text-start">
-                                        {{ $owe->tw_meter_infos->user->prefix . '' . $owe->tw_meter_infos->user->firstname . ' ' . $owe->tw_meter_infos->user->lastname }}
+                                        {{ ($meterUser->prefix ?? '') . ($meterUser->firstname ?? '') . ' ' . ($meterUser->lastname ?? '') }}
                                     </td>
-                                    <td class="text-right">{{ $owe->tw_meter_infos->user->address }}</td>
+                                    <td class="text-right">{{ $meterUser->address ?? '-' }}</td>
                                     <td class="text-right">
-                                        {{ $owe->tw_meter_infos->user->user_zone->zone_name }}</td>
+                                        {{ optional($meterUser->user_zone)->zone_name ?? '-' }}</td>
                                     <td class="text-right">
-                                        {{ collect($owe->tw_meter_infos->user->user_subzone)->isEmpty() ? '-' : $owe->tw_meter_infos->user->user_subzone->subzone_name }}
+                                        {{ optional($meterUser->user_subzone)->subzone_name ?? '-' }}
                                     </td>
-
-                                    <td class="text-end">
-                                        @if (collect($owe->tw_acc_transactions)->isEmpty())
-                                    @endif
-                                        {{ $owe->tw_acc_transactions->cashier_info->prefix . '' . $owe->tw_acc_transactions->cashier_info->firstname . ' ' . $owe->tw_acc_transactions->cashier_info->lastname }}
-                                    </td>
-
+                                    <td class="text-end">{{ $cashierName !== '' ? $cashierName : '-' }}</td>
                                     <td class="text-center">{{ $owe->updated_at }}</td>
                                     <?php $firstRow = 0; ?>
                                 @else
                                     <td class="info_blur">{{ $i }}</td>
-
                                     <td class="info_blur text-right">
-                                        {{ $owe->tw_meter_infos->meternumber }}</td>
-
+                                        {{ $meterInfo->meternumber ?? '-' }}</td>
                                     <td class="info_blur text-start">
-                                        {{ $owe->tw_meter_infos->user->prefix . '' . $owe->tw_meter_infos->user->firstname . ' ' . $owe->tw_meter_infos->user->lastname }}
+                                        {{ ($meterUser->prefix ?? '') . ($meterUser->firstname ?? '') . ' ' . ($meterUser->lastname ?? '') }}
                                     </td>
                                     <td class="info_blur text-end">
-                                        {{ $owe->tw_meter_infos->user->address }}</td>
+                                        {{ $meterUser->address ?? '-' }}</td>
                                     <td class="info_blur text-center">
-                                        {{ $owe->tw_meter_infos->user->user_zone->zone_name }}</td>
+                                        {{ optional($meterUser->user_zone)->zone_name ?? '-' }}</td>
                                     <td class="info_blur text-center">
-                                        {{ collect($owe->tw_meter_infos->user->user_subzone)->isEmpty() ? '-' : $owe->tw_meter_infos->user->user_subzone->subzone_name }}
+                                        {{ optional($meterUser->user_subzone)->subzone_name ?? '-' }}
                                     </td>
-                                    <td class="info_blur text-end">
-                                        @if (collect($owe->tw_acc_transactions)->isEmpty())
-                                        @dd($owe)
-                                    @endif
-                                        {{ $owe->tw_acc_transactions->cashier_info->prefix . '' . $owe->tw_acc_transactions->cashier_info->firstname . ' ' . $owe->tw_acc_transactions->cashier_info->lastname }}
-                                    </td>
+                                    <td class="info_blur text-end">{{ $cashierName !== '' ? $cashierName : '-' }}</td>
                                     <td class="info_blur text-center">{{ $owe->updated_at }}</td>
                                 @endif
                                 <td class="text-end">{{ $owe->inv_no }}</td>
-                                <td class="text-end">{{ $owe->invoice_period->inv_p_name }}</td>
+                                <td class="text-end">{{ optional($owe->invoice_period)->inv_p_name ?? '-' }}</td>
                                 <td class="text-end">{{ $owe->lastmeter }}</td>
                                 <td class="text-end">{{ $owe->currentmeter }}</td>
-                                <td class="text-end">{{ $owe->water_used }}</td>
-                                <td class="text-end">{{ $owe->water_used == 0 ? 0 : $owe->paid }}</td>
-                                <td class="text-end">{{ $owe->water_used == 0 ? 10 : 0 }}</td>
-                                <td class="text-end">{{ $owe->vat }}</td>
-                                <td class="text-end">{{ $owe->totalpaid }}</td>
+                                <td class="text-end">{{ $rowWaterUsed }}</td>
+                                <td class="text-end">{{ $rowPaid }}</td>
+                                <td class="text-end">{{ $rowReserve }}</td>
+                                <td class="text-end">{{ $rowVat }}</td>
+                                <td class="text-end">{{ $rowTotalPaid }}</td>
 
                                 @php
-                                    $water_used += $owe->water_used;
-                                    $paid += $owe->water_used == 0 ? 0 : $owe->paid;
-                                    $reserve += $owe->water_used == 0 ? 10 : 0;
-                                    $vat += $owe->vat;
-                                    $totalpaid += $owe->totalpaid;
+                                    $water_used += $rowWaterUsed;
+                                    $paid       += $rowPaid;
+                                    $reserve    += $rowReserve;
+                                    $vat        += $rowVat;
+                                    $totalpaid  += $rowTotalPaid;
                                 @endphp
                             </tr>
                         @endforeach

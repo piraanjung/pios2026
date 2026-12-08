@@ -3,6 +3,36 @@
 @section('title_page', 'จัดการสายการอนุมัติ')
 
 @section('content')
+@if(session('success'))
+    <div class="alert alert-success text-white text-sm">{{ session('success') }}</div>
+@endif
+
+<div class="row mb-3">
+    <div class="col-12">
+        <div class="card shadow-xs border">
+            <div class="card-body py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <h6 class="mb-0 text-sm">💧 สายงานอนุมัติสำหรับการแก้ไขเลขมิเตอร์ / บิลประปา ({{ $org->org_name ?? 'องค์กรปัจจุบัน' }})</h6>
+                    <p class="text-xs text-secondary mb-0">เลือกสายงานที่สร้างไว้ด้านล่างเพื่อบังคับใช้เมื่อมีการขอแก้ไขบิลประปา (รวมบิลที่ชำระแล้ว)</p>
+                </div>
+                <form action="{{ route('admin.workflows.set_tabwater') }}" method="POST" class="d-flex align-items-center gap-2 mb-0">
+                    @csrf
+                    <select name="tabwater_adjust_workflow_id" class="form-select form-select-sm" style="min-width: 240px;">
+                        <option value="">-- อัตโนมัติ (ใช้สายงานแรกที่เปิดใช้งาน) --</option>
+                        @foreach($orgWorkflows ?? [] as $owf)
+                            <option value="{{ $owf->id }}" {{ ($org->tabwater_adjust_workflow_id ?? null) == $owf->id ? 'selected' : '' }}>
+                                {{ $owf->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <button type="submit" class="btn btn-sm bg-gradient-info mb-0">บันทึกการผูกสายงาน</button>
+                    <a href="{{ route('tabwater.adjustments.index') }}" class="btn btn-sm btn-outline-primary mb-0">ไปศูนย์อนุมัติประปา</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="row">
     <div class="col-12">
         <div class="card mb-4">

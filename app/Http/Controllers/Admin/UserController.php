@@ -48,11 +48,15 @@ class UserController extends Controller
         $query = User::with([
             'kpUserPreference',
             'kpRecycleBankMember',
+            'kpRecycleBankMembers',
             'recycleBankAccount',
             'foodWasteBankAccount',
             'foodWasteAccount',
+            'foodwastePreference',
             'annualTrashMember',
+            'annualTrashMembers',
             'annualTrashSubscription',
+            'annualTrashSubscriptions',
             'usermeterinfos',
             'welfareMember',
         ])
@@ -88,16 +92,25 @@ class UserController extends Controller
             $filter = $request->service_filter;
             if ($filter == 'recycle') {
                 $query->where(function ($q) {
-                    $q->has('recycleBankAccount')->orHas('kpRecycleBankMember');
+                    $q->whereHas('recycleBankAccount', fn ($sub) => $sub->where('status', 'active'))
+                        ->orWhereHas('kpRecycleBankMembers', fn ($sub) => $sub->where('status', 'active'));
                 });
             }
-            if ($filter == 'food_waste') $query->has('foodWasteAccount');
-            if ($filter == 'annual_trash') {
+            if ($filter == 'food_waste') {
                 $query->where(function ($q) {
-                    $q->has('annualTrashSubscription')->orHas('annualTrashMember');
+                    $q->whereHas('foodWasteBankAccount', fn ($sub) => $sub->where('status', 'active'))
+                        ->orWhereHas('foodwastePreference', fn ($sub) => $sub->where('status', 1));
                 });
             }
-            if ($filter == 'tabwater') $query->has('usermeterinfos');
+            if ($filter == 'annual_trash') {
+                $query->where(function ($q) use ($orgId) {
+                    $q->whereHas('annualTrashSubscriptions', fn ($sub) => $sub->where('org_id_fk', $orgId)->where('status', '!=', 'inactive'))
+                        ->orWhereHas('annualTrashMembers', fn ($sub) => $sub->where('org_id_fk', $orgId)->where('status', 'active'));
+                });
+            }
+            if ($filter == 'tabwater') {
+                $query->whereHas('usermeterinfos', fn ($sub) => $sub->where('org_id_fk', $orgId)->where('status', 'active'));
+            }
             if ($filter == 'welfare') $query->has('welfareMember');
         }
         $users = ($perPage == 'all') ? $query->get() : $query->paginate($perPage);
@@ -123,14 +136,19 @@ class UserController extends Controller
 
     public function create() 
     { 
-        $org = Organization::find(Auth::user()->org_id_fk); 
-        $zones = Zone::all(); 
+        $orgId = (int) (Auth::user()->org_id_fk ?? 1);
+        $org = Organization::find($orgId); 
+        $zones = Zone::where('org_id_fk', $orgId)->get();
+        if ($zones->isEmpty()) {
+            $zones = Zone::all();
+        }
+        $meterTypes = $this->resolveOrgMeterTypes($orgId);
         $defaultAddress = [ 
             'province' => $org->provinces->province_name ?? '-', 
             'district' => $org->districts->district_name ?? '-', 
             'tambon' => $org->tambons->tambon_name ?? '-' 
         ]; 
-        return view('admin.users.create', compact('zones', 'defaultAddress')); 
+        return view('admin.users.create', compact('zones', 'defaultAddress', 'meterTypes')); 
     }
 
 
@@ -192,14 +210,11 @@ class UserController extends Controller
 
             $user->assignRole('User'); 
 
-            // 2. แมปค่าบริการจาก Blade Switch (`svc_*`) ไปยัง UserService
-            $serviceData = [
-                'recycle'      => $request->has('svc_recycle') ? '1' : '0',
-                'food_waste'   => $request->has('svc_food_waste') ? '1' : '0',                 'annual_trash' =>$request->has('svc_annual_trash') ? '1' : '0',
-            ];
+            // 2. แมปค่าบริการจาก Blade Switch (`svc_*`) ส่งเข้า UserService
+            $serviceData = $this->buildServiceSyncData($request);
 
             // 3. เรียกใช้งาน UserService เพื่อเปิดบัญชีบริการและอัปเดตสิทธิ์
-            $this->userService->syncUserServices($user,$serviceData);
+            $this->userService->syncUserServices($user, $serviceData);
 
             // 4. บันทึก/ซิงค์ KpUserWastePreference
             KpUserWastePreference::firstOrCreate(
@@ -277,11 +292,7 @@ class UserController extends Controller
             $user->save(); 
 
             // 2. แมปค่าสวิตช์บริการจาก Blade (`svc_*`) ส่งเข้า UserService
-            $serviceData = [
-                'recycle'      => $request->has('svc_recycle') ? '1' : '0',
-                'food_waste'   => $request->has('svc_food_waste') ? '1' : '0',
-                'annual_trash' => $request->has('svc_annual_trash') ? '1' : '0',
-            ];
+            $serviceData = $this->buildServiceSyncData($request);
 
             // 3. ซิงค์สิทธิ์เปิด/ปิดบัญชีบริการ
             $this->userService->syncUserServices($user, $serviceData);
@@ -313,9 +324,17 @@ class UserController extends Controller
             ->with([ 
                 'user_zone', 
                 'user_subzone', 
+                'kpUserPreference',
+                'kpRecycleBankMember',
+                'kpRecycleBankMembers',
                 'recycleBankAccount', 
                 'foodWasteBankAccount', 
+                'foodWasteAccount',
+                'foodwastePreference',
+                'annualTrashMember',
+                'annualTrashMembers',
                 'annualTrashSubscription',
+                'annualTrashSubscriptions',
                 // ดึงความสัมพันธ์มิเตอร์น้ำประปาจาก User Model
                 'usermeterinfos.undertake_zone',
                 'usermeterinfos.undertake_subzone',
@@ -336,10 +355,7 @@ class UserController extends Controller
             ? $user->zone_id
             : ($zones->first()->id ?? $user->zone_id);
         $subzones   = $activeZoneId ? Subzone::where('zone_id', $activeZoneId)->get() : collect(); 
-        $meterTypes = \App\Models\Tabwater\TwMeterType::where('org_id_fk', $orgId)->get();
-        if ($meterTypes->isEmpty()) {
-            $meterTypes = \App\Models\Tabwater\TwMeterType::all();
-        }
+        $meterTypes = $this->resolveOrgMeterTypes((int) $orgId);
         
         $orgIdStr         = (string) ($org->id ?? $orgId);
         $nextMeterCount   = collect($user->usermeterinfos)->count() + 1;
@@ -350,18 +366,9 @@ class UserController extends Controller
         )); 
     }
 
- public function edit_invoices($meter_id)
+    public function edit_invoices($meter_id)
     {
-        $inv_period = InvoicePeriod::where('status', 'active')->get('id')->first();
-        $usermeter_infos = TwMeterInfos::with([
-            'invoice' => function ($q) use ($inv_period) {
-                $budget_year = BudgetYear::with('invoicePeriod:id,budgetyear_id')->where('status', 'active')
-                    ->get()->first();
-                $inv_period_lists = collect($budget_year->invoicePeriod)->pluck('id');
-                return $q->select('*')->whereIn('inv_period_id_fk', $inv_period_lists);
-            }
-        ])->where('meter_id', $meter_id)->get()->first();
-        return view('tabwater.usermeter_infos.index', compact('usermeter_infos'));
+        return app(\App\Http\Controllers\Tabwater\UserMeterInfosController::class)->edit_invoices($meter_id);
     }
 
 /**
@@ -381,7 +388,7 @@ public function attachMeter(Request $request, $id)
     try {
         $user = User::findOrFail($id);
         $this->userService->registerToTabwater($user, [
-            'factory_no'           => $request->factory_no,
+            'factory_no'           => $request->input('factory_no', $request->input('foctory_no')),
             'submeter_name'        => $request->submeter_name,
             'meter_address'        => $request->meter_address,
             'undertake_zone_id'    => $request->undertake_zone_id,
@@ -389,7 +396,7 @@ public function attachMeter(Request $request, $id)
             'metertype_id'         => $request->metertype_id,
             'status'               => 'active',
             'acceptance_date'      => date('Y-m-d'),
-            'last_meter_recording' => 0,
+            'last_meter_recording' => $request->input('last_meter_recording', 0),
         ]);
 
         return back()->with('success', 'ผูกมิเตอร์น้ำประปาใหม่เรียบร้อยแล้ว');
@@ -397,6 +404,43 @@ public function attachMeter(Request $request, $id)
         return back()->with('error', 'เกิดข้อผิดพลาดในการผูกมิเตอร์: ' . $e->getMessage());
     }
 }
+
+    /**
+     * รวบรวมสถานะสวิตช์บริการจากฟอร์มสร้าง/แก้ไขผู้ใช้งาน
+     */
+    private function buildServiceSyncData(Request $request): array
+    {
+        $serviceData = [
+            'recycle'      => $request->has('svc_recycle') ? '1' : '0',
+            'food_waste'   => $request->has('svc_food_waste') ? '1' : '0',
+            'annual_trash' => $request->has('svc_annual_trash') ? '1' : '0',
+        ];
+
+        $actor = Auth::user();
+        if ($actor && $actor->hasAnyRole(['Super Admin', 'Admin', 'Tabwater Staff', 'Tabwater Header'])) {
+            $serviceData['tabwater'] = $request->has('svc_tabwater') ? '1' : '0';
+            $serviceData['tabwater_meter'] = array_filter([
+                'metertype_id'         => $request->input('tw_metertype_id'),
+                'factory_no'           => $request->input('tw_factory_no'),
+                'submeter_name'        => $request->input('tw_submeter_name'),
+                'last_meter_recording' => $request->filled('tw_last_meter_recording') ? (int) $request->input('tw_last_meter_recording') : 0,
+                'undertake_zone_id'    => $request->input('zone_id'),
+                'undertake_subzone_id' => $request->input('subzone_id'),
+                'meter_address'        => $request->input('address'),
+            ], static fn ($v) => $v !== null && $v !== '');
+        }
+
+        return $serviceData;
+    }
+
+    /**
+     * ดึงประเภทมิเตอร์ตามองค์กร (fallback รวมทุกประเภทหากยังไม่ระบุ org_id_fk)
+     */
+    private function resolveOrgMeterTypes(int $orgId)
+    {
+        $meterTypes = \App\Models\Tabwater\TwMeterType::where('org_id_fk', $orgId)->get();
+        return $meterTypes->isEmpty() ? \App\Models\Tabwater\TwMeterType::all() : $meterTypes;
+    }
 
 
     // กำหนดค่าเริ่มต้นให้ $action เป็น null เพื่อป้องกัน Error เวลาส่งมาตัวเดียว

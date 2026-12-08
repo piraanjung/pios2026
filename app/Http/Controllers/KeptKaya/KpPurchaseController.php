@@ -124,9 +124,15 @@ class KpPurchaseController extends Controller
         $unit = KpTbankUnits::find($validated['kp_units_idfk']); 
         $priceConfig = KpTbankItemsPriceAndPoint::where('kp_items_idfk', $item->id) 
             ->where('kp_units_idfk', $unit->id) 
+            ->where('type', 'tbank')
             ->where('status', 'active') 
             ->where('deleted', '0') 
-            ->first(); 
+            ->first()
+            ?? KpTbankItemsPriceAndPoint::where('kp_items_idfk', $item->id)
+                ->where('kp_units_idfk', $unit->id)
+                ->where('status', 'active')
+                ->where('deleted', '0')
+                ->first(); 
 
         if (!$priceConfig) { 
             return back()->with('error', 'ไม่พบราคารับซื้อที่ใช้งานอยู่สำหรับขยะและหน่วยนับนี้')->withInput(); 
@@ -224,17 +230,19 @@ class KpPurchaseController extends Controller
 
             $transaction->update(['total_carbon_saved' => $carbonSavedTotal]); 
 
-            // อัปเดตยอดเงินสะสมและแต้มเข้าตาราง kp_recycle_bank_members โดยตรง
-            $recycleMember = KpRecycleBankMember::where('user_id', $userId)
-                ->where('org_id_fk', $recorder->org_id_fk)
-                ->first();
-
-            if ($recycleMember) {
-                $recycleMember->increment('total_points', $totalPoints); 
-                if ($isCashBack == 0) { 
-                    $recycleMember->increment('balance', $totalAmount); 
-                } 
-            }
+            // อัปเดตยอดเงินสะสมและแต้มผ่าน Single Wallet Ledger Service
+            app(\App\Services\RecycleWalletService::class)->creditPurchase(
+                (int) $userId,
+                (int) $recorder->org_id_fk,
+                (float) $totalAmount,
+                (float) $totalPoints,
+                'purchase',
+                'kp_purchase_transaction',
+                (int) $transaction->id,
+                (int) $recorder->id,
+                "รับซื้อขยะ {$transaction->kp_u_trans_no}",
+                $isCashBack == 0
+            );
 
             Session::forget(['purchase_cart', 'purchase_user_id']); 
             return redirect()->route('keptkayas.purchase.receipt', $transaction->id) 
@@ -294,10 +302,19 @@ class KpPurchaseController extends Controller
     public function getUnitsForItem($itemId) 
     { 
         $unitsAndPrices = KpTbankItemsPriceAndPoint::where('kp_items_idfk', $itemId) 
+            ->where('type', 'tbank')
             ->where('status', 'active') 
             ->where('deleted', '0') 
             ->with('kp_units_info') 
-            ->get(); 
+            ->get();
+
+        if ($unitsAndPrices->isEmpty()) {
+            $unitsAndPrices = KpTbankItemsPriceAndPoint::where('kp_items_idfk', $itemId)
+                ->where('status', 'active')
+                ->where('deleted', '0')
+                ->with('kp_units_info')
+                ->get();
+        } 
 
         $data = []; 
         foreach ($unitsAndPrices as $priceEntry) { 
@@ -454,15 +471,19 @@ class KpPurchaseController extends Controller
                 'recorder_id' => $recorderId, 
             ]); 
 
-            // อัปเดตยอดสะสมไปยัง kp_recycle_bank_members
-            $recycleMember = KpRecycleBankMember::where('user_id', $userId)
-                ->where('org_id_fk', $user->org_id_fk)
-                ->first();
-
-            if ($recycleMember) {
-                $recycleMember->increment('total_points', $totalPoints);
-                $recycleMember->increment('balance', $totalAmount);
-            }
+            // อัปเดตยอดสะสมผ่าน Single Wallet Ledger Service
+            app(\App\Services\RecycleWalletService::class)->creditPurchase(
+                (int) $userId,
+                (int) $user->org_id_fk,
+                (float) $totalAmount,
+                (float) $totalPoints,
+                'kiosk',
+                'kp_purchase_transaction',
+                (int) $transaction->id,
+                $recorderId ? (int) $recorderId : (int) $userId,
+                "ขายขยะผ่านตู้ Kiosk {$transaction->kp_u_trans_no}",
+                true
+            );
 
             foreach ($acceptedBottles as $item) { 
                 KpPurchaseTransactionDetail::create([ 

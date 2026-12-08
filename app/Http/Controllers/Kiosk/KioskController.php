@@ -10,6 +10,9 @@ use App\Models\KeptKaya\KpTbankUnits;
 use App\Models\KeptKaya\KpUserWastePreference;
 use App\Models\Kiosk;
 use App\Models\KioskMatch;
+use App\Models\KioskSensor;
+use App\Services\KioskPricingService;
+use App\Services\RecycleWalletService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -17,104 +20,192 @@ use Illuminate\Support\Facades\DB;
 
 class KioskController extends Controller
 {
-    public function index()
-{
-    // ดึงรายการตู้ Kiosk พร้อมจำนวน/ข้อมูลเซ็นเซอร์ย่อย
-    $kiosks = Kiosk::with('sensors')
-        ->orderBy('id', 'asc')
-        ->get();
+    public function index(Request $request)
+    {
+        $statusFilter = $request->query('filter', 'all');
 
-    return view('kiosk.index', compact('kiosks'));
-}
+        $kiosks = Kiosk::withoutGlobalScopes()
+            ->when(Auth::user()?->org_id_fk && !Auth::user()->hasRole('Super Admin'), function ($q) {
+                $q->where('org_id_fk', Auth::user()->org_id_fk);
+            })
+            ->with(['sensors', 'organization'])
+            ->orderBy('id', 'asc')
+            ->get();
+
+        if ($statusFilter === 'issues') {
+            $kiosks = $kiosks->filter(function ($k) {
+                return in_array($k->status, ['maintenance', 'offline'], true)
+                    || $k->sensors->whereIn('status', ['error', 'warning', 'offline'])->isNotEmpty();
+            })->values();
+        } elseif ($statusFilter === 'ready') {
+            $kiosks = $kiosks->filter(fn ($k) => in_array($k->status, ['active', 'idle'], true) && $k->sensors->whereIn('status', ['error', 'offline'])->isEmpty())->values();
+        }
+
+        $allKiosks = Kiosk::withoutGlobalScopes()
+            ->when(Auth::user()?->org_id_fk && !Auth::user()->hasRole('Super Admin'), function ($q) {
+                $q->where('org_id_fk', Auth::user()->org_id_fk);
+            })
+            ->with('sensors')
+            ->get();
+
+        $summary = [
+            'total' => $allKiosks->count(),
+            'ready' => $allKiosks->filter(fn ($k) => in_array($k->status, ['active', 'idle'], true))->count(),
+            'maintenance' => $allKiosks->where('status', 'maintenance')->count(),
+            'offline' => $allKiosks->where('status', 'offline')->count(),
+            'sensor_issues' => $allKiosks->sum(fn ($k) => $k->sensors->whereIn('status', ['error', 'warning', 'offline'])->count()),
+        ];
+
+        return view('kiosk.index', compact('kiosks', 'summary', 'statusFilter'));
+    }
 
     public function mapDashboard()
-{
-    // ดึงเฉพาะตู้ของหน่วยงานที่ User สังกัดอยู่
-    $userOrgId = Auth::user()->org_id_fk;
-    
-    $kiosks = Kiosk::where('org_id_fk', $userOrgId)
-        ->select(['id', 'name', 'lat', 'lng', 'status', 'total_waste_count'])
-        ->get();
+    {
+        $user = Auth::user();
+        $kiosks = Kiosk::withoutGlobalScopes()
+            ->when($user?->org_id_fk && !$user->hasRole('Super Admin'), function ($q) use ($user) {
+                $q->where('org_id_fk', $user->org_id_fk);
+            })
+            ->with('sensors')
+            ->get();
 
-        return view('kiosk.map_dashboard', compact('kiosks'));
-}
+        $orgId = $user?->org_id_fk ?: (function_exists('getAuthOrgId') ? getAuthOrgId() : null);
+        $org = $orgId
+            ? Organization::on('envsogo_main')->with('orgType')->find($orgId)
+            : Organization::on('envsogo_main')->with('orgType')->first();
+
+        return view('kiosk.map_dashboard', compact('kiosks', 'org'));
+    }
 
     public function login()
     {
-
         return view('kiosk.login');
     }
 
-   public function create()
-{
-    // ดึงรายการหน่วยงานทั้งหมด และหน่วยงานปัจจุบันของผู้ใช้
-    $orgs = Organization::all(); 
-    $org = Auth::user()->org;
+    public function create()
+    {
+        $orgs = Organization::on('envsogo_main')->with('orgType')->get();
+        $userOrgId = Auth::user()?->org_id_fk ?: (function_exists('getAuthOrgId') ? getAuthOrgId() : null);
+        $org = ($userOrgId ? Organization::on('envsogo_main')->find($userOrgId) : null)
+            ?? $orgs->first();
 
-    return view('kiosk.create', compact('orgs', 'org'));
-}
-
-public function store(Request $request)
-{
-    // ตรวจสอบข้อมูลการลงทะเบียนแบบอาเรย์
-    $request->validate([
-        'org_id_fk' => 'required',
-        'kiosks' => 'required|array|min:1',
-        'kiosks.*.id' => 'required|unique:kiosks,id|alpha_dash|max:20',
-        'kiosks.*.name' => 'required|max:100',
-        'kiosks.*.lat' => 'required|numeric|between:-90,90',
-        'kiosks.*.lng' => 'required|numeric|between:-180,180',
-    ], [
-        'kiosks.*.id.unique' => 'รหัสตู้ Kiosk มีในระบบแล้ว กรุณาตรวจสอบรหัสตู้'
-    ]);
-
-    $orgId = $request->org_id_fk;
-
-    // บันทึกรายการตู้คีออสก์ใหม่ทั้งหมดลงตาราง kiosks
-    foreach ($request->kiosks as $kioskData) {
-        Kiosk::create([
-            'org_id_fk' => $orgId,
-            'name'      => $kioskData['id'] ,
-            'address'   => $kioskData['name'],
-            'lat'       => $kioskData['lat'],
-            'lng'       => $kioskData['lng'],
-            'status'    => 'active',
-            'total_waste_count' => 0
-        ]);
+        return view('kiosk.create', compact('orgs', 'org'));
     }
 
-    return redirect()->route('keptkayas.kiosks.index')->with('success', 'ลงทะเบียนสร้างตู้คีออสก์ใหม่เรียบร้อยแล้ว');
-}
+    public function store(Request $request)
+    {
+        $request->validate([
+            'org_id_fk' => 'required',
+            'kiosks' => 'required|array|min:1',
+            'kiosks.*.name' => 'required|max:191',
+            'kiosks.*.address' => 'nullable|max:191',
+            'kiosks.*.lat' => 'required|numeric|between:-90,90',
+            'kiosks.*.lng' => 'required|numeric|between:-180,180',
+        ]);
 
-    
+        $orgId = $request->org_id_fk;
+
+        foreach ($request->kiosks as $kioskData) {
+            $kiosk = Kiosk::withoutGlobalScopes()->create([
+                'org_id_fk' => $orgId,
+                'name' => trim($kioskData['name']),
+                'address' => trim($kioskData['address'] ?? $kioskData['name']),
+                'lat' => $kioskData['lat'],
+                'lng' => $kioskData['lng'],
+                'status' => 'idle',
+                'total_waste_count' => 0,
+                'max_bottle_capacity' => (int) ($kioskData['max_bottle_capacity'] ?? 500),
+            ]);
+
+            KioskSensorController::seedDefaultSensorsForKiosk($kiosk->id);
+        }
+
+        return redirect()->route('keptkayas.kiosks.index')->with('success', 'ลงทะเบียนสร้างตู้คีออสก์ใหม่พร้อมรายการเซ็นเซอร์มาตรฐานเรียบร้อยแล้ว');
+    }
 
     public function edit($id)
     {
-        $kiosk = Kiosk::findOrFail($id);
-        return view('kiosk.edit', compact('kiosk'));
+        $kiosk = Kiosk::withoutGlobalScopes()->with('sensors')->findOrFail($id);
+        $orgId = $kiosk->org_id_fk ?: (Auth::user()?->org_id_fk ?: (function_exists('getAuthOrgId') ? getAuthOrgId() : null));
+        $org = ($orgId ? Organization::on('envsogo_main')->find($orgId) : null)
+            ?? Organization::on('envsogo_main')->first();
+        $kioskConfig = $kiosk->resolvedConfig();
+
+        return view('kiosk.edit', compact('kiosk', 'org', 'kioskConfig'));
     }
 
     public function update(Request $request, $id)
     {
         $request->validate([
-            'name' => 'required|max:100',
-            'lat' => 'required|numeric',
-            'lng' => 'required|numeric',
+            'name' => 'required|max:191',
+            'address' => 'nullable|max:191',
+            'lat' => 'required|numeric|between:-90,90',
+            'lng' => 'required|numeric|between:-180,180',
+            'status' => 'nullable|in:idle,active,maintenance,offline',
+            'max_bottle_capacity' => 'nullable|integer|min:10',
+            'cfg_ws_mode' => 'nullable|in:lan,ap,mdns,custom',
+            'cfg_ws_url' => 'nullable|string|max:191',
+            'cfg_admin_pin' => 'nullable|string|max:20',
+            'cfg_idle_timeout_minutes' => 'nullable|integer|min:1|max:120',
+            'cfg_zone_x' => 'nullable|integer|min:0|max:90',
+            'cfg_zone_y' => 'nullable|integer|min:0|max:90',
+            'cfg_zone_w' => 'nullable|integer|min:10|max:100',
+            'cfg_zone_h' => 'nullable|integer|min:10|max:100',
+            'cfg_ultrasonic_detect_cm' => 'nullable|numeric|min:1|max:200',
+            'cfg_bin_empty_cm' => 'nullable|numeric|min:10|max:300',
+            'cfg_bin_full_cm' => 'nullable|numeric|min:1|max:200',
+            'cfg_model_main' => 'nullable|url|max:255',
+            'cfg_model_secondary' => 'nullable|url|max:255',
+            'cfg_model_cap' => 'nullable|url|max:255',
         ]);
 
-        $kiosk = Kiosk::findOrFail($id);
+        $kiosk = Kiosk::withoutGlobalScopes()->findOrFail($id);
+        $currentConfig = $kiosk->resolvedConfig();
+
+        $wsMode = $request->input('cfg_ws_mode', $currentConfig['ws_mode']);
+        $wsUrl = trim((string) $request->input('cfg_ws_url', $currentConfig['ws_url']));
+        if ($wsMode === 'lan' && $wsUrl === '') $wsUrl = 'ws://192.168.1.50:81';
+        elseif ($wsMode === 'ap' && $wsUrl === '') $wsUrl = 'ws://192.168.4.1:81';
+        elseif ($wsMode === 'mdns' && $wsUrl === '') $wsUrl = 'ws://kiosk.local:81';
+
+        $newConfig = [
+            'ws_mode' => $wsMode,
+            'ws_url' => $wsUrl ?: $currentConfig['ws_url'],
+            'admin_pin' => trim((string) $request->input('cfg_admin_pin', $currentConfig['admin_pin'])) ?: '123456',
+            'zone_ref' => [
+                'x' => (int) $request->input('cfg_zone_x', $currentConfig['zone_ref']['x']),
+                'y' => (int) $request->input('cfg_zone_y', $currentConfig['zone_ref']['y']),
+                'w' => (int) $request->input('cfg_zone_w', $currentConfig['zone_ref']['w']),
+                'h' => (int) $request->input('cfg_zone_h', $currentConfig['zone_ref']['h']),
+            ],
+            'idle_timeout_minutes' => (int) $request->input('cfg_idle_timeout_minutes', $currentConfig['idle_timeout_minutes']),
+            'ultrasonic_detect_cm' => (float) $request->input('cfg_ultrasonic_detect_cm', $currentConfig['ultrasonic_detect_cm']),
+            'bin_empty_cm' => (float) $request->input('cfg_bin_empty_cm', $currentConfig['bin_empty_cm']),
+            'bin_full_cm' => (float) $request->input('cfg_bin_full_cm', $currentConfig['bin_full_cm']),
+            'models' => [
+                'object_detect' => rtrim(trim((string) $request->input('cfg_model_main', $currentConfig['models']['object_detect'])), '/') . '/',
+                'secondary'     => rtrim(trim((string) $request->input('cfg_model_secondary', $currentConfig['models']['secondary'])), '/') . '/',
+                'cap_detect'    => rtrim(trim((string) $request->input('cfg_model_cap', $currentConfig['models']['cap_detect'])), '/') . '/',
+            ],
+            'config_version' => time(),
+        ];
+
         $kiosk->update([
             'name' => $request->name,
+            'address' => $request->address ?? $kiosk->address,
             'lat' => $request->lat,
             'lng' => $request->lng,
+            'status' => $request->status ?? $kiosk->status,
+            'max_bottle_capacity' => $request->filled('max_bottle_capacity') ? (int) $request->max_bottle_capacity : ($kiosk->max_bottle_capacity ?? 500),
+            'config' => $newConfig,
         ]);
 
-        return redirect()->route('keptkayas.kiosks.index')->with('success', 'อัปเดตเรียบร้อย');
+        return redirect()->route('keptkayas.kiosks.index')->with('success', 'อัปเดตข้อมูล พิกัด และการตั้งค่าออนไลน์ของตู้ Kiosk เรียบร้อยแล้ว');
     }
 
     public function destroy($id)
     {
-        $kiosk = Kiosk::findOrFail($id);
+        $kiosk = Kiosk::withoutGlobalScopes()->findOrFail($id);
         $kiosk->delete();
         return redirect()->route('keptkayas.kiosks.index')->with('success', 'ลบตู้เรียบร้อย');
     }
@@ -175,126 +266,130 @@ public function store(Request $request)
 
         return redirect()->route('kiosk.scan');
     }
-    public function storeTransaction(Request $request)
+    public function storeTransaction(Request $request, KioskPricingService $pricing, RecycleWalletService $walletService)
     {
-        // 1. รับค่าและ Validate
         $request->validate([
             'kioskId' => 'required',
-            'inventory' => 'required|array', // { 'Plastic Bottle': 5, 'Can': 2 }
+            'inventory' => 'required|array',
         ]);
 
         $kioskId = $request->kioskId;
         $inventory = $request->inventory;
         $user = Auth::user();
-        // ค้นหาตู้ Kiosk
         $kiosk = Kiosk::withoutGlobalScopes()->find($kioskId);
         if (!$kiosk) return response()->json(['status' => 'error', 'message' => 'Kiosk not found'], 404);
 
-        // 2. เตรียมข้อมูลสำหรับ Mapping (AI Label -> Database ID)
-        // คุณต้องแก้ ID ให้ตรงกับในตาราง kp_tbank_items ของคุณ
+        $orgId = (int) ($kiosk->org_id_fk ?: ($user?->org_id_fk ?: 1));
+        $rewardMode = $pricing->getRewardMode($orgId);
+
         $itemMapping = [
-            'ขวดพลาสติก/PET0250' => 1, // สมมติ ID 1 คือ PET Clear
-            'กระป๋อง/CAN001'    => 2, // สมมติ ID 2 คือ Aluminium Can
-            'ขวดแก้ว/OT0001'    => 3, // สมมติ ID 3 คือ Glass
-            // 'Plastic Bottle' => 1, // กรณีส่งภาษาอังกฤษมา
+            'ขวดพลาสติก/PET0250' => 1,
+            'กระป๋อง/CAN001'    => 2,
+            'ขวดแก้ว/OT0001'    => 3,
         ];
 
-        // 3. เริ่ม Transaction (ถ้า Error จะ Rollback ทั้งหมด)
-        return DB::transaction(function () use ($kiosk, $user, $inventory, $itemMapping) {
-
-            // A. คำนวณยอดรวม และ เตรียมข้อมูล Details
+        return DB::transaction(function () use ($kiosk, $user, $inventory, $itemMapping, $orgId, $rewardMode, $pricing, $walletService) {
             $detailsData = [];
-            $grandTotalAmount = 0;
-            $grandTotalPoints = 0;
-            $grandTotalWeight = 0; // ในที่นี้ AI นับเป็นชิ้น น้ำหนักอาจจะประมาณการหรือเป็น 0
+            $grandTotalAmount = 0.0;
+            $grandTotalPoints = 0.0;
+            $grandTotalWeight = 0.0;
+            $grandTotalCarbon = 0.0;
 
             foreach ($inventory as $label => $qty) {
-                if (!isset($itemMapping[$label])) continue; // ถ้าไม่รู้จัก item นี้ให้ข้าม
+                $qty = (int) $qty;
+                if ($qty <= 0 || !isset($itemMapping[$label])) continue;
 
                 $itemId = $itemMapping[$label];
+                $resolved = $pricing->resolveBottlePricing($orgId, null, $itemId, null);
 
-                // ดึงราคา/คะแนน ปัจจุบันจาก DB (Table: kp_tbank_items_price_and_point)
-                // เลือก record ล่าสุดที่ Active
-                $priceConfig = $this->getPrice($itemId, 2);
+                $subTotalAmount = round($resolved['unit_price'] * $qty, 2);
+                $subTotalPoints = round($resolved['unit_points'] * $qty, 2);
+                $subTotalCarbon = round($resolved['ef_value'] * $qty, 4);
 
-                // ค่า Default ถ้าหาราคาไม่เจอ
-                $pricePerUnit = $priceConfig ? $priceConfig->price_for_member : 0;
-                $pointPerUnit = $priceConfig ? $priceConfig->point : 0;
-                $priceConfigId = $priceConfig ? $priceConfig->id : null;
-                $unitId = $priceConfig ? $priceConfig->kp_units_idfk : 2; // 1 = ชิ้น/Piece (สมมติ)
-
-                $subTotalAmount = $qty * $pricePerUnit;
-                $subTotalPoints = $qty * $pointPerUnit;
-
-                // สะสมยอดรวม Header
                 $grandTotalAmount += $subTotalAmount;
                 $grandTotalPoints += $subTotalPoints;
-                $grandTotalWeight += ($qty * 0.01); // สมมติชิ้นละ 10 กรัม (ถ้าต้องการเก็บนน.)
+                $grandTotalWeight += ($qty * 0.02);
+                $grandTotalCarbon += $subTotalCarbon;
 
-                // เตรียมข้อมูล Detail
                 $detailsData[] = [
-                    'kp_recycle_item_id' => $itemId,
-                    'kp_units_idfk' => $unitId,
-                    'kp_tbank_items_pricepoint_id' => $priceConfigId,
-                    'amount_in_units' => $qty, // จำนวนที่นับได้
-                    'price_per_unit' => $pricePerUnit,
-                    'amount' => $subTotalAmount,
-                    'points' => $subTotalPoints,
-                    'comment' => 'Auto-detected by AI Kiosk',
-                    'created_at' => now(),
-                    'updated_at' => now(),
+                    'org_id_fk'                    => $orgId,
+                    'kp_recycle_item_id'           => $itemId,
+                    'kp_units_idfk'                => $resolved['unit_id'] ?? 2,
+                    'kp_tbank_items_pricepoint_id' => $resolved['pricepoint_id'],
+                    'amount_in_units'              => $qty,
+                    'price_per_unit'               => $resolved['unit_price'],
+                    'amount'                       => $subTotalAmount,
+                    'points'                       => $subTotalPoints,
+                    'carbon_saved'                 => $subTotalCarbon,
+                    'comment'                      => "Auto-detected by AI Kiosk ({$rewardMode})",
+                    'created_at'                   => now(),
+                    'updated_at'                   => now(),
                 ];
             }
 
-            // ถ้าไม่มีรายการสินค้าเลย
             if (empty($detailsData)) {
                 return response()->json(['status' => 'error', 'message' => 'No valid items found'], 400);
             }
 
-            // B. สร้าง Header (KpPurchaseTransaction)
-            // สร้างเลข Transaction (ตัวอย่าง: TRX-YYYYMMDD-Random)
             $transNo = 'TRX-' . Carbon::now()->format('YmdHis') . '-' . rand(100, 999);
 
             $transaction = KpPurchaseTransaction::create([
-                'org_id_fk' => $kiosk->org_id_fk, // ใช้ Org เดียวกับตู้
-                'kp_u_trans_no' => $transNo,
-                'kp_user_w_pref_id_fk' => 13, // หรือ ID ของ Profile ที่ผูกกับ User
-                'machine_id_fk' => null,
-                'kiosk_id_fk' => $kiosk->id,
-                'transaction_date' => now(),
-                'total_weight' => $grandTotalWeight,
-                'total_amount' => $grandTotalAmount,
-                'total_points' => $grandTotalPoints,
-                'status' => '1', // หรือ pending
-                'recorder_id' => $user->id, // หรือ ID ของระบบ System
-                'cash_back' => 0,
+                'org_id_fk'          => $orgId,
+                'kp_u_trans_no'      => $transNo,
+                'user_id'            => $user->id,
+                'kiosk_id_fk'        => $kiosk->id,
+                'transaction_date'   => now()->toDateString(),
+                'total_weight'       => $grandTotalWeight,
+                'total_amount'       => $grandTotalAmount,
+                'total_points'       => $grandTotalPoints,
+                'total_carbon_saved' => $grandTotalCarbon,
+                'status'             => 'completed',
+                'recorder_id'        => $user->id,
+                'cash_back'          => 0,
             ]);
 
-            // C. สร้าง Details (KpPurchaseTransactionDetail)
-            // ใช้ createMany ผ่าน Relationship ได้เลย
             $transaction->details()->createMany($detailsData);
 
-            // D. (Optional) อัปเดต Kiosk Status กลับเป็น Idle
+            if ($grandTotalAmount > 0 || $grandTotalPoints > 0) {
+                $walletService->creditPurchase(
+                    (int) $user->id,
+                    $orgId,
+                    $grandTotalAmount,
+                    $grandTotalPoints,
+                    'kiosk',
+                    'kp_purchase_transaction',
+                    (int) $transaction->id,
+                    (int) $user->id,
+                    "ขายขวดตู้ Kiosk {$transNo} ({$rewardMode})",
+                    $grandTotalAmount > 0
+                );
+            }
+
             $kiosk->update(['status' => 'idle', 'current_user_id' => null]);
 
             return response()->json([
-                'status' => 'success',
-                'message' => 'Transaction saved',
-                'trans_no' => $transNo,
-                'total_amount' => $grandTotalAmount
+                'status'            => 'success',
+                'kiosk_reward_mode' => $rewardMode,
+                'message'           => 'Transaction saved',
+                'trans_no'          => $transNo,
+                'total_amount'      => $grandTotalAmount,
+                'total_points'      => $grandTotalPoints,
             ]);
         });
     }
 
-    public function getPrice($itemId, $unitId)
+    public function getPrice($itemId, $unitId = null)
     {
-        // $unitId อาจจะเป็น 'kg' หรือ 'piece'
-        // $unit = KpTbankUnits::where('id', $unitId)->first();
-
-        return KpTbankItemsPriceAndPoint::where('kp_items_idfk', $itemId)
-            ->where('kp_units_idfk', $unitId)
+        $q = KpTbankItemsPriceAndPoint::where('kp_items_idfk', $itemId)
+            ->where('type', 'tbox')
             ->where('status', 'active')
-            ->first();
+            ->where('deleted', '0');
+
+        if ($unitId) {
+            $q->where('kp_units_idfk', $unitId);
+        }
+
+        return $q->first();
     }
     public function wakeUp(Request $request)
     {

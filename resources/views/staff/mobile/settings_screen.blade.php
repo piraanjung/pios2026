@@ -14,6 +14,21 @@
             กรุณาเปิดเครื่องพิมพ์ใบเสร็จและเปิด Bluetooth บนสมาร์ทโฟนก่อนกดเชื่อมต่อ
         </p>
 
+        <div id="printerModeSelectorCard" class="p-3 bg-light rounded-3 border mb-3 text-start">
+            <label class="small fw-bold text-dark d-block mb-2">โหมดการเชื่อมต่อเครื่องพิมพ์</label>
+            <div class="btn-group w-100" role="group">
+                <button type="button" id="btnModeBle" onclick="setPrinterMode('ble')" class="btn btn-sm btn-outline-primary fw-bold">
+                    Bluetooth ตรง (BLE)
+                </button>
+                <button type="button" id="btnModeRawbt" onclick="setPrinterMode('rawbt')" class="btn btn-sm btn-outline-success fw-bold">
+                    ⚡ RawBT (Android 70mm/s)
+                </button>
+            </div>
+            <small id="rawbtHint" class="text-muted d-block mt-2" style="font-size: 11px; display: none;">
+                * โหมด RawBT ต้องติดตั้งแอป <b>RawBT</b> (ฟรีบน Play Store) และเลือกเครื่องปริ้นในแอป RawBT ไว้ 1 ครั้ง จะปริ้นเร็วเต็มสปีด 70mm/s
+            </small>
+        </div>
+
         <div class="p-3 bg-light rounded-3 border mb-3">
             <span id="status" class="fw-bold text-danger" style="font-size: 14px;">
                 🔴 ยังไม่ได้เชื่อมต่ออุปกรณ์

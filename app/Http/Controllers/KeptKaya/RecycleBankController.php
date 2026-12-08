@@ -120,7 +120,9 @@ class RecycleBankController extends Controller
      */
     public function history(Request $request, $userId)
     {
-        $user = User::with(['user_zone', 'user_subzone', 'recycleBankAccount'])
+        $orgId = getAuthOrgId();
+        $user = User::where('org_id_fk', $orgId)
+            ->with(['user_zone', 'user_subzone', 'kpRecycleBankMember', 'recycleBankAccount'])
             ->findOrFail($userId);
 
         // ปีงบประมาณปัจจุบัน (ถ้าเดือน >= 10 ถือเป็นปีงบประมาณถัดไป)
@@ -134,11 +136,11 @@ class RecycleBankController extends Controller
         $startDate = Carbon::create($selectedFiscalYear - 1, 10, 1)->startOfDay();
         $endDate   = Carbon::create($selectedFiscalYear, 9, 30)->endOfDay();
 
-        // ดึงรายการบิลประวัติการขายขยะ
+        // ดึงรายการบิลประวัติการขายขยะเฉพาะของสมาชิกคนนี้ในองค์กรนี้
         $transactions = KpPurchaseTransaction::with(['details.item', 'details.unit', 'recorder'])
-            ->whereHas('user.recycleBankAccount', function ($q) {
-                $q->where('status', 'active');
-            })
+            ->where('org_id_fk', $orgId)
+            ->where('user_id', $user->id)
+            ->where('deleted', 0)
             ->whereBetween('transaction_date', [$startDate, $endDate])
             ->orderBy('transaction_date', 'desc')
             ->get();

@@ -56,6 +56,14 @@ class SmartUtilityController extends Controller
     }
 
     /**
+     * Free 3D Earth-style comparison view for Water module
+     */
+    public function waterEarthView(Request $request)
+    {
+        return $this->renderModuleMap('water', $request, 'smart_utility.water_earth');
+    }
+
+    /**
      * Roads & Drainage module view
      */
     public function roadView(Request $request)
@@ -72,10 +80,15 @@ class SmartUtilityController extends Controller
     }
 
     /**
-     * Render the modern map view for a specific module
+     * Render the modern 3D Earth-style GIS view (or legacy 2D view via ?mode=2d)
      */
-    protected function renderModuleMap($module, Request $request)
+    protected function renderModuleMap($module, Request $request, $viewName = null)
     {
+        if ($viewName === null) {
+            $viewName = $request->query('mode') === '2d'
+                ? 'smart_utility.map'
+                : 'smart_utility.water_earth';
+        }
         $orgId = $this->getOrgId();
         $orgInfos = null;
         try {
@@ -84,8 +97,10 @@ class SmartUtilityController extends Controller
 
         $orgName = $orgInfos['org_name'] ?? 'อบต.เสม็ดใต้';
         $areaName = $orgInfos['org_address'] ?? 'ต.เสม็ดใต้ อ.บางคล้า จ.ฉะเชิงเทรา';
-        $centerLat = !empty($orgInfos['lat']) ? (float)$orgInfos['lat'] : 13.690000;
-        $centerLng = !empty($orgInfos['lng'] ?? $orgInfos['long']) ? (float)($orgInfos['lng'] ?? $orgInfos['long']) : 101.200000;
+        $centerLatRaw = is_array($orgInfos) ? ($orgInfos['lat'] ?? null) : null;
+        $centerLngRaw = is_array($orgInfos) ? ($orgInfos['lng'] ?? $orgInfos['long'] ?? null) : null;
+        $centerLat = !empty($centerLatRaw) ? (float)$centerLatRaw : 13.690000;
+        $centerLng = !empty($centerLngRaw) ? (float)$centerLngRaw : 101.200000;
 
         $config = SmartUtilityConfig::firstOrCreate(
             ['org_id_fk' => $orgId],
@@ -160,7 +175,7 @@ class SmartUtilityController extends Controller
 
         $moduleInfo = $moduleTitles[$module] ?? $moduleTitles['elec'];
 
-        return view('smart_utility.map', compact('config', 'orgInfos', 'module', 'moduleInfo', 'stats', 'stations'));
+        return view($viewName, compact('config', 'orgInfos', 'module', 'moduleInfo', 'stats', 'stations'));
     }
 
     /**
@@ -200,9 +215,10 @@ class SmartUtilityController extends Controller
         ];
 
         $items = SmartUtilityItem::where('org_id_fk', $orgId)->orderBy('id', 'desc')->paginate(30);
+        $shapes = SmartUtilityShape::where('org_id_fk', $orgId)->orderBy('id', 'desc')->get();
         $recentTickets = SmartUtilityTicket::where('org_id_fk', $orgId)->orderBy('id', 'desc')->limit(15)->get();
 
-        return view('smart_utility.reports', compact('config', 'orgInfos', 'countsByModule', 'countsByStatus', 'ticketsSummary', 'items', 'recentTickets'));
+        return view('smart_utility.reports', compact('config', 'orgInfos', 'countsByModule', 'countsByStatus', 'ticketsSummary', 'items', 'shapes', 'recentTickets'));
     }
 
     /**
@@ -262,8 +278,16 @@ class SmartUtilityController extends Controller
         // Fetch Items
         $items = SmartUtilityItem::where('org_id_fk', $orgId)->get();
 
-        // Fetch Shapes
-        $shapes = SmartUtilityShape::where('org_id_fk', $orgId)->get();
+        // Fetch Shapes and enrich virtual display properties stored in JSON `properties`
+        $shapes = SmartUtilityShape::where('org_id_fk', $orgId)->get()->map(function ($s) {
+            $props = is_array($s->properties) ? $s->properties : [];
+            $s->setAttribute('label', $props['label'] ?? $s->name);
+            $s->setAttribute('color', $props['color'] ?? null);
+            $s->setAttribute('weight', $props['weight'] ?? null);
+            $s->setAttribute('shape_code', $props['shape_code'] ?? null);
+            $s->setAttribute('meta', $props['meta'] ?? $props);
+            return $s;
+        });
 
         // Fetch Tickets
         $tickets = SmartUtilityTicket::where('org_id_fk', $orgId)->orderBy('id', 'desc')->get();
@@ -495,21 +519,40 @@ class SmartUtilityController extends Controller
             'id' => 'nullable|integer',
             'module' => 'required|string|in:elec,water,road,bldg',
             'shape_type' => 'required|string|in:line,ann,zone',
+            'kind' => 'nullable|string|max:50',
+            'name' => 'nullable|string|max:255',
             'shape_code' => 'nullable|string|max:50',
             'label' => 'nullable|string|max:255',
             'color' => 'nullable|string|max:30',
-            'weight' => 'nullable|integer|min:1|max:20',
+            'weight' => 'nullable|numeric|min:1|max:20',
             'coordinates' => 'required|array',
             'meta' => 'nullable|array',
+            'properties' => 'nullable|array',
         ]);
 
-        $d['org_id_fk'] = $orgId;
+        $props = array_merge($d['properties'] ?? [], array_filter([
+            'label' => $d['label'] ?? $d['name'] ?? null,
+            'color' => $d['color'] ?? null,
+            'weight' => $d['weight'] ?? null,
+            'shape_code' => $d['shape_code'] ?? null,
+            'meta' => $d['meta'] ?? null,
+        ], fn ($v) => $v !== null));
+
+        $payload = [
+            'org_id_fk' => $orgId,
+            'module' => $d['module'],
+            'shape_type' => $d['shape_type'],
+            'kind' => $d['kind'] ?? ($d['meta']['level'] ?? null),
+            'name' => $d['label'] ?? $d['name'] ?? null,
+            'coordinates' => $d['coordinates'],
+            'properties' => $props,
+        ];
 
         if (!empty($d['id'])) {
             $shape = SmartUtilityShape::findOrFail($d['id']);
-            $shape->update($d);
+            $shape->update($payload);
         } else {
-            $shape = SmartUtilityShape::create($d);
+            $shape = SmartUtilityShape::create($payload);
         }
 
         return response()->json(['ok' => true, 'shape' => $shape]);

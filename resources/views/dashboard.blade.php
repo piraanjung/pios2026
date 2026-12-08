@@ -18,6 +18,8 @@
 @endsection
 
 @section('content')
+    <h1 style="text-indent: 10rem; margin-bottom: 2rem;">งานประปา {{ isset($orgInfos['org_type_name']) ? $orgInfos['org_type_name'] : '' }}{{ isset($orgInfos['org_name']) ? $orgInfos['org_name'] : '' }}</h1>
+
     <div class="container-fluid py-4">
 
         {{-- ========================================================= --}}

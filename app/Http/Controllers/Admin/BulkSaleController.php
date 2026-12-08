@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\KeptKaya\KpTbankItems;
 use App\Models\KpBulkSale;
 use App\Models\KpBulkSaleDetail;
+use App\Services\WelfareService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -74,7 +75,7 @@ class BulkSaleController extends Controller
                 // --- ตรงนี้สามารถเพิ่ม Logic การตัดสต็อกขยะ (Inventory) ได้ในอนาคต ---
             }
 
-            // 3. อัปเดตยอดสรุปและกำไรกลับไปที่ Header
+            // 3. อัปเดตยอดสรุปและกำไรกลับไปที่ Header + ซิงค์เข้าสมุดบัญชีกองทุนสวัสดิการอัตโนมัติ
             $profit = $totalRevenue - $totalCost;
             $bulkSale->update([
                 'total_cost'    => $totalCost,
@@ -82,7 +83,9 @@ class BulkSaleController extends Controller
                 'profit_amount' => $profit,
             ]);
 
-            return redirect()->route('admin.welfare.dashboard')->with('success', 'บันทึกการขายและนำกำไรเข้ากองทุนสำเร็จ!');
+            app(WelfareService::class)->syncBulkSaleToFund($bulkSale->fresh(), Auth::id());
+
+            return redirect()->route('admin.welfare.dashboard')->with('success', 'บันทึกการขายและนำกำไรเข้าสมุดบัญชีกองทุนสำเร็จ!');
         });
     }
 
@@ -127,7 +130,7 @@ public function update(Request $request, $id)
             ]);
         }
 
-        // 3. อัปเดต Header (กำไรใหม่จะถูกคำนวณที่นี่)
+        // 3. อัปเดต Header (กำไรใหม่จะถูกคำนวณที่นี่) + ซิงค์ส่วนต่างเข้าบัญชีกองทุน
         $bulkSale->update([
             'sale_date'     => $request->sale_date,
             'buyer_name'    => $request->buyer_name,
@@ -137,7 +140,9 @@ public function update(Request $request, $id)
             'note'          => $request->note,
         ]);
 
-        return redirect()->route('admin.bulk_sales.index')->with('success', 'แก้ไขข้อมูลการขายเรียบร้อย ยอดกำไรกองทุนถูกปรับปรุงแล้ว');
+        app(WelfareService::class)->syncBulkSaleToFund($bulkSale->fresh(), Auth::id());
+
+        return redirect()->route('admin.bulk_sales.index')->with('success', 'แก้ไขข้อมูลการขายเรียบร้อย ยอดกำไรกองทุนและสมุดบัญชีถูกปรับปรุงแล้ว');
     });
 }
 }

@@ -8,8 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 class KpMoneyRequest extends Model
 {
     protected $fillable = [
-        'user_id', 'amount', 'verification_code', 'status', 'org_id_fk',
-        'is_proxy', 'proxy_name', 'payout_date', 'admin_id', 'completed_at'
+        'user_id', 'amount', 'verification_code', 'status', 'hold_status',
+        'batch_id_fk', 'org_id_fk', 'is_proxy', 'proxy_name',
+        'proxy_id_card', 'proxy_relationship', 'payout_date',
+        'note', 'admin_id', 'completed_at',
     ];
 
     public function user() {

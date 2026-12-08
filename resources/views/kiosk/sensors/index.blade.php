@@ -1,18 +1,31 @@
-@extends('layouts.admin1')
+@extends('layouts.kiosk')
+@section('nav-header', 'Smart Kiosk')
+@section('nav-current', 'จัดการเซ็นเซอร์รายตู้')
+@section('page-topic', 'ตรวจสอบและวินิจฉัยเซ็นเซอร์ประจำตู้')
 
 @section('content')
-<div class="container-fluid py-4">
+<div class="container-fluid py-2">
     <!-- Header & Navigation -->
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
         <div>
-            <h4 class="mb-0 font-weight-bold">⚙️ จัดการเซ็นเซอร์ประจำตู้: {{ $kiosk->name }}</h4>
-            <small class="text-muted">รหัสตู้ (ID): <code>{{ $kiosk->id }}</code> | สถานะตู้: <span class="badge bg-info">{{ strtoupper($kiosk->status) }}</span></small>
+            <h5 class="mb-0 font-weight-bold">⚙️ ตู้ Kiosk: {{ $kiosk->name }} (#{{ $kiosk->id }})</h5>
+            <small class="text-muted">
+                สถานที่: {{ $kiosk->address ?: '-' }} |
+                พิกัด: {{ $kiosk->lat && $kiosk->lng ? "{$kiosk->lat}, {$kiosk->lng}" : 'ยังไม่ระบุ' }} |
+                สถานะตู้: <span class="badge bg-info">{{ strtoupper($kiosk->status) }}</span>
+            </small>
         </div>
-        <div>
-            <a href="{{ route('keptkayas.kiosks.index') }}" class="btn btn-outline-secondary btn-sm me-2">
-                <i class="bi bi-arrow-left"></i> ย้อนกลับไปรายการตู้
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('keptkayas.kiosks.index') }}" class="btn btn-outline-secondary btn-sm mb-0">
+                <i class="fas fa-arrow-left me-1"></i> ย้อนกลับรายการตู้
             </a>
-            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addSensorModal">
+            <form action="{{ route('keptkayas.kiosks.sensors.seed_defaults', $kiosk->id) }}" method="POST" class="d-inline">
+                @csrf
+                <button type="submit" class="btn btn-outline-info btn-sm mb-0">
+                    ⚡ เพิ่มเซ็นเซอร์มาตรฐาน (6 ตัว)
+                </button>
+            </form>
+            <button type="button" class="btn btn-primary btn-sm mb-0" data-bs-toggle="modal" data-bs-target="#addSensorModal">
                 ➕ เพิ่มเซ็นเซอร์ใหม่
             </button>
         </div>

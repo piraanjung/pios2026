@@ -109,28 +109,185 @@
                     <input class="form-control" id="org_phone" name="org_phone" value="{{ old('org_phone', $organization->org_phone) }}" maxlength="50">
                 </div>
 
-                <div class="col-12 mt-4"><h6 class="border-bottom pb-2 mb-0">ผู้รับผิดชอบและระบบ</h6></div>
-                <div class="col-md-4">
-                    <label class="form-label" for="org_head_name">หัวหน้าหน่วยงาน</label>
-                    <input class="form-control" id="org_head_name" name="org_head_name" value="{{ old('org_head_name', $organization->org_head_name) }}" maxlength="255">
+                <div class="col-12 mt-4">
+                    <div class="border-bottom pb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <h6 class="mb-0">ผู้รับผิดชอบและลายเซ็นเจ้าหน้าที่</h6>
+                            <small class="text-secondary">เลือกตำแหน่ง (Role) และเจ้าหน้าที่จากระบบ พร้อมอัปโหลดลายเซ็นในรายการเดียวกัน (เพิ่ม/ลบได้ไม่จำกัด)</small>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary mb-0" data-bs-toggle="modal" data-bs-target="#quickAddRoleModal">
+                                <i class="fas fa-user-tag me-1"></i> เพิ่มตำแหน่ง (Role)
+                            </button>
+                            <a href="{{ route('admin.users.create') }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-info mb-0">
+                                <i class="fas fa-user-plus me-1"></i> เพิ่มเจ้าหน้าที่ใหม่
+                            </a>
+                            <button type="button" class="btn btn-sm btn-primary mb-0" id="btnAddSignatoryRow">
+                                <i class="fas fa-plus me-1"></i> เพิ่มผู้รับผิดชอบ / ลายเซ็น
+                            </button>
+                        </div>
+                    </div>
                 </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="fin_head_name">หัวหน้าการเงิน</label>
-                    <input class="form-control" id="fin_head_name" name="fin_head_name" value="{{ old('fin_head_name', $organization->fin_head_name) }}" maxlength="255">
+
+                <div class="col-12">
+                    <div class="row g-3" id="signatoriesContainer">
+                        @foreach($signatories as $idx => $sig)
+                            @php
+                                $sigImg = $sig->signature_img ?? '';
+                                $sigUrl = $sigImg !== '' ? asset($sigImg) : '';
+                                $sigIsPdf = $sigUrl !== '' && \Illuminate\Support\Str::endsWith(strtolower($sigImg), '.pdf');
+                            @endphp
+                            <div class="col-12 col-xl-6 signatory-item-card" data-index="{{ $idx }}">
+                                <div class="card border shadow-none h-100 bg-light bg-opacity-25">
+                                    <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center border-bottom">
+                                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 signatory-order-badge">
+                                            ลำดับที่ {{ $loop->iteration }}
+                                        </span>
+                                        <button type="button" class="btn btn-xs btn-outline-danger mb-0 btn-remove-signatory" title="ลบรายการนี้">
+                                            <i class="fas fa-trash-alt me-1"></i> ลบ
+                                        </button>
+                                    </div>
+                                    <div class="card-body p-3">
+                                        <input type="hidden" name="signatories[{{ $idx }}][position_key]" value="{{ old("signatories.{$idx}.position_key", $sig->position_key ?? '') }}">
+                                        <input type="hidden" class="signatory-existing-input" name="signatories[{{ $idx }}][existing_signature]" value="{{ old("signatories.{$idx}.existing_signature", $sigImg) }}">
+
+                                        <div class="row g-2 align-items-start">
+                                            <div class="col-md-7">
+                                                <div class="mb-2">
+                                                    <label class="form-label small fw-bold mb-1">ตำแหน่งในระบบ (Role)</label>
+                                                    <select class="form-select form-select-sm signatory-role-select" name="signatories[{{ $idx }}][role_id]">
+                                                        <option value="">-- เลือกตำแหน่ง (Role) --</option>
+                                                        @foreach($roles as $role)
+                                                            <option value="{{ $role->id }}" data-role-name="{{ $role->name }}"
+                                                                @selected((string) old("signatories.{$idx}.role_id", $sig->role_id ?? '') === (string) $role->id)>
+                                                                {{ $role->name }}
+                                                            </option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+
+                                                <div class="mb-2">
+                                                    <label class="form-label small fw-bold mb-1">ชื่อตำแหน่งแสดงบนเอกสาร</label>
+                                                    <input type="text" class="form-control form-control-sm signatory-title-input"
+                                                        name="signatories[{{ $idx }}][position_title]"
+                                                        value="{{ old("signatories.{$idx}.position_title", $sig->position_title ?? '') }}"
+                                                        placeholder="เช่น นายก อบต., หัวหน้าฝ่ายบริการ" maxlength="191">
+                                                </div>
+
+                                                <div>
+                                                    <label class="form-label small fw-bold mb-1">เจ้าหน้าที่ผู้รับผิดชอบ (จากระบบ)</label>
+                                                    <select class="form-select form-select-sm signatory-user-select" name="signatories[{{ $idx }}][user_id]">
+                                                        <option value="">-- เลือกเจ้าหน้าที่ --</option>
+                                                        @foreach($staffUsers as $su)
+                                                            @php
+                                                                $fullName = trim(($su->prefix ?? '') . ($su->firstname ?? '') . ' ' . ($su->lastname ?? ''));
+                                                                $displayLabel = $fullName !== '' ? $fullName : $su->username;
+                                                                $uRoles = $su->roles->pluck('name')->implode(', ');
+                                                            @endphp
+                                                            <option value="{{ $su->id }}"
+                                                                data-signature="{{ $su->signature_img ?? '' }}"
+                                                                @selected((string) old("signatories.{$idx}.user_id", $sig->user_id ?? '') === (string) $su->id)>
+                                                                {{ $displayLabel }} ({{ $su->username }}){{ $uRoles !== '' ? ' [' . $uRoles . ']' : '' }}
+                                                            </option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-5">
+                                                <label class="form-label small fw-bold mb-1">ลายเซ็น / เอกสารประจำตัว</label>
+                                                <div class="border rounded-3 bg-white d-flex flex-column align-items-center justify-content-center p-2 mb-2 text-center signatory-preview-box" style="min-height: 112px;">
+                                                    @if($sigUrl !== '' && !$sigIsPdf)
+                                                        <a href="{{ $sigUrl }}" target="_blank" rel="noopener" class="signatory-preview-link">
+                                                            <img src="{{ $sigUrl }}" alt="ลายเซ็น" class="img-fluid rounded signatory-preview-img" style="max-height: 92px; object-fit: contain;">
+                                                        </a>
+                                                        <div class="text-muted small signatory-preview-empty" style="display:none;"></div>
+                                                    @elseif($sigIsPdf)
+                                                        <img src="" alt="ลายเซ็น" class="img-fluid rounded signatory-preview-img" style="max-height: 92px; object-fit: contain; display:none;">
+                                                        <div class="text-danger signatory-preview-empty">
+                                                            <i class="fas fa-file-pdf fa-2x mb-1 d-block"></i>
+                                                            <span class="small fw-bold">ไฟล์ PDF ปัจจุบัน</span>
+                                                        </div>
+                                                    @else
+                                                        <img src="" alt="ลายเซ็น" class="img-fluid rounded signatory-preview-img" style="max-height: 92px; object-fit: contain; display:none;">
+                                                        <div class="text-muted small signatory-preview-empty">
+                                                            <i class="fas fa-signature fa-2x mb-1 d-block opacity-50"></i>
+                                                            ยังไม่มีลายเซ็น
+                                                        </div>
+                                                    @endif
+                                                </div>
+                                                <input type="file" class="form-control form-control-sm signatory-file-input"
+                                                    name="signatories[{{ $idx }}][signature_file]" accept="image/*,.pdf">
+                                                @if($sigUrl !== '')
+                                                    <div class="d-flex justify-content-between align-items-center mt-1">
+                                                        <a class="small text-primary text-decoration-none" href="{{ $sigUrl }}" target="_blank" rel="noopener">
+                                                            <i class="fas fa-external-link-alt me-1"></i>เปิดไฟล์
+                                                        </a>
+                                                        <label class="form-check-label small text-danger d-flex align-items-center gap-1" style="cursor:pointer;">
+                                                            <input type="checkbox" class="form-check-input mt-0" name="signatories[{{ $idx }}][remove_signature]" value="1">
+                                                            ลบลายเซ็น
+                                                        </label>
+                                                    </div>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
                 </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="tw_head_name">หัวหน้าฝ่ายเก็บขยะ/บริการ</label>
-                    <input class="form-control" id="tw_head_name" name="tw_head_name" value="{{ old('tw_head_name', $organization->tw_head_name) }}" maxlength="255">
-                </div>
+
+                <div class="col-12 mt-4"><h6 class="border-bottom pb-2 mb-0">ตั้งค่าระบบงานประปาและการตัด/ต่อมิเตอร์</h6></div>
                 <div class="col-md-4">
                     <label class="form-label" for="meternumbercode">รหัสเลขมิเตอร์</label>
                     <input class="form-control" id="meternumbercode" name="meternumbercode" value="{{ old('meternumbercode', $organization->meternumbercode) }}" maxlength="255">
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label class="form-label" for="cutmeter_count">จำนวนครั้งค้างก่อนตัดบริการ</label>
                     <input class="form-control" id="cutmeter_count" name="cutmeter_count" type="number" min="0" value="{{ old('cutmeter_count', $organization->cutmeter_count ?? 0) }}" required>
                 </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="cutmeter_require_workflow">ขั้นตอนการตัด/ต่อมิเตอร์</label>
+                    <div class="form-check form-switch mt-2">
+                        <input class="form-check-input" type="checkbox" id="cutmeter_require_workflow" name="cutmeter_require_workflow" value="1" @checked(old('cutmeter_require_workflow', $organization->cutmeter_require_workflow ?? false))>
+                        <label class="form-check-label small fw-bold" for="cutmeter_require_workflow">ต้องอนุมัติตาม Workflow (พร้อมเอกสาร A4 &amp; อีเมล)</label>
+                    </div>
+                </div>
                 <div class="col-md-4">
+                    <label class="form-label" for="cutmeter_workflow_id">สายการอนุมัติตัด/ต่อมิเตอร์</label>
+                    <select class="form-select" id="cutmeter_workflow_id" name="cutmeter_workflow_id">
+                        <option value="">-- อัตโนมัติ (ใช้สายงานแรกที่เปิดใช้งาน) --</option>
+                        @foreach($workflows ?? [] as $wf)
+                            <option value="{{ $wf->id }}" @selected((string) old('cutmeter_workflow_id', $organization->cutmeter_workflow_id) === (string) $wf->id)>{{ $wf->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="owepaper_require_workflow">ขั้นตอนออกใบแจ้งเตือนหนี้ค้าง</label>
+                    <div class="form-check form-switch mt-2">
+                        <input class="form-check-input" type="checkbox" id="owepaper_require_workflow" name="owepaper_require_workflow" value="1" @checked(old('owepaper_require_workflow', $organization->owepaper_require_workflow ?? false))>
+                        <label class="form-check-label small fw-bold" for="owepaper_require_workflow">ต้องอนุมัติตาม Workflow ก่อนพิมพ์</label>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="owepaper_workflow_id">สายการอนุมัติใบแจ้งเตือนค้างชำระ</label>
+                    <select class="form-select" id="owepaper_workflow_id" name="owepaper_workflow_id">
+                        <option value="">-- อัตโนมัติ (ใช้สายงานแรกที่เปิดใช้งาน) --</option>
+                        @foreach($workflows ?? [] as $wf)
+                            <option value="{{ $wf->id }}" @selected((string) old('owepaper_workflow_id', $organization->owepaper_workflow_id) === (string) $wf->id)>{{ $wf->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="owepaper_doc_prefix">เลขที่หนังสือแจ้งเตือนเริ่มต้น</label>
+                    <input class="form-control" id="owepaper_doc_prefix" name="owepaper_doc_prefix" value="{{ old('owepaper_doc_prefix', $organization->owepaper_doc_prefix) }}" placeholder="เช่น ที่ ยส 53002/" maxlength="100">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="payment_expired_days">กำหนดชำระหลังออกใบแจ้งหนี้ (วัน)</label>
+                    <input class="form-control" id="payment_expired_days" name="payment_expired_days" type="number" min="0" max="365" value="{{ old('payment_expired_days', $organization->payment_expired_days ?? 15) }}" required>
+                </div>
+                <div class="col-md-2">
                     <label class="form-label" for="vat">VAT (%)</label>
                     <input class="form-control" id="vat" name="vat" type="number" min="0" max="100" step="0.01" value="{{ old('vat', $organization->vat ?? 0) }}" required>
                 </div>
@@ -148,19 +305,144 @@
                     <small class="text-secondary">แก้ไขฐานข้อมูลผ่านผู้ดูแลระบบเท่านั้น</small>
                 </div>
 
-                <div class="col-12 mt-4"><h6 class="border-bottom pb-2 mb-0">โลโก้และเอกสาร</h6></div>
+                <div class="col-12 mt-4"><h6 class="border-bottom pb-2 mb-0">การรับชำระเงินและ QR Code ท้ายใบแจ้งหนี้</h6></div>
+                <div class="col-md-4">
+                    <label class="form-label" for="payment_qr_type">รูปแบบ QR Code ชำระเงิน</label>
+                    <select class="form-select" id="payment_qr_type" name="payment_qr_type">
+                        @php $qrType = old('payment_qr_type', $organization->payment_qr_type ?? 'none'); @endphp
+                        <option value="none" @selected($qrType === 'none')>ไม่มี QR Code (ซ่อนส่วนสแกนจ่าย)</option>
+                        <option value="promptpay" @selected($qrType === 'promptpay')>PromptPay (สร้างยอดอัตโนมัติจากรหัสพร้อมเพย์)</option>
+                        <option value="bill_payment" @selected($qrType === 'bill_payment')>Cross-Bank Bill Payment มาตรฐาน (Biller ID 15 หลัก)</option>
+                        <option value="bank_format" @selected($qrType === 'bank_format')>รูปแบบของธนาคาร (กำหนด Format: Biller + Ref1 + Ref2 + ยอดเงิน)</option>
+                        <option value="static_image" @selected($qrType === 'static_image')>รูปภาพ QR Code (อัปโหลดรูป)</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="payment_qr_id">รหัสพร้อมเพย์ / Biller ID ธนาคาร</label>
+                    <input class="form-control" id="payment_qr_id" name="payment_qr_id" value="{{ old('payment_qr_id', $organization->payment_qr_id) }}" maxlength="50" placeholder="เช่น 099400035262000 หรือเบอร์พร้อมเพย์">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="payment_qr_label">คำอธิบายใต้ QR Code (ถ้ามี)</label>
+                    <input class="form-control" id="payment_qr_label" name="payment_qr_label" value="{{ old('payment_qr_label', $organization->payment_qr_label) }}" maxlength="191" placeholder="เช่น ธ.กรุงไทย บัญชี อบต. ...">
+                </div>
+
+                <!-- ตั้งค่า Format เฉพาะของธนาคาร (รวม Ref1 + Ref2 + ยอดเงินจากฐานข้อมูลก่อนแปลงเป็น QR) -->
+                <div class="col-12 mt-3" id="bankFormatConfigBox" style="{{ $qrType === 'bank_format' ? '' : 'display:none;' }}">
+                    <div class="card border border-primary bg-light bg-opacity-50 rounded-3">
+                        <div class="card-body">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                                <div>
+                                    <h6 class="fw-bold text-primary mb-0"><i class="fas fa-qrcode me-1"></i> กำหนด Format ของธนาคาร (รวม Ref1 + Ref2 + จำนวนเงิน จาก DB)</h6>
+                                    <small class="text-muted">ระบุ Pattern ที่ธนาคารให้มา ระบบจะดึงข้อมูล Ref1, Ref2 และยอดเงินจากบิลจริงมาต่อรวมกันก่อนสร้างเป็น QR Code</small>
+                                </div>
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-outline-primary mb-0" onclick="applyBankQrPreset('bot')">รูปแบบ BOT (ขึ้นบรรทัดใหม่)</button>
+                                    <button type="button" class="btn btn-outline-secondary mb-0" onclick="applyBankQrPreset('compact')">รูปแบบต่อติดกัน</button>
+                                </div>
+                            </div>
+
+                            <div class="row g-3 align-items-start">
+                                <div class="col-lg-8">
+                                    <div class="row g-2 mb-2">
+                                        <div class="col-md-4">
+                                            <label class="form-label small fw-bold" for="payment_qr_ref1_source">Ref 1 ดึงจากฐานข้อมูล</label>
+                                            @php $r1 = old('payment_qr_ref1_source', $organization->payment_qr_ref1_source ?? 'meter_id'); @endphp
+                                            <select class="form-select form-select-sm" id="payment_qr_ref1_source" name="payment_qr_ref1_source">
+                                                <option value="meter_id" @selected($r1 === 'meter_id')>meter_id (รหัสประจำมิเตอร์)</option>
+                                                <option value="meternumber" @selected($r1 === 'meternumber')>meternumber (เลขที่มิเตอร์)</option>
+                                                <option value="user_id" @selected($r1 === 'user_id')>user_id (รหัสสมาชิก)</option>
+                                                <option value="id_card" @selected($r1 === 'id_card')>id_card (เลขบัตรประชาชน)</option>
+                                                <option value="org_code" @selected($r1 === 'org_code')>org_code (รหัสองค์กร)</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label small fw-bold" for="payment_qr_ref2_source">Ref 2 ดึงจากฐานข้อมูล</label>
+                                            @php $r2 = old('payment_qr_ref2_source', $organization->payment_qr_ref2_source ?? 'invoice_id'); @endphp
+                                            <select class="form-select form-select-sm" id="payment_qr_ref2_source" name="payment_qr_ref2_source">
+                                                <option value="invoice_id" @selected($r2 === 'invoice_id')>invoice_id (เลขที่ใบแจ้งหนี้)</option>
+                                                <option value="acc_trans_id_fk" @selected($r2 === 'acc_trans_id_fk')>acc_trans_id_fk (รหัสธุรกรรม)</option>
+                                                <option value="inv_no" @selected($r2 === 'inv_no')>inv_no (เลขที่บิล)</option>
+                                                <option value="inv_period_id" @selected($r2 === 'inv_period_id')>inv_period_id (รหัสรอบบิล)</option>
+                                                <option value="org_code" @selected($r2 === 'org_code')>org_code (รหัสองค์กร)</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label small fw-bold" for="payment_qr_ref_pad">ความยาว Padding 0 (หลัก)</label>
+                                            <input class="form-control form-control-sm" type="number" min="0" max="32" id="payment_qr_ref_pad" name="payment_qr_ref_pad"
+                                                value="{{ old('payment_qr_ref_pad', $organization->payment_qr_ref_pad ?? 18) }}">
+                                            <small class="text-muted" style="font-size: 11px;">ใส่ 0 หากไม่ต้องการเติมเลข 0 นำหน้า</small>
+                                        </div>
+                                    </div>
+
+                                    <label class="form-label small fw-bold" for="payment_qr_format">Format String ของธนาคาร</label>
+                                    <textarea class="form-control font-monospace text-sm" id="payment_qr_format" name="payment_qr_format" rows="4"
+                                        placeholder="|{biller_id}&#10;{ref1}&#10;{ref2}&#10;{amount_satang}">{{ old('payment_qr_format', $organization->payment_qr_format ?: "|{biller_id}\n{ref1}\n{ref2}\n{amount_satang}") }}</textarea>
+
+                                    <div class="mt-2 d-flex flex-wrap gap-1 align-items-center">
+                                        <span class="small text-muted me-1">แทรกตัวแปร:</span>
+                                        @foreach(['{biller_id}', '{ref1}', '{ref2}', '{ref1_raw}', '{ref2_raw}', '{amount_satang}', '{amount}', '{amount_pad10}', '{org_code}'] as $token)
+                                            <button type="button" class="badge bg-white text-dark border mb-0" style="cursor:pointer;" onclick="insertQrToken('{{ $token }}')">{{ $token }}</button>
+                                        @endforeach
+                                    </div>
+                                </div>
+
+                                <div class="col-lg-4">
+                                    <div class="bg-white border rounded-3 p-3 text-center h-100">
+                                        <div class="small fw-bold text-dark mb-2">ตัวอย่าง QR &amp; ข้อมูลที่รวมแล้ว (ยอด 250.00 บ.)</div>
+                                        <div id="bankQrPreviewBox" class="d-flex justify-content-center mb-2" style="min-height: 132px;"></div>
+                                        <pre id="bankQrPayloadText" class="bg-light border rounded p-2 text-start font-monospace mb-0" style="font-size: 11px; white-space: pre-wrap; word-break: break-all;"></pre>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12 mt-4"><h6 class="border-bottom pb-2 mb-0">โลโก้และ QR Code ชำระเงิน</h6></div>
                 @foreach([
-                    'org_logo_upload' => ['label' => 'โลโก้องค์กร', 'current' => $organization->org_logo_img, 'accept' => 'image/*'],
-                    'org_head_license_upload' => ['label' => 'เอกสารหัวหน้าหน่วยงาน', 'current' => $organization->org_head_license_img, 'accept' => 'image/*,.pdf'],
-                    'fin_head_license_upload' => ['label' => 'เอกสารหัวหน้าการเงิน', 'current' => $organization->fin_head_license_img, 'accept' => 'image/*,.pdf'],
-                    'tw_head_license_upload' => ['label' => 'เอกสารหัวหน้าฝ่ายบริการ', 'current' => $organization->tw_head_license_img, 'accept' => 'image/*,.pdf'],
+                    'org_logo_upload' => ['label' => 'โลโก้องค์กร', 'current' => $organization->org_logo_img, 'accept' => 'image/*', 'dir' => 'logo/'],
+                    'payment_qr_img_upload' => ['label' => 'รูปภาพ QR Code (กรณีเลือกรูปภาพ)', 'current' => $organization->payment_qr_img, 'accept' => 'image/*', 'dir' => ''],
                 ] as $field => $file)
+                    @php
+                        $fileUrl = $file['current'] ? asset($file['dir'] . $file['current']) : '';
+                        $isPdf = $fileUrl !== '' && \Illuminate\Support\Str::endsWith(strtolower($file['current']), '.pdf');
+                    @endphp
                     <div class="col-md-6">
-                        <label class="form-label" for="{{ $field }}">{{ $file['label'] }}</label>
-                        <input class="form-control" id="{{ $field }}" name="{{ $field }}" type="file" accept="{{ $file['accept'] }}">
-                        @if($file['current'])
-                            <a class="small d-inline-block mt-1" href="{{ $field === 'org_logo_upload' ? asset('logo/'.$file['current']) : asset($file['current']) }}" target="_blank" rel="noopener">เปิดไฟล์ปัจจุบัน</a>
-                        @endif
+                        <div class="card border shadow-none h-100">
+                            <div class="card-body p-3">
+                                <label class="form-label fw-bold mb-2" for="{{ $field }}">{{ $file['label'] }}</label>
+                                <div class="border rounded-3 bg-light d-flex flex-column align-items-center justify-content-center p-2 mb-2 text-center" style="min-height: 150px;" id="preview_wrap_{{ $field }}">
+                                    @if($fileUrl !== '' && !$isPdf)
+                                        <a href="{{ $fileUrl }}" target="_blank" rel="noopener">
+                                            <img id="preview_img_{{ $field }}" src="{{ $fileUrl }}" alt="{{ $file['label'] }}" class="img-fluid rounded shadow-sm" style="max-height: 135px; object-fit: contain;"
+                                                onerror="this.style.display='none'; document.getElementById('preview_empty_{{ $field }}').style.display='block';">
+                                        </a>
+                                        <div id="preview_empty_{{ $field }}" class="text-muted small" style="display:none;">ไม่สามารถโหลดภาพได้</div>
+                                    @elseif($isPdf)
+                                        <img id="preview_img_{{ $field }}" src="" alt="{{ $file['label'] }}" class="img-fluid rounded shadow-sm" style="max-height: 135px; object-fit: contain; display:none;">
+                                        <div id="preview_empty_{{ $field }}" class="text-danger">
+                                            <i class="fas fa-file-pdf fa-3x mb-2 d-block"></i>
+                                            <span class="small fw-bold">ไฟล์เอกสาร PDF ปัจจุบัน</span>
+                                        </div>
+                                    @else
+                                        <img id="preview_img_{{ $field }}" src="" alt="{{ $file['label'] }}" class="img-fluid rounded shadow-sm" style="max-height: 135px; object-fit: contain; display:none;">
+                                        <div id="preview_empty_{{ $field }}" class="text-muted small">
+                                            <i class="far fa-image fa-2x mb-1 d-block opacity-50"></i>
+                                            ยังไม่มีรูปภาพหรือเอกสาร
+                                        </div>
+                                    @endif
+                                </div>
+                                <input class="form-control form-control-sm org-file-preview-input" id="{{ $field }}" name="{{ $field }}" type="file" accept="{{ $file['accept'] }}" data-preview-target="{{ $field }}">
+                                @if($fileUrl !== '')
+                                    <div class="mt-2 d-flex justify-content-between align-items-center">
+                                        <small class="text-muted text-truncate me-2">{{ basename($file['current']) }}</small>
+                                        <a class="btn btn-xs btn-outline-primary mb-0" href="{{ $fileUrl }}" target="_blank" rel="noopener">
+                                            <i class="fas fa-external-link-alt me-1"></i> เปิดไฟล์เต็ม
+                                        </a>
+                                    </div>
+                                @endif
+                            </div>
+                        </div>
                     </div>
                 @endforeach
 

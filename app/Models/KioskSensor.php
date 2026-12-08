@@ -11,9 +11,15 @@ class KioskSensor extends Model
         'kiosk_id',
         'sensor_code',
         'sensor_name',
+        'sensor_type',
         'status',
         'last_val',
+        'error_message',
         'last_ping_at',
+    ];
+
+    protected $casts = [
+        'last_ping_at' => 'datetime',
     ];
 
     public function kiosk()

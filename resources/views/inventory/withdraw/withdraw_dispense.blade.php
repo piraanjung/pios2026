@@ -168,7 +168,7 @@
                                             <div class="form-check form-switch d-flex justify-content-center"
                                                 title="ติ๊กเพื่อยกเลิกรายการนี้">
                                                 <input class="form-check-input" type="checkbox"
-                                                    name="items[{{ $loop->parent->index }}_{{ $txIndex }}[cancel]"
+                                                    name="items[{{ $loop->parent->index }}_{{ $txIndex }}][cancel]"
                                                     value="1" style="cursor: pointer;">
                                             </div>
                                         </td>

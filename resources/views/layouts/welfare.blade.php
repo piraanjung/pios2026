@@ -130,5 +130,6 @@
 
   @yield('script')
   @yield('scripts')
+  @include('components.envsogo-tour-launcher')
 </body>
 </html>

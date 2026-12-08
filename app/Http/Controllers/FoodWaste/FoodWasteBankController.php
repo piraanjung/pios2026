@@ -29,7 +29,7 @@ class FoodWasteBankController extends Controller
     public function redeem(Request $request)
     {
         $request->validate([
-            'account_id' => 'required|exists:foodwaste_accounts,id',
+            'account_id' => 'required|exists:food_waste_accounts,id',
             'points_used' => 'required|integer|min:1',
             'item_name' => 'required|string'
         ]);
@@ -61,7 +61,7 @@ class FoodWasteBankController extends Controller
     public function sellCompost(Request $request)
     {
         $request->validate([
-            'account_id' => 'required|exists:foodwaste_accounts,id',
+            'account_id' => 'required|exists:food_waste_accounts,id',
             'amount_paid' => 'required|numeric|min:0',
             'quantity' => 'required|integer|min:1'
         ]);

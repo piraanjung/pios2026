@@ -48,6 +48,7 @@ class User extends Authenticatable
         "line_id",
         'line_user_id',
         "image",
+        "signature_img",
         "phone",
         'age',
         'weight',
@@ -131,14 +132,29 @@ class User extends Authenticatable
 
 
     public function kpRecycleBankMember()
-{
-    return $this->hasOne(KpRecycleBankMember::class, 'user_id');
-}
+    {
+        return $this->hasOne(KpRecycleBankMember::class, 'user_id');
+    }
 
-public function annualTrashMember()
-{
-    return $this->hasOne(AnnualTrashMember::class, 'user_id');
-}
+    public function kpRecycleBankMembers()
+    {
+        return $this->hasMany(KpRecycleBankMember::class, 'user_id');
+    }
+
+    public function annualTrashMember()
+    {
+        return $this->hasOne(AnnualTrashMember::class, 'user_id');
+    }
+
+    public function annualTrashMembers()
+    {
+        return $this->hasMany(AnnualTrashMember::class, 'user_id');
+    }
+
+    public function annualTrashSubscriptions()
+    {
+        return $this->hasMany(AnnualTrashSubscription::class, 'user_id', 'id');
+    }
     public function organization()
     {
         return $this->belongsTo(Organization::class, 'org_id_fk', 'id');
@@ -374,5 +390,65 @@ public function annualTrashMember()
 
         $memberAcc = $this->kpRecycleBankMember()->first();
         return $memberAcc ? (float) $memberAcc->balance : 0.0;
+    }
+
+    protected function pickOrgScopedRows($collection)
+    {
+        $orgId = (int) ($this->org_id_fk ?? 0);
+        if ($orgId > 0) {
+            $orgMatches = $collection->where('org_id_fk', $orgId);
+            if ($orgMatches->isNotEmpty()) {
+                return $orgMatches;
+            }
+        }
+        return $collection;
+    }
+
+    public function hasActiveRecycleService(): bool
+    {
+        if ($this->recycleBankAccount) {
+            return ($this->recycleBankAccount->status ?? 'active') === 'active';
+        }
+
+        $members = $this->pickOrgScopedRows($this->kpRecycleBankMembers);
+        if ($members->isNotEmpty()) {
+            return $members->contains(fn ($m) => ($m->status ?? 'active') === 'active');
+        }
+
+        return (bool) ($this->kpUserPreference?->is_waste_bank ?? false);
+    }
+
+    public function hasActiveFoodWasteService(): bool
+    {
+        if ($this->foodWasteBankAccount) {
+            return ($this->foodWasteBankAccount->status ?? 'active') === 'active';
+        }
+
+        if ($this->foodwastePreference) {
+            return (int) ($this->foodwastePreference->status ?? 0) === 1;
+        }
+
+        return (bool) $this->foodWasteAccount;
+    }
+
+    public function hasActiveAnnualTrashService(): bool
+    {
+        $subs = $this->pickOrgScopedRows($this->annualTrashSubscriptions);
+        if ($subs->isNotEmpty()) {
+            return $subs->contains(fn ($s) => ($s->status ?? 'active') !== 'inactive');
+        }
+
+        $members = $this->pickOrgScopedRows($this->annualTrashMembers);
+        if ($members->isNotEmpty()) {
+            return $members->contains(fn ($m) => ($m->status ?? 'active') === 'active');
+        }
+
+        return (bool) ($this->kpUserPreference?->is_annual_collection ?? false);
+    }
+
+    public function hasActiveTabwaterService(): bool
+    {
+        return $this->pickOrgScopedRows($this->usermeterinfos)
+            ->contains(fn ($m) => ($m->status ?? 'active') === 'active');
     }
 }

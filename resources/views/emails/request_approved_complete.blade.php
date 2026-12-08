@@ -20,7 +20,7 @@
             <h2>ใบเบิกพัสดุได้รับการอนุมัติแล้ว</h2>
         </div>
         <div class="content">
-            <p>เรียน คุณ <strong>{{ $transactions->first()->user->firstname ?? 'ผู้ขอเบิก' }}</strong>,</p>
+            <p>เรียน คุณ <strong>{{ optional(optional($transactions->first())->requester)->firstname ?? 'ผู้ขอเบิก' }}</strong>,</p>
             <p>ใบเบิกพัสดุหมายเลข: <strong style="color: #28a745;">{{ $transactions->first()->ref_no }}</strong> ได้ผ่านกระบวนการตรวจสอบและอนุมัติครบทุกขั้นตอนเรียบร้อยแล้วครับ</p>
             
             <p><strong>วัตถุประสงค์ในการเบิก:</strong> {{ $transactions->first()->purpose }}</p>

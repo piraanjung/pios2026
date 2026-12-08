@@ -14,6 +14,7 @@ class KpBankAccount extends Model
         'entity_type',
         'account_no',
         'balance',
+        'held_balance',
         'points',
         'total_weight',
         'total_carbon',

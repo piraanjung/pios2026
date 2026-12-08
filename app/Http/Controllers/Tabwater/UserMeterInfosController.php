@@ -6,6 +6,7 @@ use App\Exports\TabWaterMembersExport;
 use App\Http\Controllers\Controller;
 use App\Models\Admin\BudgetYear;
 use App\Models\Admin\Organization;
+use App\Models\Admin\Staff;
 use Illuminate\Http\Request;
 use App\Models\Admin\Subzone;
 use App\Models\Admin\Zone;
@@ -13,11 +14,17 @@ use App\Models\Tabwater\MeterTypeRateConfig;
 use App\Models\Tabwater\MeterTypeRateTier;
 use App\Models\Tabwater\TwInvoice;
 use App\Models\Tabwater\InvoicePeriod;
+use App\Models\Tabwater\Setting;
 use App\Models\Tabwater\TwMeterInfos;
 use App\Models\Tabwater\TwMeterType;
+use App\Models\Tabwater\UndertakerSubzone;
 use App\Models\User;
+use App\Support\PaymentQrBuilder;
+use App\Support\PromptPayQr;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Maatwebsite\Excel\Excel;
 use Maatwebsite\Excel\Facades\Excel as FacadesExcel;
@@ -93,6 +100,7 @@ class UserMeterInfosController extends Controller
     public function get_subzone_members(Request $request)
     {
         $subzoneId = $request->input('subzone_id');
+        $status = $request->input('status'); // 'init' (จดมิเตอร์) หรือ 'invoice' (แก้ไขข้อมูล)
 
         if (!$subzoneId) {
             return response()->json([
@@ -101,20 +109,71 @@ class UserMeterInfosController extends Controller
             ], 400);
         }
 
-        // ดึงมิเตอร์ พร้อมโหลด Relationship ( user, meter_type, และ invoice รอบปัจจุบันถ้ามี )
+        $subzone = Subzone::find($subzoneId);
+        $orgId = $subzone?->org_id_fk ?? getAuthOrgId();
+        $activePeriod = InvoicePeriod::where('status', 'active')
+            ->when($orgId, fn ($q) => $q->where('org_id_fk', $orgId))
+            ->latest('id')
+            ->first();
+
+        $invoiceFilter = function ($q) use ($status, $activePeriod) {
+            if ($activePeriod) {
+                $q->where('inv_period_id_fk', $activePeriod->id);
+            }
+            if (in_array($status, ['init', 'invoice'], true)) {
+                $q->where('status', $status);
+            } else {
+                $q->whereIn('status', ['init', 'invoice']);
+            }
+        };
+
         $members = TwMeterInfos::with([
             'user',
             'meter_type',
-            'invoice_currrent_inv_period',
+            'undertake_zone',
+            'tw_invoices' => function ($q) use ($invoiceFilter) {
+                $invoiceFilter($q);
+                $q->orderByDesc('id');
+            },
         ])
-            ->whereHas('invoice_currrent_inv_period')
+            ->whereHas('tw_invoices', $invoiceFilter)
             ->where('undertake_subzone_id', $subzoneId)
             ->get();
+
+        // ดึงยอดค้างชำระจริงของมิเตอร์ทั้งหมดในสายนี้ในครั้งเดียว
+        $meterIds = $members->pluck('meter_id')->filter()->values();
+        $owesByMeter = $meterIds->isNotEmpty()
+            ? TwInvoice::with('invoice_period')
+                ->whereIn('meter_id_fk', $meterIds)
+                ->where('status', 'owe')
+                ->orderBy('inv_period_id_fk', 'asc')
+                ->get()
+                ->groupBy('meter_id_fk')
+            : collect();
+
+        // ผูกกลับใส่คีย์ invoice_currrent_inv_period และ owes เพื่อให้ Frontend คำนวณ + พิมพ์ได้ทันทีโดยไม่ต้องรอเน็ต
+        $members->each(function ($member) use ($owesByMeter) {
+            $matched = $member->tw_invoices->first();
+            $member->setRelation('invoice_currrent_inv_period', $matched);
+            $member->unsetRelation('tw_invoices');
+
+            $meterOwes = ($owesByMeter->get($member->meter_id) ?? collect())
+                ->where('id', '!=', $matched?->id)
+                ->map(fn ($owe) => [
+                    'invoice_period' => $owe->invoice_period?->inv_p_name ?? '-',
+                    'totalpaid' => (float) ($owe->totalpaid ?? 0),
+                ])
+                ->values();
+            $member->setAttribute('owes', $meterOwes);
+        });
+
+        $meta = $this->buildBillingMeta($orgId, $activePeriod);
 
         return response()->json([
             'code' => 200,
             'message' => 'ดึงข้อมูลสำเร็จ',
-            'data' => $members
+            'data' => $members,
+            'meta' => $meta,
         ]);
     }
 
@@ -157,16 +216,48 @@ class UserMeterInfosController extends Controller
      */
     public function edit_invoices($meter_id)
     {
+        $orgId = session('active_org_id') ?? (Auth::check() ? Auth::user()->org_id_fk : null) ?? 1;
         $inv_period = InvoicePeriod::where('status', 'active')->get('id')->first();
         $usermeter_infos = TwMeterInfos::with([
-            'invoice' => function ($q) use ($inv_period) {
-                $budget_year = BudgetYear::with('invoicePeriod:id,budgetyear_id')->where('status', 'active')
-                    ->get()->first();
-                $inv_period_lists = collect($budget_year->invoicePeriod)->pluck('id');
-                return $q->select('*')->whereIn('inv_period_id_fk', $inv_period_lists);
-            }
-        ])->where('meter_id', $meter_id)->get()->first();
-        return view('tabwater.usermeter_infos.index', compact('usermeter_infos'));
+            'user',
+            'invoice' => function ($q) {
+                $budget_year = BudgetYear::with('invoice_period:id,budgetyear_id')->where('status', 'active')->first();
+                if ($budget_year && $budget_year->invoice_period) {
+                    $inv_period_lists = collect($budget_year->invoice_period)->pluck('id');
+                    if ($inv_period_lists->isNotEmpty()) {
+                        $q->whereIn('inv_period_id_fk', $inv_period_lists);
+                    }
+                }
+                return $q->select('*')->orderBy('id', 'asc');
+            },
+            'invoice.invoice_period',
+            'invoice.tw_acc_transactions',
+        ])->where('meter_id', $meter_id)->first();
+
+        if (!$usermeter_infos) {
+            return redirect()->route('tabwater.members.index')
+                ->with('error', "ไม่พบข้อมูลมิเตอร์ ID #{$meter_id} ในองค์กรปัจจุบัน กรุณาเลือกรายชื่อผู้ใช้น้ำประปาจากตารางด้านล่าง");
+        }
+
+        $org = Organization::find($orgId);
+        $activeWorkflow = null;
+        if ($org && !empty($org->tabwater_adjust_workflow_id)) {
+            $activeWorkflow = \App\Models\ApprovalWorkflow::with(['steps' => function ($q) {
+                $q->orderBy('step_order', 'asc')->with('specificUser');
+            }])->where('id', $org->tabwater_adjust_workflow_id)->where('is_active', 1)->first();
+        }
+        if (!$activeWorkflow) {
+            $activeWorkflow = \App\Models\ApprovalWorkflow::with(['steps' => function ($q) {
+                $q->orderBy('step_order', 'asc')->with('specificUser');
+            }])->where('org_id_fk', $orgId)->where('is_active', 1)->first();
+        }
+
+        $adjustmentRequests = \App\Models\Tabwater\TwInvoiceAdjustmentRequest::with(['requester', 'approvalSteps.approver'])
+            ->where('meter_id_fk', $meter_id)
+            ->orderBy('id', 'desc')
+            ->get();
+
+        return view('tabwater.usermeter_infos.index', compact('usermeter_infos', 'activeWorkflow', 'adjustmentRequests'));
     }
 public function exportExcel(Request $request)
 {
@@ -201,12 +292,12 @@ public function exportExcel(Request $request)
 
             $invoiceId = $request->input('invoice_id');
             $currentReading = (int) $request->input('current_reading');
-            $recorderId = Auth::id();
+            $recorderId = $request->input('recorder_id') ?: Auth::id();
+            $recordedAt = $request->filled('recorded_at') ? Carbon::parse($request->input('recorded_at')) : now();
 
-            // 2. ค้นหาใบแจ้งหนี้ (TwInvoice) ด้วย invoice_id โดยตรง
             $invoice = TwInvoice::find($invoiceId);
-
             if (!$invoice) {
+                DB::rollBack();
                 return response()->json([
                     'code' => 404,
                     'status' => 'error',
@@ -214,21 +305,21 @@ public function exportExcel(Request $request)
                 ], 404);
             }
 
-            // ตรวจสอบสถานะว่าต้องเป็น init เท่านั้น (ป้องกันการกดบันทึกซ้ำ)
-            if ($invoice->status !== 'init') {
+            if (!in_array($invoice->status, ['init', 'invoice'], true)) {
+                DB::rollBack();
                 return response()->json([
                     'code' => 400,
                     'status' => 'error',
-                    'message' => 'ใบแจ้งหนี้นี้ได้รับการบันทึกไปแล้ว'
+                    'message' => 'ไม่สามารถแก้ไขได้ เนื่องจากใบแจ้งหนี้นี้ชำระเงินหรือยกเลิกไปแล้ว'
                 ], 400);
             }
 
-            // 3. ดึงข้อมูลมิเตอร์จาก Relationship หรือ Query
             $meter = TwMeterInfos::where('meter_id', $invoice->meter_id_fk)
                 ->orWhere('id', $invoice->meter_id_fk)
                 ->first();
 
             if (!$meter) {
+                DB::rollBack();
                 return response()->json([
                     'code' => 404,
                     'status' => 'error',
@@ -236,11 +327,9 @@ public function exportExcel(Request $request)
                 ], 404);
             }
 
-            // 4. ตรวจสอบและคำนวณหน่วยน้ำที่ใช้ (water_used)
             $lastMeter = (int) $invoice->lastmeter;
-
-            // ป้องกันกรณีป้อนเลขมิเตอร์ใหม่น้อยกว่าเลขมิเตอร์ครั้งก่อน
             if ($currentReading < $lastMeter) {
+                DB::rollBack();
                 return response()->json([
                     'code' => 422,
                     'status' => 'error',
@@ -248,159 +337,83 @@ public function exportExcel(Request $request)
                 ], 422);
             }
 
-            $waterUsed = $currentReading - $lastMeter;
-
-            // 5. ดึง คอนฟิกอัตราค่าน้ำ (MeterTypeRateConfig) ตามประเภทมิเตอร์
-            $rateConfig = MeterTypeRateConfig::where('meter_type_id_fk', $meter->metertype_id)
-                ->where('is_active', 1)
-                ->orderBy('id', 'desc')
-                ->first();
-
-            $waterCharge = 0;
-            $reserveMeter = 0;
-            $vatPercent = 0;
-
-            if ($rateConfig) {
-                $minUsageCharge = (float) ($rateConfig->min_usage_charge ?? 0);
-                $vatPercent = (float) ($rateConfig->vat ?? 0);
-
-                // 🟢 เช็กเงื่อนไขการคิดค่ารักษามิเตอร์ / ค่าบริการขั้นต่ำ
-                if (!empty($rateConfig->charge_min_only_zero_use) && $rateConfig->charge_min_only_zero_use == 1) {
-                    // คิดเฉพาะเมื่อไม่มีการใช้น้ำ (water_used == 0)
-                    $reserveMeter = ($waterUsed == 0) ? $minUsageCharge : 0;
-                } else {
-                    // คิดรวมไปเลยทุกกรณี
-                    $reserveMeter = $minUsageCharge;
-                }
-
-                // ----------------------------------------------------
-                // คำนวณค่าน้ำ ($waterCharge)
-                // ----------------------------------------------------
-                if ((int)$rateConfig->pricing_type_id === 1) {
-                    // รูปแบบที่ A: อัตราคงที่ (Fixed Rate)
-                    $fixedRate = (float) ($rateConfig->fixed_rate_per_unit ?? 0);
-                    $waterCharge = $waterUsed * $fixedRate;
-                } else {
-                    // รูปแบบที่ B: อัตราตามช่วง (Tier-based Pricing)
-                    $calcType = (int) ($rateConfig->tier_calculation_type ?? 1);
-
-                    if ($calcType === 2) {
-                        // [วิธีที่ 2] Flat Bracket Rate (เหมาเรทตามช่วง)
-                        $tier = MeterTypeRateTier::where('meter_type_rate_config_id', $rateConfig->id)
-                            ->where('min_units', '<=', $waterUsed)
-                            ->where(function ($q) use ($waterUsed) {
-                                $q->where('max_units', '>=', $waterUsed)
-                                    ->orWhereNull('max_units');
-                            })
-                            ->first();
-
-                        if ($tier) {
-                            $waterCharge = $waterUsed * (float) $tier->rate_per_unit;
-                        } else {
-                            $firstTier = MeterTypeRateTier::where('meter_type_rate_config_id', $rateConfig->id)
-                                ->orderBy('tier_order', 'asc')
-                                ->first();
-                            $ratePerUnit = $firstTier ? (float) $firstTier->rate_per_unit : 0;
-                            $waterCharge = $waterUsed * $ratePerUnit;
-                        }
-                    } else {
-                        // [วิธีที่ 1] Progressive Rate (ขั้นบันไดสะสม)
-                        $tiers = MeterTypeRateTier::where('meter_type_rate_config_id', $rateConfig->id)
-                            ->orderBy('tier_order', 'asc')
-                            ->get();
-
-                        $remainingUnits = $waterUsed;
-
-                        foreach ($tiers as $tier) {
-                            if ($remainingUnits <= 0) break;
-
-                            $minUnits = (int) $tier->min_units;
-                            $maxUnits = $tier->max_units !== null ? (int) $tier->max_units : PHP_INT_MAX;
-                            $ratePerUnit = (float) $tier->rate_per_unit;
-
-                            $tierCapacity = ($minUnits === 0) ? ($maxUnits - $minUnits) : ($maxUnits - $minUnits + 1);
-                            $unitsInTier = min($remainingUnits, $tierCapacity);
-
-                            $waterCharge += ($unitsInTier * $ratePerUnit);
-                            $remainingUnits -= $unitsInTier;
-                        }
-                    }
-                }
-            }
-
-            // 6. คำนวณภาษี VAT และยอดเงินสุทธิ
-            $subtotal = $waterCharge + $reserveMeter;
-            $vatAmount = round(($subtotal * $vatPercent) / 100, 2);
-            $totalPaid = $subtotal + $vatAmount;
-
-            // 7. UPDATE ข้อมูลลงใน TwInvoice
-            $invoice->currentmeter      = $currentReading;
-            $invoice->water_used        = $waterUsed;
-            $invoice->reserve_meter     = $reserveMeter;
-            $invoice->vat               = $vatAmount;
-            $invoice->totalpaid         = $totalPaid;
-            $invoice->paid              = $waterCharge;
-            $invoice->recorder_id       = $recorderId;
-            $invoice->meter_recorded_at = now();
-            $invoice->status            = 'invoice';
-            $invoice->updated_at        = now();
-            $invoice->save();
-
-            // 8. อัปเดตเลขมิเตอร์ล่าสุดกลับไปยัง TwMeterInfos
-            $meter->last_meter_recording = $currentReading;
-            $meter->recorder_id = $recorderId;
-            $meter->save();
+            $calc = $this->applyMeterReadingToInvoice($invoice, $meter, $currentReading, $recorderId, $recordedAt);
 
             DB::commit();
 
-            $oweLists = $invoice->where('status', 'owe')->get();
-            $owePaidSum = 0;
+            // ดึงยอดค้างชำระจริงเฉพาะมิเตอร์นี้
+            $oweLists = TwInvoice::with('invoice_period')
+                ->where('meter_id_fk', $invoice->meter_id_fk)
+                ->where('status', 'owe')
+                ->where('id', '!=', $invoice->id)
+                ->orderBy('inv_period_id_fk', 'asc')
+                ->get();
+
+            $owePaidSum = 0.0;
             $owes = [];
             foreach ($oweLists as $owe) {
-                $owePaidSum += $owe->totalpaid;
-                $owes[] = ['invoice_period' => $owe->invoice_period->inv_p_name_int, 'totalpaid' => $owe->totalpaid];
+                $oweAmount = (float) ($owe->totalpaid ?? 0);
+                $owePaidSum += $oweAmount;
+                $owes[] = [
+                    'invoice_period' => $owe->invoice_period?->inv_p_name ?? '-',
+                    'totalpaid' => $oweAmount,
+                ];
             }
-            $owes[] = ['invoice_period' => '09-69', 'totalpaid' => 100];
-            $owes[] = ['invoice_period' => '08-69', 'totalpaid' => 200];
-            $owePaidSum = 300;
+
+            $netPaid = round($calc['totalpaid'] + $owePaidSum, 2);
+            $recordedAtFinal = $calc['recorded_at'];
+            $expireDate = $this->resolveExpireDate($recordedAtFinal, $invoice->invoice_period);
+
+            $meter->loadMissing([
+                'user',
+                'undertake_zone',
+                'organization.orgType',
+                'organization.zones',
+                'organization.tambons',
+                'organization.districts',
+                'organization.provinces',
+            ]);
+            $org = $meter->organization;
+            $qrData = $this->buildInvoiceQrData($org, $meter, $invoice, $netPaid);
+
+            $userFullName = trim(
+                ($meter->user?->prefix ?? '')
+                . ($meter->user?->firstname ?? '')
+                . ' '
+                . ($meter->user?->lastname ?? '')
+            );
 
             return response()->json([
                 'code' => 200,
                 'status' => 'success',
                 'message' => 'บันทึกข้อมูลและออกใบแจ้งหนี้เรียบร้อยแล้ว',
                 'data' => [
-                    'user'              => [
-                        'name'    => $meter->user->prefix . "" . $meter->user->firstname . " " . $meter->user->lastname,
-                        'address' => $meter->meter_address,
-                        'zone'    => $meter->undertake_zone->zone_name,
-                        'subname' => $meter->submeter_name,
+                    'user' => [
+                        'name'    => $userFullName !== '' ? $userFullName : '-',
+                        'address' => $meter->meter_address ?? '',
+                        'zone'    => $meter->undertake_zone?->zone_name ?? '',
+                        'subname' => $meter->submeter_name ?? '',
                     ],
-                    'owes'              => $owes,
-                    'org'               => [
-                        'name'      => $meter->organization->orgType->name . "" . $meter->organization->org_name,
-                        'address'   => $meter->organization->org_address,
-                        'zone'      => $meter->organization->zones->zone_name,
-                        'tambon'    => $meter->organization->tambons->tambon_name,
-                        'district'  => $meter->organization->districts->district_name,
-                        'province'  => $meter->organization->provinces->province_name,
-                        'phone'     => $meter->organization->org_phone,
-                        'zipcode'   => $meter->organization->org_zipcode,
-                        'logo_img'  => $meter->organization->org_logo_img
-                    ],
-                    'owe_paid_sum'      => $owePaidSum,
+                    'owes' => $owes,
+                    'org' => $this->formatOrgPayload($org),
+                    'qr'                => $qrData,
+                    'owe_paid_sum'      => round($owePaidSum, 2),
                     'invoice_id'        => $invoice->id,
-                    'inv_period_name'   => $invoice->invoice_period->inv_p_name,
+                    'inv_no'            => $invoice->full_inv_no,
+                    'inv_period_name'   => $invoice->invoice_period?->inv_p_name ?? '-',
+                    'recorded_at'       => $recordedAtFinal->toIso8601String(),
+                    'expire_date'       => $expireDate,
                     'meternumber'       => $meter->meternumber,
                     'meter_id'          => $meter->meter_id ?? $meter->id,
                     'lastmeter'         => $lastMeter,
                     'currentmeter'      => $currentReading,
-                    'water_used'        => $waterUsed,
-                    'paid'              => $waterCharge,
-                    'reserve_meter'     => $reserveMeter,
-                    'vat'               => $vatAmount,
-                    'totalpaid'         => $totalPaid,
+                    'water_used'        => $calc['water_used'],
+                    'paid'              => round($calc['paid'], 2),
+                    'reserve_meter'     => round($calc['reserve_meter'], 2),
+                    'vat'               => round($calc['vat'], 2),
+                    'totalpaid'         => round($calc['totalpaid'], 2),
                     'status'            => $invoice->status,
-                    'net_paid'          => number_format($totalPaid + $owePaidSum, 2)
+                    'net_paid'          => $netPaid,
                 ]
             ], 200);
         } catch (\Exception $e) {
@@ -411,6 +424,417 @@ public function exportExcel(Request $request)
                 'message' => 'เกิดข้อผิดพลาดในการบันทึกข้อมูล: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * ดึงชุดข้อมูลทั้งหมดของ Staff (สายจด, รายชื่อผู้ใช้น้ำ, ค้างชำระ, อัตราค่าน้ำ, ข้อมูล Org/QR) สำหรับโหมด Offline
+     */
+    public function get_offline_bundle(Request $request)
+    {
+        $staffId = $request->input('staff_id') ?: Auth::id();
+        $orgId = $request->input('org_id_fk') ?: getAuthOrgId();
+
+        if (empty($staffId) || empty($orgId)) {
+            return response()->json([
+                'code' => 400,
+                'message' => 'ข้อมูลไม่ครบถ้วน (ต้องการ staff_id และ org_id_fk)'
+            ], 400);
+        }
+
+        $staff = Staff::where('id', $staffId)
+            ->where('org_id_fk', $orgId)
+            ->where('deleted', '0')
+            ->first();
+
+        if (!$staff) {
+            return response()->json([
+                'code' => 404,
+                'message' => 'ไม่พบข้อมูลสิทธิ์เจ้าหน้าที่ในองค์กรนี้'
+            ], 404);
+        }
+
+        $activePeriod = InvoicePeriod::where('status', 'active')
+            ->where('org_id_fk', $orgId)
+            ->latest('id')
+            ->first();
+
+        $undertakerSubzones = UndertakerSubzone::where('twman_id', $staff->id)
+            ->with(['subzone.zone'])
+            ->get();
+
+        $subzoneIds = $undertakerSubzones->pluck('subzone_id')->filter()->unique()->values();
+
+        $allMembers = $subzoneIds->isNotEmpty()
+            ? TwMeterInfos::with([
+                'user:id,prefix,firstname,lastname',
+                'meter_type:id,meter_type_name',
+                'undertake_zone:id,zone_name',
+                'tw_invoices' => function ($q) use ($activePeriod) {
+                    if ($activePeriod) {
+                        $q->where('inv_period_id_fk', $activePeriod->id);
+                    }
+                    $q->whereIn('status', ['init', 'invoice', 'paid'])->orderByDesc('id');
+                },
+            ])
+                ->whereIn('undertake_subzone_id', $subzoneIds)
+                ->get()
+            : collect();
+
+        $meterIds = $allMembers->pluck('meter_id')->filter()->unique()->values();
+        $owesByMeter = $meterIds->isNotEmpty()
+            ? TwInvoice::with('invoice_period:id,inv_p_name')
+                ->whereIn('meter_id_fk', $meterIds)
+                ->where('status', 'owe')
+                ->orderBy('inv_period_id_fk', 'asc')
+                ->get()
+                ->groupBy('meter_id_fk')
+            : collect();
+
+        $membersBySubzone = [];
+        foreach ($allMembers as $member) {
+            $currInv = $member->tw_invoices->first();
+            $member->unsetRelation('tw_invoices');
+
+            if (!$currInv) {
+                continue;
+            }
+
+            $memberOwes = ($owesByMeter->get($member->meter_id) ?? collect())
+                ->where('id', '!=', $currInv->id)
+                ->map(fn ($owe) => [
+                    'invoice_period' => $owe->invoice_period?->inv_p_name ?? '-',
+                    'totalpaid' => (float) ($owe->totalpaid ?? 0),
+                ])
+                ->values();
+
+            $member->setRelation('invoice_currrent_inv_period', $currInv);
+            $member->setAttribute('owes', $memberOwes);
+
+            $szId = (string) $member->undertake_subzone_id;
+            $membersBySubzone[$szId][] = $member;
+        }
+
+        foreach ($undertakerSubzones as $item) {
+            $szMembers = collect($membersBySubzone[(string) $item->subzone_id] ?? []);
+            $item->members = TwMeterInfos::where('undertake_subzone_id', $item->subzone_id)->count();
+            $item->members_status_init = $szMembers->filter(fn ($m) => $m->invoice_currrent_inv_period?->status === 'init')->count();
+            $item->members_status_invoice = $szMembers->filter(fn ($m) => $m->invoice_currrent_inv_period?->status === 'invoice')->count();
+            $item->members_status_paid = $szMembers->filter(fn ($m) => $m->invoice_currrent_inv_period?->status === 'paid')->count();
+        }
+
+        $meta = $this->buildBillingMeta($orgId, $activePeriod);
+
+        return response()->json([
+            'code' => 200,
+            'message' => 'โหลดข้อมูล Offline สำเร็จ',
+            'data' => array_merge($meta, [
+                'downloaded_at' => now()->toIso8601String(),
+                'undertaker_subzone' => $undertakerSubzones,
+                'members_by_subzone' => $membersBySubzone,
+            ]),
+        ]);
+    }
+
+    /**
+     * รับข้อมูลที่จดไว้ระหว่าง Offline มาอัปโหลดลง Server แบบชุดเดียว
+     */
+    public function sync_offline_records(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'records' => 'required|array|min:1',
+            'records.*.invoice_id' => 'required|integer',
+            'records.*.current_reading' => 'required|numeric|min:0',
+            'records.*.recorded_at' => 'nullable|string',
+            'records.*.recorder_id' => 'nullable|integer',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'code' => 422,
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $synced = [];
+        $failed = [];
+        $fallbackRecorderId = Auth::id();
+
+        foreach ($request->input('records') as $rec) {
+            $invoiceId = (int) $rec['invoice_id'];
+            $currentReading = (int) $rec['current_reading'];
+            $recorderId = !empty($rec['recorder_id']) ? (int) $rec['recorder_id'] : $fallbackRecorderId;
+            $recordedAt = !empty($rec['recorded_at']) ? Carbon::parse($rec['recorded_at']) : now();
+
+            try {
+                DB::beginTransaction();
+
+                $invoice = TwInvoice::find($invoiceId);
+                if (!$invoice) {
+                    DB::rollBack();
+                    $failed[] = ['invoice_id' => $invoiceId, 'reason' => 'ไม่พบใบแจ้งหนี้'];
+                    continue;
+                }
+
+                if (!in_array($invoice->status, ['init', 'invoice'], true)) {
+                    DB::rollBack();
+                    $failed[] = ['invoice_id' => $invoiceId, 'reason' => 'บิลถูกชำระหรือยกเลิกไปแล้ว'];
+                    continue;
+                }
+
+                $meter = TwMeterInfos::where('meter_id', $invoice->meter_id_fk)
+                    ->orWhere('id', $invoice->meter_id_fk)
+                    ->first();
+                if (!$meter) {
+                    DB::rollBack();
+                    $failed[] = ['invoice_id' => $invoiceId, 'reason' => 'ไม่พบข้อมูลมิเตอร์'];
+                    continue;
+                }
+
+                if ($currentReading < (int) $invoice->lastmeter) {
+                    DB::rollBack();
+                    $failed[] = ['invoice_id' => $invoiceId, 'reason' => 'เลขมิเตอร์น้อยกว่าครั้งก่อน'];
+                    continue;
+                }
+
+                $this->applyMeterReadingToInvoice($invoice, $meter, $currentReading, $recorderId, $recordedAt);
+                DB::commit();
+                $synced[] = $invoiceId;
+            } catch (\Throwable $e) {
+                DB::rollBack();
+                $failed[] = ['invoice_id' => $invoiceId, 'reason' => $e->getMessage()];
+            }
+        }
+
+        return response()->json([
+            'code' => 200,
+            'status' => 'success',
+            'synced' => $synced,
+            'failed' => $failed,
+            'message' => sprintf('ซิงก์สำเร็จ %d รายการ%s', count($synced), count($failed) > 0 ? ', ไม่สำเร็จ ' . count($failed) . ' รายการ' : ''),
+        ]);
+    }
+
+    /**
+     * ฟังก์ชันคำนวณและบันทึกเลขมิเตอร์ลง TwInvoice + TwMeterInfos ร่วมกัน (ใช้ทั้ง Online และ Offline Sync)
+     */
+    /**
+     * คำนวณค่าน้ำ, ค่ารักษามิเตอร์, VAT และยอดรวมสุทธิตามเรทองค์กรของมิเตอร์นี้ (ใช้ร่วมกันทั้งตอนจดมิเตอร์และตอนขอปรับปรุงบิล)
+     */
+    public static function calculateChargesForReading(TwMeterInfos $meter, int $lastMeter, int $currentReading): array
+    {
+        $waterUsed = max(0, $currentReading - $lastMeter);
+
+        $rateConfig = MeterTypeRateConfig::where('meter_type_id_fk', $meter->metertype_id)
+            ->where('is_active', 1)
+            ->orderBy('id', 'desc')
+            ->first();
+
+        $waterCharge = 0.0;
+        $reserveMeter = 0.0;
+        $vatPercent = 0.0;
+
+        if ($rateConfig) {
+            $minUsageCharge = (float) ($rateConfig->min_usage_charge ?? 0);
+            $vatPercent = (float) ($rateConfig->vat ?? 0);
+
+            if (!empty($rateConfig->charge_min_only_zero_use) && (int) $rateConfig->charge_min_only_zero_use === 1) {
+                $reserveMeter = ($waterUsed === 0) ? $minUsageCharge : 0.0;
+            } else {
+                $reserveMeter = $minUsageCharge;
+            }
+
+            if ((int) $rateConfig->pricing_type_id === 1) {
+                $fixedRate = (float) ($rateConfig->fixed_rate_per_unit ?? 0);
+                $waterCharge = $waterUsed * $fixedRate;
+            } else {
+                $calcType = (int) ($rateConfig->tier_calculation_type ?? 1);
+
+                if ($calcType === 2) {
+                    $tier = MeterTypeRateTier::where('meter_type_rate_config_id', $rateConfig->id)
+                        ->where('min_units', '<=', $waterUsed)
+                        ->where(function ($q) use ($waterUsed) {
+                            $q->where('max_units', '>=', $waterUsed)
+                                ->orWhereNull('max_units');
+                        })
+                        ->first();
+
+                    if ($tier) {
+                        $waterCharge = $waterUsed * (float) $tier->rate_per_unit;
+                    } else {
+                        $firstTier = MeterTypeRateTier::where('meter_type_rate_config_id', $rateConfig->id)
+                            ->orderBy('tier_order', 'asc')
+                            ->first();
+                        $ratePerUnit = $firstTier ? (float) $firstTier->rate_per_unit : 0.0;
+                        $waterCharge = $waterUsed * $ratePerUnit;
+                    }
+                } else {
+                    $tiers = MeterTypeRateTier::where('meter_type_rate_config_id', $rateConfig->id)
+                        ->orderBy('tier_order', 'asc')
+                        ->get();
+
+                    $remainingUnits = $waterUsed;
+                    foreach ($tiers as $tier) {
+                        if ($remainingUnits <= 0) {
+                            break;
+                        }
+
+                        $minUnits = (int) $tier->min_units;
+                        $maxUnits = $tier->max_units !== null ? (int) $tier->max_units : PHP_INT_MAX;
+                        $ratePerUnit = (float) $tier->rate_per_unit;
+
+                        $tierCapacity = ($minUnits === 0) ? ($maxUnits - $minUnits) : ($maxUnits - $minUnits + 1);
+                        $unitsInTier = min($remainingUnits, $tierCapacity);
+
+                        $waterCharge += ($unitsInTier * $ratePerUnit);
+                        $remainingUnits -= $unitsInTier;
+                    }
+                }
+            }
+        }
+
+        $subtotal = $waterCharge + $reserveMeter;
+        $vatAmount = round(($subtotal * $vatPercent) / 100, 2);
+        $totalPaid = round($subtotal + $vatAmount, 2);
+
+        return [
+            'water_used'    => $waterUsed,
+            'paid'          => round($waterCharge, 2),
+            'reserve_meter' => round($reserveMeter, 2),
+            'vat'           => $vatAmount,
+            'totalpaid'     => $totalPaid,
+        ];
+    }
+
+    private function applyMeterReadingToInvoice(TwInvoice $invoice, TwMeterInfos $meter, int $currentReading, ?int $recorderId, ?Carbon $recordedAt = null): array
+    {
+        $calc = self::calculateChargesForReading($meter, (int) $invoice->lastmeter, $currentReading);
+        $recordedTimestamp = $recordedAt ?: now();
+
+        $invoice->currentmeter      = $currentReading;
+        $invoice->water_used        = $calc['water_used'];
+        $invoice->reserve_meter     = $calc['reserve_meter'];
+        $invoice->vat               = $calc['vat'];
+        $invoice->totalpaid         = $calc['totalpaid'];
+        $invoice->paid              = $calc['paid'];
+        $invoice->recorder_id       = $recorderId;
+        $invoice->meter_recorded_at = $recordedTimestamp;
+        $invoice->status            = 'invoice';
+        $invoice->updated_at        = now();
+        $invoice->save();
+
+        $meter->last_meter_recording = $currentReading;
+        $meter->recorder_id = $recorderId;
+        $meter->save();
+
+        return array_merge($calc, [
+            'recorded_at' => $recordedTimestamp,
+        ]);
+    }
+
+    private function resolveExpireDate(Carbon $recordedAt, $invoicePeriod = null): string
+    {
+        $expireDays = $this->getPaymentExpireDays();
+        if ($expireDays > 0) {
+            return $recordedAt->copy()->addDays($expireDays)->format('Y-m-d');
+        }
+        if ($invoicePeriod && !empty($invoicePeriod->enddate)) {
+            return Carbon::parse($invoicePeriod->enddate)->format('Y-m-d');
+        }
+        return $recordedAt->copy()->addDays(15)->format('Y-m-d');
+    }
+
+    private function getPaymentExpireDays(?int $orgId = null): int
+    {
+        $resolvedOrgId = $orgId ?: (function_exists('getAuthOrgId') ? (int) getAuthOrgId() : (int) (Auth::user()?->org_id_fk ?? 1));
+        $orgDays = Organization::on('envsogo_main')->where('id', $resolvedOrgId)->value('payment_expired_days');
+        if ($orgDays !== null) {
+            return max(0, (int) $orgDays);
+        }
+        if (Schema::hasTable('settings')) {
+            $val = Setting::where('name', 'payment_expired_date')->value('values');
+            return is_numeric($val) && (int) $val > 0 ? (int) $val : 0;
+        }
+        return 0;
+    }
+
+    private function formatOrgPayload($org): array
+    {
+        return [
+            'name'      => trim(($org?->orgType?->name ?? '') . ($org?->org_name ?? '')),
+            'dept_name' => $org?->org_dept_name ?? '',
+            'address'   => $org?->org_address ?? '',
+            'zone'      => $org?->zones?->zone_name ?? '',
+            'tambon'    => $org?->tambons?->tambon_name ?? '',
+            'district'  => $org?->districts?->district_name ?? '',
+            'province'  => $org?->provinces?->province_name ?? '',
+            'phone'     => $org?->org_phone ?: ($org?->org_dept_phone ?? ''),
+            'zipcode'   => $org?->org_zipcode ?? '',
+            'logo_img'  => $org?->org_logo_img ?? '',
+        ];
+    }
+
+    private function buildBillingMeta($orgId, $activePeriod): array
+    {
+        $org = $orgId
+            ? Organization::on('envsogo_main')
+                ->with(['orgType', 'zones', 'tambons', 'districts', 'provinces'])
+                ->find($orgId)
+            : null;
+
+        $rateConfigs = MeterTypeRateConfig::with('Ratetiers')
+            ->where('is_active', 1)
+            ->orderBy('id', 'desc')
+            ->get()
+            ->unique('meter_type_id_fk')
+            ->mapWithKeys(function ($cfg) {
+                return [
+                    (string) $cfg->meter_type_id_fk => [
+                        'id' => $cfg->id,
+                        'pricing_type_id' => (int) $cfg->pricing_type_id,
+                        'tier_calculation_type' => (int) ($cfg->tier_calculation_type ?? 1),
+                        'fixed_rate_per_unit' => (float) ($cfg->fixed_rate_per_unit ?? 0),
+                        'min_usage_charge' => (float) ($cfg->min_usage_charge ?? 0),
+                        'charge_min_only_zero_use' => (int) ($cfg->charge_min_only_zero_use ?? 0),
+                        'vat' => (float) ($cfg->vat ?? 0),
+                        'tiers' => $cfg->Ratetiers->map(fn ($t) => [
+                            'min_units' => (int) $t->min_units,
+                            'max_units' => $t->max_units !== null ? (int) $t->max_units : null,
+                            'rate_per_unit' => (float) $t->rate_per_unit,
+                            'tier_order' => (int) $t->tier_order,
+                        ])->values()->all(),
+                    ],
+                ];
+            });
+
+        return [
+            'org' => $this->formatOrgPayload($org),
+            'qr_config' => PaymentQrBuilder::orgConfigArray($org),
+            'invoice_period' => $activePeriod ? [
+                'id' => $activePeriod->id,
+                'inv_p_name' => $activePeriod->inv_p_name,
+                'enddate' => $activePeriod->enddate,
+            ] : null,
+            'expire_days' => $this->getPaymentExpireDays($orgId ? (int) $orgId : null),
+            'rate_configs' => $rateConfigs,
+        ];
+    }
+
+    /**
+     * สร้างข้อมูล QR Code ตามการตั้งค่าของแต่ละองค์กร (รองรับ PromptPay, Bill Payment, Bank Format, รูปภาพ)
+     */
+    private function buildInvoiceQrData($org, $meter, TwInvoice $invoice, float $netPaid): array
+    {
+        return PaymentQrBuilder::buildFromOrganization($org, [
+            'meter_id'        => $meter->meter_id ?? $meter->id ?? '0',
+            'meternumber'     => $meter->meternumber ?? '',
+            'user_id'         => $meter->user_id ?? ($invoice->tw_meter_infos->user_id ?? ''),
+            'id_card'         => $meter->user->id_card ?? '',
+            'invoice_id'      => $invoice->id,
+            'acc_trans_id_fk' => $invoice->acc_trans_id_fk ?? $invoice->id,
+            'inv_no'          => $invoice->inv_no ?? $invoice->id,
+            'inv_period_id'   => $invoice->inv_period_id_fk ?? '',
+        ], $netPaid);
     }
 
 

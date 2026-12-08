@@ -32,7 +32,8 @@ class KpSettingController extends Controller
             'welfare_deduct_amount' => KpSetting::getValue($orgId, 'welfare_deduct_amount', '20'),
             'allow_negative_balance' => KpSetting::getValue($orgId, 'allow_negative_balance', '1'),
             'auto_deduct_on_sale' => KpSetting::getValue($orgId, 'auto_deduct_on_sale', '1'),
-           
+            // 3. นโยบายการให้ผลตอบแทนตู้ Kiosk (เงิน + แต้ม / เฉพาะเงิน / เฉพาะแต้ม)
+            'kiosk_reward_mode' => KpSetting::getValue($orgId, 'kiosk_reward_mode', 'both'),
         ];
 
         $approval_workflows = ApprovalWorkflow::where('is_active', 1)->get();
@@ -54,6 +55,7 @@ class KpSettingController extends Controller
             'payout_expiry_days' => 'required|integer|min:1',
             'max_inactive_cycles' => 'required|integer|min:1',
             'welfare_deduct_amount' => 'required_if:enable_welfare,1|numeric|min:0',
+            'kiosk_reward_mode' => 'required|in:both,cash_only,points_only',
         ]);
 
         $keys = [
@@ -70,7 +72,8 @@ class KpSettingController extends Controller
             'welfare_deduct_amount',
             'allow_negative_balance',
             'auto_deduct_on_sale',
-            'payout_approval_workflow'
+            'payout_approval_workflow',
+            'kiosk_reward_mode',
         ];
 
         foreach ($keys as $key) {

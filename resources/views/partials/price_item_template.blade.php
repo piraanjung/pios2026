@@ -13,7 +13,7 @@
     
     <div class="row">
         {{-- รายการขยะ --}}
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
             <label for="items_{{ $itemIndex }}_kp_items_idfk" class="form-label">รายการขยะ:</label>
             <select id="items_{{ $itemIndex }}_kp_items_idfk" name="items_data[{{ $itemIndex }}][kp_items_idfk]" class="form-select" required>
                 <option value="">เลือกรายการขยะ</option>
@@ -25,14 +25,23 @@
             </select>
         </div>
 
+        {{-- ช่องทางราคา (ธนาคารขยะ / ตู้ Kiosk) --}}
+        <div class="col-md-3 mb-3">
+            <label for="items_{{ $itemIndex }}_type" class="form-label">ช่องทางการรับซื้อ:</label>
+            <select id="items_{{ $itemIndex }}_type" name="items_data[{{ $itemIndex }}][type]" class="form-select" required>
+                <option value="tbank" {{ ($itemData['type'] ?? 'tbank') === 'tbank' ? 'selected' : '' }}>ธนาคารขยะ (tbank)</option>
+                <option value="tbox" {{ ($itemData['type'] ?? '') === 'tbox' ? 'selected' : '' }}>ตู้ Kiosk (tbox - คิดเป็นขวด)</option>
+            </select>
+        </div>
+
         {{-- วันที่เริ่มมีผล --}}
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
             <label for="items_{{ $itemIndex }}_effective_date" class="form-label">วันที่เริ่มมีผล:</label>
             <input type="date" id="items_{{ $itemIndex }}_effective_date" name="items_data[{{ $itemIndex }}][effective_date]" class="form-control" value="{{ $itemData['effective_date'] ?? date('Y-m-d') }}" required>
         </div>
 
         {{-- วันที่สิ้นสุด + ตลอดไป Checkbox --}}
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
             <label for="items_{{ $itemIndex }}_end_date" class="form-label">วันที่สิ้นสุด:</label>
             <div class="input-group">
                 <input 

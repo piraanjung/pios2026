@@ -47,18 +47,18 @@
                 </div>
             </div>
 
-            <!-- การ์ดที่ 3: ตัดมิเตอร์ / ค้างชำระ -->
+            <!-- การ์ดที่ 3: ตัดมิเตอร์ / ต่อมิเตอร์ -->
             <div class="col-6">
-                <div class="task-card card-purple" onclick="navigateTo('tabwaterRecordScreen')">
+                <div class="task-card card-purple" onclick="navigateTo('tabwaterCutmeterScreen')">
                     <div class="d-flex justify-content-between align-items-start mb-3">
                         <div class="card-icon-box">
-                            <i class="fa-solid fa-faucet-drip"></i>
+                            <i class="fa-solid fa-scissors"></i>
                         </div>
                         <i class="fa-solid fa-arrow-right card-arrow"></i>
                     </div>
                     <div>
-                        <h6 class="fw-bold text-white mb-1">ตรวจสอบมิเตอร์</h6>
-                        <small class="text-white-50">เช็คสถานะรายสาย</small>
+                        <h6 class="fw-bold text-white mb-1">ตัด / ต่อมิเตอร์</h6>
+                        <small class="text-white-50">สั่งตัดทันที &amp; สถานะ</small>
                     </div>
                 </div>
             </div>

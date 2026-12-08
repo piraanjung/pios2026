@@ -23,14 +23,20 @@ class KpTbankPriceController extends Controller
     /**
      * Display a listing of prices.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $prices = KpTbankItemsPriceAndPoint::with(['item', 'kp_units_info'])
+        $typeFilter = $request->query('type');
+        $query = KpTbankItemsPriceAndPoint::with(['item', 'kp_units_info'])
             ->where('org_id_fk', Auth::user()->org_id_fk)
             ->where('status', 'active')
-            ->orderByDesc('effective_date')
-            ->paginate(20);
-        return view('keptkayas.tbank.prices.index', compact('prices'));
+            ->where('deleted', '0');
+
+        if (in_array($typeFilter, ['tbank', 'tbox'], true)) {
+            $query->where('type', $typeFilter);
+        }
+
+        $prices = $query->orderByDesc('effective_date')->paginate(20)->withQueryString();
+        return view('keptkayas.tbank.prices.index', compact('prices', 'typeFilter'));
     }
 
     /**
@@ -64,6 +70,7 @@ class KpTbankPriceController extends Controller
             // Validation สำหรับ Item Block (ใช้ Wildcard *)
             'items_data' => 'required|array|min:1',
             'items_data.*.kp_items_idfk' => 'required|exists:kp_tbank_items,id',
+            'items_data.*.type' => 'nullable|in:tbank,tbox',
             'items_data.*.effective_date' => 'required|date',
             // end_date เป็น nullable เพราะอาจเป็น null เมื่อเลือก 'ตลอดไป'
             'items_data.*.end_date' => 'nullable|date|after_or_equal:items_data.*.effective_date',
@@ -78,9 +85,13 @@ class KpTbankPriceController extends Controller
         ]);
 
         $itemsData = $request->input('items_data');
+        $orgId = Auth::user()->org_id_fk;
 
         // 2. วนลูปบันทึกข้อมูล
         foreach ($itemsData as $itemData) {
+            $priceType = in_array($itemData['type'] ?? 'tbank', ['tbank', 'tbox'], true)
+                ? ($itemData['type'] ?? 'tbank')
+                : 'tbank';
 
             // --- A. จัดการ Logic วันที่สิ้นสุด (ตลอดไป) ---
             $endDate = null;
@@ -89,38 +100,33 @@ class KpTbankPriceController extends Controller
                 $endDate = $itemData['end_date'];
             }
 
-
-            $kp_units_idfkArr = KpTbankItemsPriceAndPoint::where('status', 'active')
-                ->where('org_id_fk', Auth::user()->org_id_fk)
-                ->where('kp_items_idfk', $itemData['kp_items_idfk'])
-                ->get()->pluck('kp_units_idfk');
-
-
             foreach ($itemData['units_data'] as $unit) {
+                KpTbankItemsPriceAndPoint::where('org_id_fk', $orgId)
+                    ->where('kp_items_idfk', $itemData['kp_items_idfk'])
+                    ->where('kp_units_idfk', $unit['kp_units_idfk'])
+                    ->where('type', $priceType)
+                    ->where('status', 'active')
+                    ->update([
+                        'status'     => 'inactive',
+                        'end_date'   => date('Y-m-d'),
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
 
-                if (in_array($unit['kp_units_idfk'], collect($kp_units_idfkArr)->toArray())) {
-                    //ให้ inactive ตัวเก่า
-                    KpTbankItemsPriceAndPoint::where('kp_items_idfk', $itemData['kp_items_idfk'])
-                        ->where('kp_units_idfk', $unit['kp_units_idfk'])->update([
-                            'status'        => 'inactive',
-                            'updated_at'    => date('Y-m-d H:i:s'),
-                        ]);
-                }
                 KpTbankItemsPriceAndPoint::create([
-                    'kp_items_idfk'         =>  $itemData['kp_items_idfk'],
-                    'price_from_dealer'     => $unit['price_from_dealer'],
-                    'price_for_member'      => $unit['price_for_member'],
-                    'point'                 => $unit['point'],
-                    'type'                  => 'tbank',
-                    'kp_units_idfk'         => $unit['kp_units_idfk'],
-                    'status'                => 'active',
-                    'deleted'               => '0',
-                    'recorder_id'           => $request->get('recorder_id') ?? Auth::id(),
-                    'effective_date'        => $itemData['effective_date'],
-                    'org_id_fk'             => Auth::user()->org_id_fk,
-                    'end_date'              => $endDate,
-                    'created_at'            => date('Y-m-d H:i:s'),
-                    'updated_at'            => date('Y-m-d H:i:s'),
+                    'kp_items_idfk'     => $itemData['kp_items_idfk'],
+                    'price_from_dealer' => $unit['price_from_dealer'],
+                    'price_for_member'  => $unit['price_for_member'],
+                    'point'             => $unit['point'],
+                    'type'              => $priceType,
+                    'kp_units_idfk'     => $unit['kp_units_idfk'],
+                    'status'            => 'active',
+                    'deleted'           => '0',
+                    'recorder_id'       => $request->get('recorder_id') ?? Auth::id(),
+                    'effective_date'    => $itemData['effective_date'],
+                    'org_id_fk'         => $orgId,
+                    'end_date'          => $endDate,
+                    'created_at'        => date('Y-m-d H:i:s'),
+                    'updated_at'        => date('Y-m-d H:i:s'),
                 ]);
             }
         }
@@ -150,24 +156,21 @@ class KpTbankPriceController extends Controller
     public function update(Request $request, KpTbankItemsPriceAndPoint $price)
     {
         $validated = $request->validate([
-            'kp_items_idfk' => 'required|exists:kp_recycle_items,id',
+            'kp_items_idfk'     => 'required|exists:kp_tbank_items,id',
             'price_from_dealer' => 'required|numeric|min:0',
-            'price_for_member' => 'required|numeric|min:0',
-            'point' => 'nullable|integer|min:0',
-            'type' => 'required|string|in:fixed,kg,unit', // e.g.,
-            'kp_units_idfk' => 'required|exists:tbank_item_units,id',
-            'effective_date' => 'required|date',
-            'end_date' => 'nullable|date|after_or_equal:effective_date',
-            'is_active' => 'boolean',
-            'status' => 'required|in:active,inactive',
-            'recorder_id' => 'nullable|exists:users,id',
+            'price_for_member'  => 'required|numeric|min:0',
+            'point'             => 'nullable|integer|min:0',
+            'type'              => 'required|in:tbank,tbox',
+            'kp_units_idfk'     => 'required|exists:kp_tbank_items_units,id',
+            'effective_date'    => 'required|date',
+            'end_date'          => 'nullable|date|after_or_equal:effective_date',
+            'status'            => 'required|in:active,inactive',
+            'recorder_id'       => 'nullable|exists:users,id',
         ]);
 
         DB::beginTransaction();
         try {
-            // Logic to handle old active price is in the model's boot method
             $price->update(array_merge($validated, [
-                'is_active' => $request->has('is_active'),
                 'recorder_id' => $validated['recorder_id'] ?? Auth::id(),
             ]));
 
@@ -244,23 +247,27 @@ public function bulkUpdate(Request $request)
             // 1. อัปเดตสถานะการเปิด/ปิด ของตัวสินค้าขยะในตารางหลัก
             $item->update(['status' => $data['status']]);
 
-            // 2. จัดการราคาฝั่ง Bank (ส่งค่า Dealer, Member, และ Point)
-            $this->updatePriceRecord(
-                $item,
-                $item->unit_bank_idfk,
-                $data['dealer_bank'],
-                $data['member_bank'],
-                $data['point_bank']
-            );
+            // 2. จัดการราคาฝั่ง Bank (type = 'tbank')
+            if ($item->unit_bank_idfk) {
+                $this->updatePriceRecord(
+                    $item,
+                    $item->unit_bank_idfk,
+                    'tbank',
+                    $data['dealer_bank'] ?? 0,
+                    $data['member_bank'] ?? 0,
+                    $data['point_bank'] ?? 0
+                );
+            }
 
-            // 3. จัดการราคาฝั่ง Kiosk (ถ้าขยะชิ้นนี้รองรับ Kiosk)
+            // 3. จัดการราคาฝั่ง Kiosk (type = 'tbox' คิดเป็นขวด/ชิ้น)
             if ($item->unit_kiosk_idfk) {
                 $this->updatePriceRecord(
                     $item,
                     $item->unit_kiosk_idfk,
-                    $data['dealer_kiosk'],
-                    $data['member_kiosk'],
-                    $data['point_kiosk']
+                    'tbox',
+                    $data['dealer_kiosk'] ?? 0,
+                    $data['member_kiosk'] ?? 0,
+                    $data['point_kiosk'] ?? 0
                 );
             }
         }
@@ -270,41 +277,42 @@ public function bulkUpdate(Request $request)
 }
 
 /**
- * ฟังก์ชันช่วยตรวจสอบและบันทึกราคาใหม่หากมีการเปลี่ยนแปลง
+ * ฟังก์ชันช่วยตรวจสอบและบันทึกราคาใหม่แยกตามช่องทาง (tbank / tbox)
  */
-private function updatePriceRecord($item, $unitId, $newDealerPrice, $newMemberPrice, $newPoint)
+private function updatePriceRecord($item, $unitId, string $priceType, $newDealerPrice, $newMemberPrice, $newPoint)
 {
-    // ค้นหาราคาปัจจุบันที่ยัง Active อยู่ของหน่วยนั้นๆ
     $current = KpTbankItemsPriceAndPoint::where('kp_items_idfk', $item->id)
+                ->where('org_id_fk', $item->org_id_fk)
                 ->where('kp_units_idfk', $unitId)
+                ->where('type', $priceType)
                 ->where('status', 'active')
                 ->first();
 
-    // เช็คว่าราคา Dealer, Member หรือ Point มีการเปลี่ยนแปลงหรือไม่
     $isChanged = !$current ||
                  (float)$current->price_from_dealer != (float)$newDealerPrice ||
                  (float)$current->price_for_member != (float)$newMemberPrice ||
                  (int)$current->point != (int)$newPoint;
 
     if ($isChanged) {
-        // A. ปิดประวัติราคาเดิม (Update status เป็น inactive และลงวันที่สิ้นสุด)
         KpTbankItemsPriceAndPoint::where('kp_items_idfk', $item->id)
+            ->where('org_id_fk', $item->org_id_fk)
             ->where('kp_units_idfk', $unitId)
+            ->where('type', $priceType)
             ->where('status', 'active')
             ->update([
                 'status' => 'inactive',
                 'end_date' => now()->toDateString()
             ]);
 
-        // B. สร้างประวัติราคาชุดใหม่ (Insert ใหม่เพื่อเก็บประวัติ)
         KpTbankItemsPriceAndPoint::create([
             'kp_items_idfk'     => $item->id,
-            'price_from_dealer' => $newDealerPrice, // ราคาร้านรับซื้อ
-            'price_for_member'  => $newMemberPrice,  // ราคารับซื้อจากสมาชิก
+            'price_from_dealer' => $newDealerPrice,
+            'price_for_member'  => $newMemberPrice,
             'point'             => $newPoint,
             'kp_units_idfk'     => $unitId,
-            'type'              => 'tbank',
+            'type'              => $priceType,
             'status'            => 'active',
+            'deleted'           => '0',
             'effective_date'    => now()->toDateString(),
             'recorder_id'       => Auth::id(),
             'org_id_fk'         => $item->org_id_fk

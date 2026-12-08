@@ -37,9 +37,11 @@
     <tbody id="itemTableBody">
         @foreach($items as $item)
             @php
-                $bankPrice = $item->prices->where('kp_units_idfk', $item->unit_bank_idfk)->first();
+                $bankPrice = $item->prices->where('type', 'tbank')->where('kp_units_idfk', $item->unit_bank_idfk)->first()
+                    ?? $item->prices->where('kp_units_idfk', $item->unit_bank_idfk)->first();
                 $kioskPrice = $item->unit_kiosk_idfk
-                    ? $item->prices->where('kp_units_idfk', $item->unit_kiosk_idfk)->first()
+                    ? ($item->prices->where('type', 'tbox')->where('kp_units_idfk', $item->unit_kiosk_idfk)->first()
+                        ?? $item->prices->where('type', 'tbox')->first())
                     : null;
             @endphp
 

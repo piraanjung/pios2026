@@ -60,6 +60,7 @@
         /* DataTables */
         .dataTables_length, .dataTables_filter { display: inline-flex; }
         .dataTables_filter { margin-left: 1rem; }
+        li a.nav-link,li button.nav-link {padding-left:0px !important;}
     </style>
 
     <script src="https://code.jquery.com/jquery-3.7.0.js"></script>
@@ -176,6 +177,7 @@
             }, 6000);
         });
     </script>
+    @include('components.envsogo-tour-launcher')
 </body>
 
 </html>

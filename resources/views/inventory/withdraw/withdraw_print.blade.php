@@ -185,7 +185,7 @@
                                 <button onclick="print_all()" class="btn btn-sm btn-primary py-2 fw-bold">
                                     🖨️ พิมพ์เอกสารทั้งหมด
                                 </button>
-                                 <button onclick="view_peper(0)" class="btn btn-sm btn-info  py-2 fw-bold">
+                                 <button onclick="view_paper(0)" class="btn btn-sm btn-info  py-2 fw-bold">
                                     ดูเอกสารทั้งหมด
                                 </button>
                                
@@ -206,15 +206,21 @@
                                     📋 สายงาน: {{ $group['workflow_name'] }}
                                 </h6>
                                 <!-- ส่วนอนุมัติเฉพาะสายงานนี้ (แสดงเฉพาะตอน PENDING) -->
+                                @php
+                                    $currentAppr = $group['currentApproval'];
+                                    $isRejected = $group['approvals']->contains('status', 'REJECTED') || $transaction->status === 'REJECTED';
+                                    $isCompleted = $transaction->status === 'COMPLETED';
+                                    $isGroupApproved = $currentAppr === null && !$isRejected && $group['approvals']->where('status', 'APPROVED')->isNotEmpty();
+                                @endphp
                                 <div class="row">
                                     <div class="col-6 bottom-0">
-                                        @php $currentAppr = $group['currentApproval']; @endphp
-                                    
-
-                                        @if($transaction->status == 'PENDING' ||  collect($currentAppr)->isNotEmpty())
+                                        @if($isRejected)
+                                            <div class="alert alert-danger py-2 px-2 text-center small mb-3">
+                                                ❌ เอกสารถูกตีกลับ / ไม่อนุมัติ
+                                            </div>
+                                        @elseif($currentAppr)
                                             <div class="bg-light shadow-lg p-3 rounded-3 mb-3 text-center">
-
-                                                @if(isset($currentAppr) && $currentAppr->approver_id == Auth::id())
+                                                @if($currentAppr->approver_id == Auth::id())
                                                     <div class="d-grid gap-2">
                                                         <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#approveModal-{{ $group['workflow_id'] }}">
                                                             ✅ อนุมัติขั้นที่ {{ $currentAppr->step_order }}
@@ -223,40 +229,32 @@
                                                             ❌ ตีกลับ / ไม่อนุมัติ
                                                         </button>
                                                     </div>
-                                                @elseif($transaction->user_id == Auth::id())
+                                                @elseif((int) $transaction->requester_id_fk === (int) Auth::id())
                                                     <div class="alert alert-warning py-2 mb-0 small" role="alert">
                                                         ⏳ รอการตรวจสอบและอนุมัติสายงานนี้
                                                     </div>
-                                                @elseif(isset($currentAppr))
+                                                @else
                                                     <div class="text-muted small">
                                                         🔒 รอการดำเนินการจาก:<br>
-                                                        <strong class="text-dark">{{ optional($currentAppr->approver)->firstname." ".optional($currentAppr->approver)->lastname ?? 'ผู้อนุมัติขั้นที่ ' . $currentAppr->step_order }}</strong>
-                                                    </div>
-                                                @else
-                                                    <div class="text-success small fw-bold">
-                                                        ✨ สายงานนี้อนุมัติครบถ้วนแล้ว
+                                                        <strong class="text-dark">{{ trim((optional($currentAppr->approver)->firstname ?? '') . ' ' . (optional($currentAppr->approver)->lastname ?? '')) ?: ('ผู้อนุมัติขั้นที่ ' . $currentAppr->step_order) }}</strong>
                                                     </div>
                                                 @endif
                                             </div>
-                                       @else
-                                       {{-- @dd($group['currentApproval']) --}}
-                                            {{-- ถ้า $group['currentApproval'] == null  ให้แสดงกำลังทำการเบิก
-                                            else $ttranction->status == 'complete' และ  inv_approval_workflow == 'Approved' 
-                                                    ให้แสดงว่าทำกาเบิกจ่ายแล้ว
-                                            xxx --}}
-                                            <div class="card  shadow-lg">
-                                                <div class="card-body text-center">
-                                                    @if ($group['currentApproval'] == null)
-                                                        @if($group['approvals'][0]->status == 'APPROVED')
-                                                        <p>อนุมัติครบแล้ว</p> 
-                                                        <p>กำลังทำการเบิก</p> 
-                                                        @else
-                                                        <p>อนุมัติครบแล้ว</p> 
-                                                        <p>ทำการเบิกจ่ายเรียบร้อย</p> 
-                                                        @endif
-
+                                        @else
+                                            <div class="card shadow-sm border">
+                                                <div class="card-body text-center p-2 small">
+                                                    @if($isCompleted)
+                                                        <span class="badge bg-success mb-1">✅ อนุมัติครบแล้ว</span>
+                                                        <div class="fw-bold text-success">ทำการเบิกจ่ายเรียบร้อยแล้ว</div>
+                                                    @elseif($isGroupApproved)
+                                                        <span class="badge bg-primary mb-1">✅ อนุมัติครบแล้ว</span>
+                                                        <div class="text-dark fw-bold mb-2">รอเจ้าหน้าที่คลังจ่ายพัสดุ</div>
+                                                        <a href="{{ route('inventory.withdraw.dispense_form', ['refNo' => $transaction->ref_no]) }}" class="btn btn-warning btn-sm py-1 px-2 mb-0">
+                                                            📦 ไปหน้าจ่ายพัสดุ
+                                                        </a>
+                                                    @else
+                                                        <span class="text-muted">ยังไม่มีขั้นตอนอนุมัติ</span>
                                                     @endif
-
                                                 </div>
                                             </div>
                                         @endif
@@ -267,7 +265,7 @@
                                             <div class="timeline-step completed">
                                                 <div class="timeline-step-icon">✓</div>
                                                 <div class="small fw-bold">ผู้ขอเบิก</div>
-                                                <div class="text-muted" style="font-size: 13px;">{{ optional($transaction->requester)->firstname." ".optional($transaction->requester)->lastname ?? '-' }}</div>
+                                                <div class="text-muted" style="font-size: 13px;">{{ trim((optional($transaction->requester)->firstname ?? '') . ' ' . (optional($transaction->requester)->lastname ?? '')) ?: '-' }}</div>
                                             </div>
 
                                             @foreach($group['approvals'] as $approval)
@@ -276,6 +274,7 @@
                                                     if ($approval->status == 'APPROVED') { $stClass = 'completed'; }
                                                     elseif ($approval->status == 'PENDING') { $stClass = 'active'; }
                                                     elseif ($approval->status == 'REJECTED') { $stClass = 'rejected'; }
+                                                    $stepRoleLabel = optional(optional($approval->approval_workflow)->steps?->firstWhere('step_order', $approval->step_order))->role_name;
                                                 @endphp
                                                 <div class="timeline-step {{ $stClass }}">
                                                     <div class="timeline-step-icon">
@@ -284,8 +283,8 @@
                                                         @else {{ $approval->step_order }}
                                                         @endif
                                                     </div>
-                                                    
-                                                    <div class="small fw-bold">{{ $approval->step_name ?? 'ลำดับที่ ' . $approval->step_order }}</div>
+
+                                                    <div class="small fw-bold">{{ $approval->step_name ?? ($stepRoleLabel ?: 'ลำดับที่ ' . $approval->step_order) }}</div>
                                                     <div class="text-muted" style="font-size: 13px;">{{ optional($approval->approver)->firstname." ".optional($approval->approver)->lastname ?? 'รอผู้รับผิดชอบ' }}</div>
                                                     <div style="font-size: 12px; text-align:center" class="mt-1">
                                                         @if($approval->status == 'APPROVED') 

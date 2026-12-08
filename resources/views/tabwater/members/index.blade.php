@@ -9,7 +9,10 @@
             <h2 class="fw-bold text-dark mb-1">💧 รายชื่อผู้ใช้น้ำประปา</h2> 
             <p class="text-muted mb-0">จัดการข้อมูลผู้ใช้น้ำประปาและทะเบียนมิเตอร์ในระบบ</p> 
         </div> 
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{{ route('tabwater.adjustments.index') }}" class="btn btn-warning text-dark rounded-pill px-4 shadow-sm fw-bold">
+                <i class="fas fa-clipboard-check me-1"></i> ศูนย์อนุมัติแก้ไขบิล/มิเตอร์
+            </a>
             <!-- ปุ่มส่งออก Excel -->
             <button type="submit" form="filterForm" formaction="{{ route('tabwater.members.export_excel') }}" class="btn btn-success rounded-pill px-4 shadow-sm">
                 <i class="fas fa-file-excel me-1"></i> ส่งออก Excel
@@ -125,10 +128,16 @@
                                             {{ $meter->meter_type->name ?? $meter->meter_type->meter_type_name ?? 'ทั่วไป' }} (เลขมิเตอร์ล่าสุด: {{ number_format($meter->last_meter_recording) }})
                                         </div> 
                                     </div> 
-                                    <!-- ปุ่มกดเข้าไปแก้ไข/จัดการมิเตอร์เครื่องนี้ --> 
-                                    <a href="{{ route('tabwater.members.edit', $meter->meter_id) }}" class="btn btn-sm btn-outline-secondary rounded-circle p-1 ms-1" title="แก้ไข/จัดการมิเตอร์นี้"> 
-                                        <i class="fas fa-cog px-1"></i> 
-                                    </a> 
+                                    <div class="d-flex align-items-center gap-1 ms-1">
+                                        <!-- ปุ่มขอแก้ไขเลขมิเตอร์ / ประวัติบิล -->
+                                        <a href="{{ route('usermeter_infos.edit_invoices', $meter->meter_id) }}" class="btn btn-xs btn-primary rounded-pill px-2 py-1 mb-0" title="ขอแก้ไขเลขมิเตอร์ / ประวัติบิล">
+                                            <i class="fas fa-file-invoice me-1"></i> แก้บิล/มิเตอร์
+                                        </a>
+                                        <!-- ปุ่มกดเข้าไปแก้ไข/จัดการมิเตอร์เครื่องนี้ --> 
+                                        <a href="{{ route('tabwater.members.edit', $meter->meter_id) }}" class="btn btn-sm btn-outline-secondary rounded-circle p-1 mb-0" title="ตั้งค่า/แก้ไขมิเตอร์นี้"> 
+                                            <i class="fas fa-cog px-1"></i> 
+                                        </a> 
+                                    </div> 
                                 </div> 
                                 @endforeach 
                             </div> 

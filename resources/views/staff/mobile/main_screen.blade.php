@@ -78,16 +78,32 @@
             </div>
         </div>
 
-        <!-- 4. ตั้งค่าเครื่องพิมพ์ Bluetooth -->
+        <!-- 4. กองทุนฌาปนกิจ (จัดเก็บ/ฝากล่วงหน้า/ขอเบิก) -->
         <div class="col-6">
-            <div class="mobile-module-card gradient-orange" onclick="navigateTo('settingsScreen')">
+            <div class="mobile-module-card" style="background: linear-gradient(135deg, #be185d 0%, #db2777 100%);" onclick="navigateTo('welfareScreen')">
                 <div class="module-icon-wrap">
-                    <i class="fa-solid fa-print"></i>
+                    <i class="fa-solid fa-hand-holding-heart"></i>
                 </div>
                 <div class="mt-3">
-                    <h6 class="fw-bold text-white mb-1">เครื่องพิมพ์ใบเสร็จ</h6>
-                    <small class="text-white-50 d-block" style="font-size: 0.72rem;">เชื่อมต่อ Bluetooth Printer</small>
+                    <h6 class="fw-bold text-white mb-1">กองทุนฌาปนกิจ</h6>
+                    <small class="text-white-50 d-block" style="font-size: 0.72rem;">เก็บค่าสมทบ ฝากเงิน และแจ้งเบิก</small>
                 </div>
+            </div>
+        </div>
+
+        <!-- 5. ตั้งค่าเครื่องพิมพ์ Bluetooth -->
+        <div class="col-12">
+            <div class="mobile-module-card gradient-orange" style="min-height: 88px; display:flex; align-items:center; justify-content:space-between;" onclick="navigateTo('settingsScreen')">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="module-icon-wrap mb-0">
+                        <i class="fa-solid fa-print"></i>
+                    </div>
+                    <div>
+                        <h6 class="fw-bold text-white mb-0">เครื่องพิมพ์ใบเสร็จ 58mm</h6>
+                        <small class="text-white-50 d-block" style="font-size: 0.72rem;">เชื่อมต่อ Bluetooth Thermal Printer</small>
+                    </div>
+                </div>
+                <i class="fa-solid fa-chevron-right text-white"></i>
             </div>
         </div>
     </div>

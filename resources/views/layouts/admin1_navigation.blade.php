@@ -42,9 +42,12 @@
         </a>
     </li>
     {{-- @role('Super Admin|Admin|Tabwater Staff') --}}
+    @php
+        $invoicesOpen = $is('invoice.*', 'admin.owepaper.*', 'tabwater.adjustments.*', 'usermeter_infos.*', 'tabwater.members.*');
+    @endphp
     <li class="nav-item">
-        <a data-bs-toggle="collapse" href="#invoices" class="nav-link collapsed" aria-controls="invoices"
-            role="button" aria-expanded="false">
+        <a data-bs-toggle="collapse" href="#invoices" class="nav-link {{ $invoicesOpen ? 'active' : 'collapsed' }}" aria-controls="invoices"
+            role="button" aria-expanded="{{ $invoicesOpen ? 'true' : 'false' }}">
             <div
                 class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center d-flex align-items-center justify-content-center  me-2">
                 <svg width="12px" height="12px" viewBox="0 0 42 42" version="1.1" xmlns="http://www.w3.org/2000/svg"
@@ -68,7 +71,7 @@
             </div>
             <span class="nav-link-text ms-1">จัดการใบแจ้งหนี้</span>
         </a>
-        <div class="collapse" id="invoices" style="">
+        <div class="collapse {{ $invoicesOpen ? 'show' : '' }}" id="invoices" style="">
             <ul class="nav ms-4 ps-3">
 
                 <li class="nav-item  ">
@@ -83,14 +86,25 @@
                         <span class="sidenav-normal">ออกใบแจ้งเตือนค้างชำระหนี้ </span>
                     </a>
                 </li>
-
-
-                <li class="nav-item  hidden">
-                    <a href="{{ url('cutmeter') }}" class="nav-link @yield('nav-cutmeter')">
-                        ตัดมิเตอร์
-
+                <li class="nav-item">
+                    <a href="{{ route('tabwater.members.index') }}" class="nav-link {{ request()->routeIs('tabwater.members.*', 'usermeter_infos.*') ? 'active text-primary font-weight-bold' : '' }}">
+                        <span class="sidenav-mini-icon"> ED </span>
+                        <span class="sidenav-normal">ขอแก้ไขเลขมิเตอร์ / ประวัติบิล </span>
                     </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('tabwater.adjustments.index') }}" class="nav-link {{ request()->routeIs('tabwater.adjustments.*') ? 'active text-primary font-weight-bold' : '' }}">
+                        <span class="sidenav-mini-icon"> AD </span>
+                        <span class="sidenav-normal">อนุมัติแก้ไขบิล/มิเตอร์ </span>
+                    </a>
+                </li>
 
+
+                <li class="nav-item">
+                    <a href="{{ route('cutmeter.index') }}" class="nav-link {{ request()->routeIs('cutmeter.*') ? 'active text-primary font-weight-bold' : '' }}">
+                        <span class="sidenav-mini-icon"> CT </span>
+                        <span class="sidenav-normal">ตัด / ต่อมิเตอร์น้ำ </span>
+                    </a>
                 </li>
 
 
@@ -99,7 +113,7 @@
     </li>
     <li class="nav-item">
         <a data-bs-toggle="collapse" href="#receipt" class="nav-link collapsed" aria-controls="receipt"
-            role="button" aria-expanded="false">
+            role="button" aria-expanded="true">
             <div
                 class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center d-flex align-items-center justify-content-center  me-2">
                 <svg width="12px" height="12px" viewBox="0 0 42 42" version="1.1" xmlns="http://www.w3.org/2000/svg"
@@ -123,7 +137,7 @@
             </div>
             <span class="nav-link-text ms-1">จัดการใบเสร็จรับเงิน</span>
         </a>
-        <div class="collapse" id="receipt" style="">
+        <div class="collapse show" id="receipt" style="display: block;">
             <ul class="nav ms-4 ps-3">
 
                 <li class="nav-item">
@@ -155,8 +169,8 @@
         </div>
     </li>
     <li class="nav-item">
-        <a data-bs-toggle="collapse" href="#reports" class="nav-link collapsed" aria-controls="reports"
-            role="button" aria-expanded="false">
+        <a data-bs-toggle="collapse" href="#reports" class="nav-link {{ $is('reports.*') ? 'active' : '' }}" aria-controls="reports"
+            role="button" aria-expanded="true">
             <div
                 class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center d-flex align-items-center justify-content-center  me-2">
                 <svg width="12px" height="12px" viewBox="0 0 42 42" version="1.1" xmlns="http://www.w3.org/2000/svg"
@@ -180,7 +194,7 @@
             </div>
             <span class="nav-link-text ms-1">รายงาน</span>
         </a>
-        <div class="collapse" id="reports" style="">
+        <div class="collapse show" id="reports" style="display: block;">
             <ul class="nav ms-4 ps-3">
 
                 <li class="nav-item  ">
@@ -224,66 +238,6 @@
         </div>
     </li>
 
-    <li class="nav-item">
-        <a data-bs-toggle="collapse" href="#tabwater_production" class="nav-link collapsed" aria-controls="tabwater_production"
-            role="button" aria-expanded="false">
-            <div
-                class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center d-flex align-items-center justify-content-center  me-2">
-                <svg width="12px" height="12px" viewBox="0 0 42 42" version="1.1" xmlns="http://www.w3.org/2000/svg"
-                    xmlns:xlink="http://www.w3.org/1999/xlink">
-                    <title>office</title>
-                    <g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
-                        <g transform="translate(-1869.000000, -293.000000)" fill="#FFFFFF" fill-rule="nonzero">
-                            <g transform="translate(1716.000000, 291.000000)">
-                                <g id="office" transform="translate(153.000000, 2.000000)">
-                                    <path class="color-background"
-                                        d="M12.25,17.5 L8.75,17.5 L8.75,1.75 C8.75,0.78225 9.53225,0 10.5,0 L31.5,0 C32.46775,0 33.25,0.78225 33.25,1.75 L33.25,12.25 L29.75,12.25 L29.75,3.5 L12.25,3.5 L12.25,17.5 Z"
-                                        opacity="0.6"></path>
-                                    <path class="color-background"
-                                        d="M40.25,14 L24.5,14 C23.53225,14 22.75,14.78225 22.75,15.75 L22.75,38.5 L19.25,38.5 L19.25,22.75 C19.25,21.78225 18.46775,21 17.5,21 L1.75,21 C0.78225,21 0,21.78225 0,22.75 L0,40.25 C0,41.21775 0.78225,42 1.75,42 L40.25,42 C41.21775,42 42,41.21775 42,40.25 L42,15.75 C42,14.78225 41.21775,14 40.25,14 Z M12.25,36.75 L7,36.75 L7,33.25 L12.25,33.25 L12.25,36.75 Z M12.25,29.75 L7,29.75 L7,26.25 L12.25,26.25 L12.25,29.75 Z M35,36.75 L29.75,36.75 L29.75,33.25 L35,33.25 L35,36.75 Z M35,29.75 L29.75,29.75 L29.75,26.25 L35,26.25 L35,29.75 Z M35,22.75 L29.75,22.75 L29.75,19.25 L35,19.25 L35,22.75 Z">
-                                    </path>
-                                </g>
-                            </g>
-                        </g>
-                    </g>
-                </svg>
-            </div>
-            <span class="nav-link-text ms-1">โรงผลิตน้ำประปา</span>
-        </a>
-        <div class="collapse" id="tabwater_production" style="">
-            <ul class="nav ms-4 ps-3">
-
-                <li class="nav-item  ">
-                    <a class="nav-link {{ $is('tabwater.settings.stations.index') ? 'active' : '' }}"" href="{{ route('tabwater.settings.stations.index') }}">
-                        <span class="sidenav-mini-icon"> P </span>
-                        <span class="sidenav-normal">โรงผลิตน้ำประปา </span>
-                    </a>
-                </li>
-                <li class="nav-item  ">
-                    <a class="nav-link {{ $is('tabwater.settings.devices.index') ? 'active' : '' }}"" href="{{ route('tabwater.settings.devices.index') }}">
-                        <span class="sidenav-mini-icon"> P </span>
-                        <span class="sidenav-normal">อุปกรณ์ผลิตน้ำประปา </span>
-                    </a>
-                </li>
-
-                 <li class="nav-item  ">
-                    <a class="nav-link {{ $is('tabwater.settings.pipe-nodes.index') ? 'active' : '' }}"" href="{{ route('tabwater.settings.pipe-nodes.index') }}">
-                        <span class="sidenav-mini-icon"> P </span>
-                        <span class="sidenav-normal">จุดแยกท่อน้ำประปา </span>
-                    </a>
-                </li>
-
-                <li class="nav-item  ">
-                    <a class="nav-link {{ $is('tabwater.settings.pipelines.index') ? 'active' : '' }}"" href="{{ route('tabwater.settings.pipelines.index') }}">
-                        <span class="sidenav-mini-icon"> P </span>
-                        <span class="sidenav-normal">ตำแหน่งท่อน้ำประปา </span>
-                    </a>
-                </li>
-                <li class="nav-item"><a class="nav-link {{ request()->routeIs('smart_utility.water') ? 'active' : '' }}" href="{{ route('smart_utility.water') }}"><span class="sidenav-mini-icon"> 💧 </span><span class="sidenav-normal">แผนที่ประปา (GIS)</span></a></li>
-              
-            </ul>
-        </div>
-    </li>
     {{-- @endrole --}}
 
     {{-- ========================================== --}}
@@ -306,7 +260,7 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link {{ request()->routeIs('smart_utility.water') ? 'active text-primary font-weight-bold' : '' }}" href="{{ route('smart_utility.water') }}">
+                    <a class="nav-link {{ request()->routeIs('smart_utility.water', 'smart_utility.water_earth') ? 'active text-primary font-weight-bold' : '' }}" href="{{ route('smart_utility.water') }}">
                         <span class="sidenav-mini-icon"> 💧 </span>
                         <span class="sidenav-normal"> ประปา </span>
                     </a>
@@ -420,13 +374,16 @@
             </li>
             <li class="nav-item">
                 <a class="nav-link {{ $is('admin.pricing_types.*') ? 'active' : '' }}" href="{{ route('admin.pricing_types.index') }}">
-                    {{-- <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
-                        <i class="fas fa-credit-card text-dark text-sm"></i>
-                    </div> --}}
                     <span class="nav-link-text ms-1">ประเภทการชำระเงิน</span>
                 </a>
             </li>
         @endif
+            <li class="nav-item">
+                <a class="nav-link {{ request()->routeIs('admin.workflows.*') ? 'active text-primary font-weight-bold' : '' }}" href="{{ route('admin.workflows.index') }}">
+                    <span class="sidenav-mini-icon"> WF </span>
+                    <span class="sidenav-normal"> ตั้งค่าสายงานอนุมัติ </span>
+                </a>
+            </li>
                 <li class="nav-item">
                     <a class="nav-link collapsed  @yield('budgetyear-show') @yield('inv_prd-show') @yield('nav-inv_prd')"
                         data-bs-toggle="collapse" aria-expanded="false" href="#budgetyear">
@@ -486,12 +443,6 @@
                     </a>
                 </li>
                 <li class="nav-item ">
-                    <a class="nav-link {{ request()->routeIs('admin.settings.invoice') ? 'active' : '' }}" href="{{ route('admin.settings.invoice') }}">
-                        <span class="sidenav-mini-icon"> P </span>
-                        <span class="sidenav-normal">ใบแจ้งหนี้/vat </span>
-                    </a>
-                </li>
-                <li class="nav-item ">
                     <a class="nav-link  @yield('nav-excel')" href="{{ route('admin.excel.index') }}">
                         <span class="sidenav-mini-icon"> P </span>
                         <span class="sidenav-normal">Import excel </span>
@@ -503,6 +454,14 @@
         </div>
     </li>
     @endrole
+    <li class="nav-item mt-2">
+        <a class="nav-link" href="{{ route('manual.show', 'tabwater') }}" target="_blank" rel="noopener">
+            <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
+                <i class="fas fa-book-open text-info text-sm"></i>
+            </div>
+            <span class="nav-link-text ms-1">คู่มือการใช้งาน</span>
+        </a>
+    </li>
     <li class="nav-item mt-4">
         <form method="POST" action="{{ route('logout') }}" class="mb-0">
             @csrf

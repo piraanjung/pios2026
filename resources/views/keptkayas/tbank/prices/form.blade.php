@@ -21,7 +21,7 @@
 @endphp
 
 <div class="row">
-    <div class="col-md-6 mb-3">
+    <div class="col-md-4 mb-3">
         <label for="kp_items_idfk" class="form-label">รายการขยะ:</label>
         <select id="kp_items_idfk" name="kp_items_idfk" class="form-select @error('kp_items_idfk') is-invalid @enderror" required>
             <option value="">เลือกรายการขยะ</option>
@@ -36,7 +36,18 @@
         @enderror
     </div>
 
-    <div class="col-md-6 mb-3">
+    <div class="col-md-4 mb-3">
+        <label for="type" class="form-label">ช่องทางการรับซื้อ:</label>
+        <select id="type" name="type" class="form-select @error('type') is-invalid @enderror" required>
+            <option value="tbank" {{ old('type', $price->type ?? 'tbank') === 'tbank' ? 'selected' : '' }}>ธนาคารขยะ (tbank)</option>
+            <option value="tbox" {{ old('type', $price->type ?? 'tbank') === 'tbox' ? 'selected' : '' }}>ตู้ Kiosk (tbox - คิดเป็นขวด)</option>
+        </select>
+        @error('type')
+            <div class="invalid-feedback">{{ $message }}</div>
+        @enderror
+    </div>
+
+    <div class="col-md-4 mb-3">
         <label for="effective_date" class="form-label">วันที่เริ่มมีผล:</label>
         <input type="date" id="effective_date" name="effective_date" class="form-control @error('effective_date') is-invalid @enderror" value="{{ old('effective_date', $price->effective_date ? $price->effective_date->format('Y-m-d') : date('Y-m-d')) }}" required>
         @error('effective_date')

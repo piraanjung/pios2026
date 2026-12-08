@@ -173,7 +173,49 @@
 
                     <hr class="horizontal dark my-4">
 
-                    <!-- 3. ตั้งค่ากองทุนสวัสดิการฌาปนกิจสงเคราะห์ -->
+                    <!-- 3. นโยบายการให้ผลตอบแทนของตู้ Kiosk -->
+                    <h6 class="text-uppercase text-xs font-weight-bolder text-primary mb-3">
+                        <i class="fas fa-robot me-1"></i> 3. นโยบายการให้ผลตอบแทนของตู้ Kiosk อัตโนมัติ (Kiosk Reward Mode)
+                    </h6>
+                    <div class="card bg-gray-100 border-0 p-3 mb-4 rounded-3">
+                        <label class="form-label fw-bold text-dark mb-2">รูปแบบการคำนวณผลตอบแทนเมื่อหย่อนขวดผ่านตู้ Kiosk (ใช้เรทราคาขวดจาก type = tbox)</label>
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <div class="form-check p-3 bg-white rounded-3 border h-100">
+                                    <input class="form-check-input ms-0 me-2" type="radio" name="kiosk_reward_mode" id="kioskModeBoth"
+                                        value="both" {{ ($settings['kiosk_reward_mode'] ?? 'both') === 'both' ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold text-dark" for="kioskModeBoth">
+                                        ให้ทั้ง เงิน + แต้ม
+                                    </label>
+                                    <small class="d-block text-xs text-secondary mt-1">สะสมทั้งเงินสดเข้าสมุดและแต้มสะสมตามเรทตาราง Kiosk</small>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="form-check p-3 bg-white rounded-3 border h-100">
+                                    <input class="form-check-input ms-0 me-2" type="radio" name="kiosk_reward_mode" id="kioskModeCash"
+                                        value="cash_only" {{ ($settings['kiosk_reward_mode'] ?? 'both') === 'cash_only' ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold text-success" for="kioskModeCash">
+                                        เฉพาะเงิน (Cash Only)
+                                    </label>
+                                    <small class="d-block text-xs text-secondary mt-1">คำนวณเฉพาะยอดเงินบาทตามเรทขวด (ไม่บวกแต้ม)</small>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="form-check p-3 bg-white rounded-3 border h-100">
+                                    <input class="form-check-input ms-0 me-2" type="radio" name="kiosk_reward_mode" id="kioskModePoints"
+                                        value="points_only" {{ ($settings['kiosk_reward_mode'] ?? 'both') === 'points_only' ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold text-warning" for="kioskModePoints">
+                                        เฉพาะแต้ม (Points Only)
+                                    </label>
+                                    <small class="d-block text-xs text-secondary mt-1">คำนวณเฉพาะแต้มสะสมตามเรทขวด (ยอดเงินเป็น 0.00)</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr class="horizontal dark my-4">
+
+                    <!-- 4. ตั้งค่ากองทุนสวัสดิการฌาปนกิจสงเคราะห์ -->
                     <h6 class="text-uppercase text-xs font-weight-bolder text-primary mb-3">
                         <i class="fas fa-ribbon me-1"></i> 4. นโยบายกองทุนสวัสดิการฌาปนกิจสงเคราะห์ (Welfare Policy)
                     </h6>

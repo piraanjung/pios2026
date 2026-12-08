@@ -1,0 +1,13 @@
+{
+  "appId": "com.envsogo.staff",
+  "appName": "Envsogo Staff",
+  "webDir": "www",
+  "server": {
+    "url": "https://fbfd-1-46-19-173.ngrok-free.app/acc",
+    "cleartext": true,
+    "androidScheme": "http"
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

@@ -1,157 +1,41 @@
 @extends('layouts.admin1')
 
 @section('content')
-<div class="container-fluid pt-4">
+<div class="container-fluid pt-4 pb-5">
     @include('admin.settings.organization_registry')
-    @if(!$legacySettingsAvailable)
-        <div class="alert alert-info">บันทึกทะเบียนองค์กรได้ตามปกติ แต่ส่วนตั้งค่า legacy ถูกซ่อนเพราะไม่พบตาราง settings</div>
-    @endif
 </div>
 
-@if($legacySettingsAvailable)
-<form method="post" action="{{ route('admin.settings.create_and_update') }}" enctype="multipart/form-data">
-    @csrf
-    <div class="container-fluid my-3 py-3">
-        <div class="row mb-5">
-            <div class="col-lg-3">
-                <div class="card position-sticky top-1">
-                    <?php $arrs = [['id' => 'org_info', 'text' => 'ชื่อหน่วยองค์กรและหน่วยงาน'], ['id' => 'logo', 'text' => 'ตราสัญลักษณ์'], ['id' => 'address', 'text' => 'ที่อยู่'], ['id' => 'sign', 'text' => 'ลายเซ็นต์'], ['id' => 'meter_code', 'text' => 'รหัสเลขมิเตอร์'], ['id' => 'inv_period', 'text' => 'เกี่ยวกับใบแจ้งหนี้']];
-                    ?>
-                    <ul class="nav flex-column bg-white border-radius-lg p-3">
-                        @foreach ($arrs as $arr)
-                            <li class="nav-item">
-                                <a class="nav-link text-body" data-scroll="" href="#{{ $arr['id'] }}">
-                                    <div class="icon me-2">
-                                        <svg class="text-dark mb-1" width="16px" height="16px" viewBox="0 0 40 40"
-                                            version="1.1" xmlns="http://www.w3.org/2000/svg"
-                                            xmlns:xlink="http://www.w3.org/1999/xlink">
-                                            <title>spaceship</title>
-                                            <g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
-                                                <g transform="translate(-1720.000000, -592.000000)" fill="#FFFFFF"
-                                                    fill-rule="nonzero">
-                                                    <g transform="translate(1716.000000, 291.000000)">
-                                                        <g transform="translate(4.000000, 301.000000)">
-                                                            <path class="color-background"
-                                                                d="M39.3,0.706666667 C38.9660984,0.370464027 38.5048767,0.192278529 38.0316667,0.216666667 C14.6516667,1.43666667 6.015,22.2633333 5.93166667,22.4733333 C5.68236407,23.0926189 5.82664679,23.8009159 6.29833333,24.2733333 L15.7266667,33.7016667 C16.2013871,34.1756798 16.9140329,34.3188658 17.535,34.065 C17.7433333,33.98 38.4583333,25.2466667 39.7816667,1.97666667 C39.8087196,1.50414529 39.6335979,1.04240574 39.3,0.706666667 Z M25.69,19.0233333 C24.7367525,19.9768687 23.3029475,20.2622391 22.0572426,19.7463614 C20.8115377,19.2304837 19.9992882,18.0149658 19.9992882,16.6666667 C19.9992882,15.3183676 20.8115377,14.1028496 22.0572426,13.5869719 C23.3029475,13.0710943 24.7367525,13.3564646 25.69,14.31 C26.9912731,15.6116662 26.9912731,17.7216672 25.69,19.0233333 L25.69,19.0233333 Z">
-                                                            </path>
-                                                            <path class="color-background"
-                                                                d="M1.855,31.4066667 C3.05106558,30.2024182 4.79973884,29.7296005 6.43969145,30.1670277 C8.07964407,30.6044549 9.36054508,31.8853559 9.7979723,33.5253085 C10.2353995,35.1652612 9.76258177,36.9139344 8.55833333,38.11 C6.70666667,39.9616667 0,40 0,40 C0,40 0,33.2566667 1.855,31.4066667 Z">
-                                                            </path>
-                                                            <path class="color-background"
-                                                                d="M17.2616667,3.90166667 C12.4943643,3.07192755 7.62174065,4.61673894 4.20333333,8.04166667 C3.31200265,8.94126033 2.53706177,9.94913142 1.89666667,11.0416667 C1.5109569,11.6966059 1.61721591,12.5295394 2.155,13.0666667 L5.47,16.3833333 C8.55036617,11.4946947 12.5559074,7.25476565 17.2616667,3.90166667 L17.2616667,3.90166667 Z"
-                                                                opacity="0.598539807"></path>
-                                                            <path class="color-background"
-                                                                d="M36.0983333,22.7383333 C36.9280725,27.5056357 35.3832611,32.3782594 31.9583333,35.7966667 C31.0587397,36.6879974 30.0508686,37.4629382 28.9583333,38.1033333 C28.3033941,38.4890431 27.4704606,38.3827841 26.9333333,37.845 L23.6166667,34.53 C28.5053053,31.4496338 32.7452344,27.4440926 36.0983333,22.7383333 L36.0983333,22.7383333 Z"
-                                                                opacity="0.598539807"></path>
-                                                        </g>
-                                                    </g>
-                                                </g>
-                                            </g>
-                                        </svg>
-                                    </div>
-                                    <span class="text-sm">{{ $arr['text'] }}</span>
-                                </a>
-                            </li>
-                        @endforeach
-
-                    </ul>
-                </div>
+{{-- Modal เพิ่มตำแหน่ง (Role) ใหม่แบบรวดเร็วโดยไม่รีเฟรชหน้า --}}
+<div class="modal fade" id="quickAddRoleModal" tabindex="-1" aria-labelledby="quickAddRoleModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold" id="quickAddRoleModalLabel"><i class="fas fa-user-tag me-1 text-primary"></i> เพิ่มตำแหน่งใหม่ในระบบ (Role)</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
             </div>
-            <div class="col-lg-9 mt-lg-0 mt-4">
-
-                <div class="card card-body" id="profile">
-                    <div class="row justify-content-center align-items-center">
-                        <div class="col-sm-auto col-4">
-                            <div class="avatar avatar-xl position-relative">
-                                <img src="{{ asset('soft-ui/assets/img/bruce-mars.jpg') }}" alt="bruce"
-                                    class="w-100 border-radius-lg shadow-sm">
-                            </div>
-                        </div>
-                        <div class="col-sm-auto col-8 my-auto">
-                            <div class="h-100">
-                                <h5 class="mb-1 font-weight-bolder">
-                                    {{-- Alec Thompson --}}
-                                </h5>
-                                <p class="mb-0 font-weight-bold text-sm">
-                                    {{-- CEO / Co-Founder --}}
-                                </p>
-                            </div>
-                        </div>
-                        <div class="col-sm-auto ms-sm-auto mt-sm-0 mt-3 d-flex">
-                                <input type="submit" class="btn btn-success" value="บันทึกข้อมูล">
-                        </div>
+            <form id="quickAddRoleForm">
+                <div class="modal-body">
+                    <label class="form-label small fw-bold" for="quickRoleNameInput">ชื่อตำแหน่ง (Role)</label>
+                    <input type="text" class="form-control" id="quickRoleNameInput" placeholder="เช่น นายก อบต., ปลัด อบต., รองนายก" required maxlength="100">
+                    <div id="quickRoleFeedback" class="small mt-2 d-none"></div>
+                    <div class="form-text mt-2">
+                        เมื่อสร้างตำแหน่งแล้ว สามารถเลือกใช้ทั้งในหน้าตั้งค่าองค์กรนี้และในระบบสายอนุมัติ (Workflow) ได้ทันที
                     </div>
                 </div>
-
-                <div class="card mt-4" id="{{ $arrs[0]['id'] }}">
-                    <div class="card-header">
-                        <h5>{{ $arrs[0]['text'] }}</h5>
-                    </div>
-                    <div class="card-body pt-0">
-                        <div class="row">
-                            <div class="col-12">
-                                @include('admin.settings.organization_name')
-                            </div>
-                        </div>
-                    </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light btn-sm mb-0" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary btn-sm mb-0" id="btnSaveQuickRole">
+                        <i class="fas fa-save me-1"></i> บันทึกตำแหน่ง
+                    </button>
                 </div>
-
-                <div class="card mt-4" id="{{ $arrs[1]['id'] }}">
-                    <div class="card-header">
-                        <h5>{{ $arrs[1]['text'] }}</h5>
-                    </div>
-                    <div class="card-body pt-0">
-                        @include('admin.settings.logo')
-                    </div>
-                </div>
-
-                <div class="card mt-4" id="{{ $arrs[2]['id'] }}">
-                    <div class="card-header d-flex">
-                        <h5 class="mb-0">{{ $arrs[2]['text'] }}</h5>
-                    </div>
-                    <div class="card-body">
-                        @include('admin.settings.address')
-                    </div>
-                </div>
-
-                <div class="card mt-4" id="{{ $arrs[3]['id'] }}">
-                    <div class="card-header">
-                        <h5>{{ $arrs[3]['text'] }}</h5>
-                    </div>
-                    <div class="card-body pt-0">
-                        {{-- ลายเซ็นต์ --}}
-                        @include('admin.settings.sign')
-                    </div>
-                </div>
-
-                <div class="card mt-4" id="{{ $arrs[4]['id'] }}">
-                    <div class="card-header">
-                        <h5>{{ $arrs[4]['text'] }}</h5>
-                    </div>
-                    <div class="card-body pt-0">
-                        {{-- เลขมิเตอร์ --}}
-                        @include('admin.settings.invoice.meternumber')
-                    </div>
-                </div>
-
-                <div class="card mt-4" id="{{ $arrs[5]['id'] }}">
-                    <div class="card-header pb-3">
-                        <h5>{{ $arrs[5]['text'] }}</h5>
-                    </div>
-                    <div class="card-body pt-0">
-                        {{-- ใบแจ้งหนี้ --}}
-                        @include('admin.settings.invoice.inv_period')
-                    </div>
-                </div>
-            </div>
+            </form>
         </div>
-
     </div>
-</form>
-@endif
+</div>
 @endsection
 
 @section('script')
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script>
         (() => {
             const province = document.getElementById('org_province_id_fk');
@@ -161,6 +45,7 @@
             const optionsUrl = "{{ route('admin.settings.organization.location_options') }}";
 
             async function reloadOptions(select, type, parentId, placeholder, labelKey) {
+                if (!select) return;
                 select.replaceChildren(new Option(placeholder, ''));
                 if (!parentId) return;
                 const params = new URLSearchParams({ type, parent_id: parentId });
@@ -179,77 +64,352 @@
                 await reloadOptions(zone, 'zones', '', 'เลือกโซน', 'zone_name');
             });
             tambon?.addEventListener('change', () => reloadOptions(zone, 'zones', tambon.value, 'เลือกโซน', 'zone_name'));
-        })();
 
-        function preview(id) {
-            console.log('preview', id)
-            $(`#img_name${id}`).val(1)
+            // Live file image preview for org logo / QR / head licenses
+            document.querySelectorAll('.org-file-preview-input').forEach(input => {
+                input.addEventListener('change', () => {
+                    const key = input.dataset.previewTarget;
+                    const imgEl = document.getElementById(`preview_img_${key}`);
+                    const emptyEl = document.getElementById(`preview_empty_${key}`);
+                    const file = input.files?.[0];
+                    if (!file || !imgEl) return;
 
-            $(`#frame${id}`).attr('src', URL.createObjectURL(event.target.files[0]));
-            if (id == 0) {
-                $('#logo_change_image').val(1)
+                    if (file.type === 'application/pdf') {
+                        imgEl.style.display = 'none';
+                        if (emptyEl) {
+                            emptyEl.style.display = 'block';
+                            emptyEl.innerHTML = `<i class="fas fa-file-pdf fa-3x text-danger mb-2 d-block"></i><span class="small fw-bold text-danger">เลือกไฟล์ใหม่: ${file.name}</span>`;
+                        }
+                        return;
+                    }
+
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                        imgEl.src = ev.target.result;
+                        imgEl.style.display = 'block';
+                        if (emptyEl) emptyEl.style.display = 'none';
+                    };
+                    reader.readAsDataURL(file);
+                });
+            });
+
+            // Bank QR Format toggle + Live payload & QR code preview
+            const qrTypeEl = document.getElementById('payment_qr_type');
+            const qrIdEl = document.getElementById('payment_qr_id');
+            const qrFmtEl = document.getElementById('payment_qr_format');
+            const ref1El = document.getElementById('payment_qr_ref1_source');
+            const ref2El = document.getElementById('payment_qr_ref2_source');
+            const refPadEl = document.getElementById('payment_qr_ref_pad');
+            const orgCodeEl = document.getElementById('org_code');
+            const bankBox = document.getElementById('bankFormatConfigBox');
+            const qrPreviewBox = document.getElementById('bankQrPreviewBox');
+            const qrPayloadText = document.getElementById('bankQrPayloadText');
+
+            const sampleMap = {
+                meter_id: '105',
+                meternumber: 'TW00105',
+                user_id: '88',
+                id_card: '1409900123456',
+                invoice_id: '2048',
+                acc_trans_id_fk: '912',
+                inv_no: '6900045',
+                inv_period_id: '12'
+            };
+
+            function renderBankQrPreview() {
+                if (!qrTypeEl || !bankBox) return;
+                const isBankFmt = qrTypeEl.value === 'bank_format';
+                bankBox.style.display = isBankFmt ? 'block' : 'none';
+                if (!isBankFmt) return;
+
+                const rawId = (qrIdEl?.value || '099400035262000').trim();
+                const billerId = rawId.replace(/\D+/g, '') || rawId;
+                const padWidth = Math.max(0, Math.min(32, parseInt(refPadEl?.value || '18', 10) || 0));
+                const orgCode = orgCodeEl?.value || 'ORG01';
+
+                const rawR1 = ref1El?.value === 'org_code' ? orgCode : (sampleMap[ref1El?.value || 'meter_id'] || '105');
+                const rawR2 = ref2El?.value === 'org_code' ? orgCode : (sampleMap[ref2El?.value || 'invoice_id'] || '2048');
+
+                const ref1 = padWidth > 0 ? rawR1.padStart(padWidth, '0') : rawR1;
+                const ref2 = padWidth > 0 ? rawR2.padStart(padWidth, '0') : rawR2;
+                const amountSatang = '25000';
+                const amountDecimal = '250.00';
+                const amountPad10 = amountSatang.padStart(10, '0');
+
+                const rawTpl = (qrFmtEl?.value || '|{biller_id}\n{ref1}\n{ref2}\n{amount_satang}');
+                const payload = rawTpl
+                    .replace(/\\r\\n/g, '\r\n')
+                    .replace(/\\n/g, '\n')
+                    .replace(/\{biller_id\}/g, billerId)
+                    .replace(/\{ref1\}/g, ref1)
+                    .replace(/\{ref2\}/g, ref2)
+                    .replace(/\{ref1_raw\}/g, rawR1)
+                    .replace(/\{ref2_raw\}/g, rawR2)
+                    .replace(/\{amount_satang\}/g, amountSatang)
+                    .replace(/\{amount\}/g, amountDecimal)
+                    .replace(/\{amount_pad10\}/g, amountPad10)
+                    .replace(/\{org_code\}/g, orgCode);
+
+                if (qrPayloadText) qrPayloadText.textContent = payload;
+                if (qrPreviewBox && typeof QRCode !== 'undefined') {
+                    qrPreviewBox.innerHTML = '';
+                    try {
+                        new QRCode(qrPreviewBox, {
+                            text: payload,
+                            width: 128,
+                            height: 128,
+                            correctLevel: QRCode.CorrectLevel.M
+                        });
+                    } catch (_) {
+                        qrPreviewBox.innerHTML = '<span class="text-danger small">ไม่สามารถสร้าง QR ตัวอย่างได้</span>';
+                    }
+                }
             }
-        }
 
-        function previewforsign(id) {
-            console.log('preview', id)
-            $(`#img_name${id}`).val(1)
+            window.insertQrToken = function (token) {
+                if (!qrFmtEl) return;
+                const start = qrFmtEl.selectionStart ?? qrFmtEl.value.length;
+                const end = qrFmtEl.selectionEnd ?? qrFmtEl.value.length;
+                qrFmtEl.value = qrFmtEl.value.slice(0, start) + token + qrFmtEl.value.slice(end);
+                qrFmtEl.focus();
+                qrFmtEl.selectionStart = qrFmtEl.selectionEnd = start + token.length;
+                renderBankQrPreview();
+            };
 
-            $(`#frameforsign${id}`).attr('src', URL.createObjectURL(event.target.files[0]));
-            if (id == 0) {
-                $('#logo_change_image').val(1)
+            window.applyBankQrPreset = function (preset) {
+                if (!qrFmtEl) return;
+                qrFmtEl.value = preset === 'compact'
+                    ? '|{biller_id}{ref1}{ref2}{amount_pad10}'
+                    : '|{biller_id}\n{ref1}\n{ref2}\n{amount_satang}';
+                renderBankQrPreview();
+            };
+
+            [qrTypeEl, qrIdEl, qrFmtEl, ref1El, ref2El, refPadEl, orgCodeEl].forEach(el => {
+                el?.addEventListener('input', renderBankQrPreview);
+                el?.addEventListener('change', renderBankQrPreview);
+            });
+            renderBankQrPreview();
+
+            // Dynamic Signatory Cards (Role + User + Inline Signature Upload)
+            const signatoriesContainer = document.getElementById('signatoriesContainer');
+            const btnAddSignatoryRow = document.getElementById('btnAddSignatoryRow');
+            @php
+                $rolesPayload = $roles->map(fn($r) => ['id' => $r->id, 'name' => $r->name])->values();
+                $staffPayload = $staffUsers->map(function ($u) {
+                    $fullName = trim(($u->prefix ?? '') . ($u->firstname ?? '') . ' ' . ($u->lastname ?? ''));
+                    $uRoles = $u->roles->pluck('name')->implode(', ');
+                    return [
+                        'id' => $u->id,
+                        'label' => ($fullName !== '' ? $fullName : $u->username) . " ({$u->username})" . ($uRoles !== '' ? " [{$uRoles}]" : ''),
+                        'signature' => $u->signature_img ?? '',
+                    ];
+                })->values();
+            @endphp
+            const rolesListData = @json($rolesPayload);
+            const staffListData = @json($staffPayload);
+            const assetBaseUrl = "{{ rtrim(asset(''), '/') }}/";
+            let nextSignatoryIdx = {{ max(count($signatories), 0) }};
+
+            function escapeHtml(str) {
+                return String(str ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
             }
-        }
 
-        let preview_count = 0;
-        $(document).on('click', '.append_sign_form_btn', () => {
-            let text = `
-                <div class="card bg-gradient-secondary mb-2" id="form${preview_count}">
-                    <div class="card-body">
-                        <div class="mb-3 row" >
-                            <div class="col-sm-1  trash_div" onclick="del('${preview_count}')">
-                                <label for="organize_address" class="col-form-label ">&nbsp;</label>
-                                <i class="fas fa-trash-alt text-danger form-control"></i>
-                            </div>
-                            <div class="col-sm-6 row">
-                                <div class="col-md-12">
-                                    <label for="organize_address" class=" col-form-label">ชื่อ-สกุล</label>
-                                        <input type="text" class="form-control" name="new_sign[${preview_count}][name]" id="new_sign${preview_count}">
-                                </div>
-                                <div class="col-md-12">
-                                    <label for="organize_address" class=" col-form-label">ตำแหน่ง</label>
-                                        <input type="text" class="form-control" name="new_sign[${preview_count}][position]">
-                                </div>
-                            </div>
-                            <div class="col-sm-5">
-                                <img id="frameforsign${preview_count}" src="" class="mb-2" width="200px" />
-                                <input type="hidden" name="new_sign[${preview_count}][img_name]" id="img_name${preview_count}" value="${preview_count}">
-                                <label for="organize_address" class="col-sm-2 col-form-label">&nbsp;</label>
+            function renumberSignatories() {
+                if (!signatoriesContainer) return;
+                signatoriesContainer.querySelectorAll('.signatory-item-card').forEach((card, i) => {
+                    const badge = card.querySelector('.signatory-order-badge');
+                    if (badge) badge.textContent = `ลำดับที่ ${i + 1}`;
+                });
+            }
 
-                                <input type="file" onchange="previewforsign(${preview_count})" class="form-control filenames" style="" name="new_sign_file[${preview_count}]">
+            function bindSignatoryCardEvents(card) {
+                if (!card) return;
+                const roleSelect = card.querySelector('.signatory-role-select');
+                const titleInput = card.querySelector('.signatory-title-input');
+                const userSelect = card.querySelector('.signatory-user-select');
+                const fileInput = card.querySelector('.signatory-file-input');
+                const existingInput = card.querySelector('.signatory-existing-input');
+                const previewImg = card.querySelector('.signatory-preview-img');
+                const previewEmpty = card.querySelector('.signatory-preview-empty');
+                const removeBtn = card.querySelector('.btn-remove-signatory');
+
+                roleSelect?.addEventListener('change', () => {
+                    const selectedOpt = roleSelect.options[roleSelect.selectedIndex];
+                    const roleName = selectedOpt?.dataset?.roleName || selectedOpt?.textContent?.trim() || '';
+                    if (roleSelect.value && titleInput && titleInput.value.trim() === '') {
+                        titleInput.value = roleName;
+                    }
+                });
+
+                userSelect?.addEventListener('change', () => {
+                    const opt = userSelect.options[userSelect.selectedIndex];
+                    const userSig = opt?.dataset?.signature || '';
+                    if (userSig && (!fileInput?.files?.length) && existingInput && !existingInput.value) {
+                        existingInput.value = userSig;
+                        const fullUrl = assetBaseUrl + userSig.replace(/^\/+/, '');
+                        if (userSig.toLowerCase().endsWith('.pdf')) {
+                            if (previewImg) previewImg.style.display = 'none';
+                            if (previewEmpty) {
+                                previewEmpty.style.display = 'block';
+                                previewEmpty.className = 'text-danger signatory-preview-empty';
+                                previewEmpty.innerHTML = '<i class="fas fa-file-pdf fa-2x mb-1 d-block"></i><span class="small fw-bold">ไฟล์ PDF เดิมของเจ้าหน้าที่</span>';
+                            }
+                        } else if (previewImg) {
+                            previewImg.src = fullUrl;
+                            previewImg.style.display = 'block';
+                            if (previewEmpty) previewEmpty.style.display = 'none';
+                        }
+                    }
+                });
+
+                fileInput?.addEventListener('change', () => {
+                    const file = fileInput.files?.[0];
+                    if (!file || !previewImg) return;
+
+                    if (file.type === 'application/pdf') {
+                        previewImg.style.display = 'none';
+                        if (previewEmpty) {
+                            previewEmpty.style.display = 'block';
+                            previewEmpty.className = 'text-danger signatory-preview-empty';
+                            previewEmpty.innerHTML = `<i class="fas fa-file-pdf fa-2x mb-1 d-block"></i><span class="small fw-bold">เลือกไฟล์ใหม่: ${escapeHtml(file.name)}</span>`;
+                        }
+                        return;
+                    }
+
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                        previewImg.src = ev.target.result;
+                        previewImg.style.display = 'block';
+                        if (previewEmpty) previewEmpty.style.display = 'none';
+                    };
+                    reader.readAsDataURL(file);
+                });
+
+                removeBtn?.addEventListener('click', () => {
+                    card.remove();
+                    renumberSignatories();
+                });
+            }
+
+            signatoriesContainer?.querySelectorAll('.signatory-item-card').forEach(bindSignatoryCardEvents);
+
+            btnAddSignatoryRow?.addEventListener('click', () => {
+                if (!signatoriesContainer) return;
+                const idx = nextSignatoryIdx++;
+                const roleOpts = ['<option value="">-- เลือกตำแหน่ง (Role) --</option>']
+                    .concat(rolesListData.map(r => `<option value="${r.id}" data-role-name="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`))
+                    .join('');
+                const staffOpts = ['<option value="">-- เลือกเจ้าหน้าที่ --</option>']
+                    .concat(staffListData.map(u => `<option value="${u.id}" data-signature="${escapeHtml(u.signature)}">${escapeHtml(u.label)}</option>`))
+                    .join('');
+
+                const wrapper = document.createElement('div');
+                wrapper.className = 'col-12 col-xl-6 signatory-item-card';
+                wrapper.dataset.index = String(idx);
+                wrapper.innerHTML = `
+                    <div class="card border shadow-none h-100 bg-light bg-opacity-25">
+                        <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center border-bottom">
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 signatory-order-badge"></span>
+                            <button type="button" class="btn btn-xs btn-outline-danger mb-0 btn-remove-signatory" title="ลบรายการนี้">
+                                <i class="fas fa-trash-alt me-1"></i> ลบ
+                            </button>
+                        </div>
+                        <div class="card-body p-3">
+                            <input type="hidden" name="signatories[${idx}][position_key]" value="custom_${idx + 1}">
+                            <input type="hidden" class="signatory-existing-input" name="signatories[${idx}][existing_signature]" value="">
+                            <div class="row g-2 align-items-start">
+                                <div class="col-md-7">
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-bold mb-1">ตำแหน่งในระบบ (Role)</label>
+                                        <select class="form-select form-select-sm signatory-role-select" name="signatories[${idx}][role_id]">${roleOpts}</select>
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-bold mb-1">ชื่อตำแหน่งแสดงบนเอกสาร</label>
+                                        <input type="text" class="form-control form-control-sm signatory-title-input" name="signatories[${idx}][position_title]" placeholder="เช่น นายก อบต., หัวหน้าฝ่ายบริการ" maxlength="191">
+                                    </div>
+                                    <div>
+                                        <label class="form-label small fw-bold mb-1">เจ้าหน้าที่ผู้รับผิดชอบ (จากระบบ)</label>
+                                        <select class="form-select form-select-sm signatory-user-select" name="signatories[${idx}][user_id]">${staffOpts}</select>
+                                    </div>
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label small fw-bold mb-1">ลายเซ็น / เอกสารประจำตัว</label>
+                                    <div class="border rounded-3 bg-white d-flex flex-column align-items-center justify-content-center p-2 mb-2 text-center signatory-preview-box" style="min-height: 112px;">
+                                        <img src="" alt="ลายเซ็น" class="img-fluid rounded signatory-preview-img" style="max-height: 92px; object-fit: contain; display:none;">
+                                        <div class="text-muted small signatory-preview-empty">
+                                            <i class="fas fa-signature fa-2x mb-1 d-block opacity-50"></i>
+                                            ยังไม่มีลายเซ็น
+                                        </div>
+                                    </div>
+                                    <input type="file" class="form-control form-control-sm signatory-file-input" name="signatories[${idx}][signature_file]" accept="image/*,.pdf">
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
+                `;
+                signatoriesContainer.appendChild(wrapper);
+                bindSignatoryCardEvents(wrapper);
+                renumberSignatories();
+            });
 
-            `;
-            $('#preview_count').val(preview_count)
-            $('#append_sign_form').append(text)
-            preview_count = preview_count + 1;
-        });
+            // Quick Add Role AJAX
+            const quickAddRoleForm = document.getElementById('quickAddRoleForm');
+            const quickRoleNameInput = document.getElementById('quickRoleNameInput');
+            const quickRoleFeedback = document.getElementById('quickRoleFeedback');
+            const quickRoleModalEl = document.getElementById('quickAddRoleModal');
+            const quickRoleUrl = "{{ route('admin.settings.roles.quick_store') }}";
 
-        $('#logo_old_image_name').change(() => {
-            alert()
-        })
+            quickAddRoleForm?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                if (!quickRoleNameInput) return;
+                const roleName = quickRoleNameInput.value.trim();
+                if (!roleName) return;
 
+                quickRoleFeedback?.classList.add('d-none');
+                try {
+                    const res = await fetch(quickRoleUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': "{{ csrf_token() }}"
+                        },
+                        body: JSON.stringify({ name: roleName })
+                    });
+                    const payload = await res.json();
+                    if (!res.ok) {
+                        const msg = payload?.errors?.name?.[0] || payload?.message || 'ไม่สามารถเพิ่มตำแหน่งได้';
+                        if (quickRoleFeedback) {
+                            quickRoleFeedback.className = 'small mt-2 text-danger';
+                            quickRoleFeedback.textContent = msg;
+                            quickRoleFeedback.classList.remove('d-none');
+                        }
+                        return;
+                    }
 
-        function del(id) {
-            let c = confirm("Are you sure?")
-            if(c){
-                $(`#form${id}`).remove()
-            }else{
-                return false;
-            }
-        }
+                    rolesListData.push({ id: payload.id, name: payload.name });
+                    document.querySelectorAll('.signatory-role-select').forEach(sel => {
+                        const opt = new Option(payload.name, payload.id);
+                        opt.dataset.roleName = payload.name;
+                        sel.add(opt);
+                    });
+
+                    quickRoleNameInput.value = '';
+                    if (typeof bootstrap !== 'undefined' && quickRoleModalEl) {
+                        bootstrap.Modal.getInstance(quickRoleModalEl)?.hide();
+                    }
+                } catch (_) {
+                    if (quickRoleFeedback) {
+                        quickRoleFeedback.className = 'small mt-2 text-danger';
+                        quickRoleFeedback.textContent = 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์';
+                        quickRoleFeedback.classList.remove('d-none');
+                    }
+                }
+            });
+        })();
     </script>
 @endsection

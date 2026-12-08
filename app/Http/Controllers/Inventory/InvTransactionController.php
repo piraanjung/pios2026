@@ -101,37 +101,51 @@ class InvTransactionController extends Controller
         $count = InvTransaction::whereDate('created_at', today())->count() + 1;
         $refNo = 'WD-MULTI-' . $date . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
 
+        $orgId = Auth::user()->org_id_fk ?? 1;
         $firstApprover = null;
         $approveStep = null;
-        
-        // 1. สร้าง Workflow การอนุมัติ (ใช้วิธีดึงจาก Item แรกหรือเช็คตามหมวดหมู่)
+        $workflowIdsCreated = [];
+        $itemWorkflowMap = [];
+
+        // 1. สร้าง Workflow การอนุมัติแยกตามหมวดหมู่ของแต่ละพัสดุ (ไม่ซ้ำ workflow_id)
         foreach ($request->items as $cartItem) {
             $item = InvItem::find($cartItem['item_id']);
-            $approval_workflow = InvCategory::where('id', $item->inv_category_id_fk)
-                ->with('workflow', 'workflow.steps')
-                ->get()->first();
+            if (!$item) {
+                throw new \Exception("ไม่พบข้อมูลพัสดุรหัส #" . $cartItem['item_id']);
+            }
+            $category = InvCategory::where('id', $item->inv_category_id_fk)
+                ->with(['workflow.steps' => fn ($q) => $q->orderBy('step_order', 'asc')])
+                ->first();
 
-            if ($approval_workflow && $approval_workflow->workflow) {
-                foreach ($approval_workflow->workflow->steps as $step) {
-                $approverId = $step->specific_user_id != "" ? $step->specific_user_id : User::Role($step->role_name)->get('id')->pluck('id')[0];
-                if(!$firstApprover){
+            $wf = $category?->workflow;
+            $itemWorkflowMap[$item->id] = $wf?->id;
+
+            if ($wf && !in_array($wf->id, $workflowIdsCreated, true)) {
+                $workflowIdsCreated[] = $wf->id;
+                foreach ($wf->steps as $step) {
+                    $approverId = !empty($step->specific_user_id)
+                        ? $step->specific_user_id
+                        : User::role($step->role_name)->where('org_id_fk', $orgId)->value('id')
+                            ?? User::role($step->role_name)->value('id');
+
+                    if ($approverId && !$firstApprover) {
                         $firstApprover = User::find($approverId);
                         $approveStep = $step;
                     }
-                    InvTransactionApprovals::create([
-                        'ref_no' => $refNo,
-                        'step_order' => $step->step_order,
-                        'approval_workflow_id' =>$step->workflow_id,
-                        'approver_id' => $approverId,
-                        'status' =>  'PENDING',
-                        'action_at' =>  now(),
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
+                    if ($approverId) {
+                        InvTransactionApprovals::create([
+                            'ref_no' => $refNo,
+                            'step_order' => $step->step_order,
+                            'approval_workflow_id' => $step->workflow_id,
+                            'approver_id' => $approverId,
+                            'status' => 'PENDING',
+                            'action_at' => null,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                    }
                 }
             }
-
-            break; // ดึง workflow แค่รอบเดียวเป็นตัวแทนใบเบิกชุดนี้
         }
 
         $firstTransactionId = null;
@@ -141,26 +155,24 @@ class InvTransactionController extends Controller
             $itemId = $cartItem['item_id'];
             $requestedQty = $cartItem['qty'];
 
-            // (ทางเลือก) ตรวจสอบแค่ว่าสต็อกรวมพอให้เบิกไหม เพื่อเตือนตั้งแต่ตอนกดขอเบิก
             $availableItems = InvItemDetail::where('inv_item_id_fk', $itemId)
                 ->where('current_qty', '>', 0)
                 ->get();
             $totalStock = $availableItems->sum('current_qty');
-            
+
             if ($requestedQty > $totalStock) {
                 throw new \Exception("พัสดุบางรายการมีจำนวนในคลังไม่พอให้เบิก (สต็อกรวมไม่เพียงพอ)");
             }
 
-            // บันทึก Transaction แบบยังไม่ตัดสต็อก (เก็บแค่จำนวนที่ขอ)
             $transaction = InvTransaction::create([
-                'org_id_fk' => Auth::user()->org_id_fk ?? 1,
+                'org_id_fk' => $orgId,
                 'requester_id_fk' => Auth::id(),
                 'inv_item_id_fk' => $itemId,
-                'quantity' => $requestedQty, // ใช้จำนวนที่ขอเบิกตรงๆ
+                'quantity' => $requestedQty,
                 'purpose' => $request->purpose,
                 'ref_no' => $refNo,
                 'status' => 'PENDING',
-                'approve_workflow_id_fk' => $approval_workflow->id,
+                'approve_workflow_id_fk' => $itemWorkflowMap[$itemId] ?? null,
                 'transaction_date' => now(),
                 'current_step' => $approveStep->id ?? null
             ]);
@@ -170,11 +182,10 @@ class InvTransactionController extends Controller
             }
         }
 
-        // ส่งเมลหาผู้อนุมัติ (ถ้ามี)
-        if ($firstApprover) {
-            $transactions = InvTransaction::where('ref_no', $refNo)->get();
+        // ส่งเมลหาผู้อนุมัติ (ถ้ามี email)
+        if ($firstApprover && !empty($firstApprover->email) && $approveStep) {
+            $transactions = InvTransaction::with(['item', 'requester'])->where('ref_no', $refNo)->get();
             Mail::to($firstApprover->email)->send(new ApprovalNotificationMail($transactions, $approveStep, $firstApprover));
-            Mail::to("piraanj@gmail.com")->send(new ApprovalNotificationMail($transactions, $approveStep, $firstApprover));
         }
         DB::commit();
 
@@ -213,11 +224,10 @@ public function showByRef($refNo)
         // --- กรณีมีหลาย Workflow ปะปนกันในใบเดียว ---
         foreach ($workflowIds as $wfId) {
             // 1. กรองเฉพาะรายการพัสดุที่เป็นของ Workflow นี้
-             $groupTransactions = $transactions->where('approve_workflow_id_fk', 3);
+            $groupTransactions = $transactions->where('approve_workflow_id_fk', $wfId)->values();
 
-            // 2. ดึงสเต็ปการอนุมัติของ Workflow นี้ (สมมติว่าเก็บบันทึก approvals ผูกกับ ref_no และ workflow หรือดึงจากตาราง workflow steps)
-            // *หมายเหตุ: ถ้าตาราง InvTransactionApprovals ของคุณเก็บ workflow_id ไว้ด้วย ให้ where('approve_workflow_id_fk', $wfId) ด้วยครับ*
-            $approvals = InvTransactionApprovals::with('approver')
+            // 2. ดึงสเต็ปการอนุมัติของ Workflow นี้
+            $approvals = InvTransactionApprovals::with(['approver', 'approval_workflow.steps'])
                 ->where('ref_no', $refNo)
                 ->where('approval_workflow_id', $wfId)
                 ->orderBy('step_order', 'asc')
@@ -227,7 +237,7 @@ public function showByRef($refNo)
 
             $workflowGroups[] = [
                 'workflow_id' => $wfId,
-                'workflow_name' => $groupTransactions->first()->approve_workflow->name ?? 'ไม่ระบุสายอนุมัติ',
+                'workflow_name' => $groupTransactions->first()?->approve_workflow?->name ?? 'ไม่ระบุสายอนุมัติ',
                 'transactions' => $groupTransactions,
                 'approvals' => $approvals,
                 'currentApproval' => $currentApproval,
@@ -236,9 +246,9 @@ public function showByRef($refNo)
     } else {
         // --- กรณี Workflow เดียวกันปกติ (แบบเดิม) ---
         $wfId = $workflowIds->first();
-        $approvals = InvTransactionApprovals::with('approver')
+        $approvals = InvTransactionApprovals::with(['approver', 'approval_workflow.steps'])
             ->where('ref_no', $refNo)
-            ->where('approval_workflow_id', $wfId)
+            ->when($wfId, fn ($q) => $q->where('approval_workflow_id', $wfId))
             ->orderBy('step_order', 'asc')
             ->get();
 
@@ -246,7 +256,7 @@ public function showByRef($refNo)
 
         $workflowGroups[] = [
             'workflow_id' => $wfId,
-            'workflow_name' => $transaction->workflow->name ?? 'ทั่วไป',
+            'workflow_name' => $transaction->approve_workflow->name ?? 'ทั่วไป',
             'transactions' => $transactions,
             'approvals' => $approvals,
             'currentApproval' => $currentApproval,
@@ -747,19 +757,22 @@ public function showByRef($refNo)
 
         if ($nextApproval) {
             // 👉 ถ้ายังมีสเต็ปถัดไป: ส่งอีเมลหาผู้อนุมัติสเต็ปถัดไป
-            if ($nextApproval->approver && $nextApproval->approver->email) {
-                   
+            if ($nextApproval->approver && !empty($nextApproval->approver->email)) {
                 Mail::to($nextApproval->approver->email)
                     ->send(new ApprovalNotificationMail($transactions, $nextApproval, $nextApproval->approver));
             }
         } else {
-            // 👉 ถ้าไม่มีสเต็ปถัดไปแล้ว (หมดแล้ว): อัปเดตสถานะภาพรวมของ Transaction เป็น APPROVED
-            InvTransaction::where('ref_no', $refNo)->update(['status' => 'APPROVED']);
+            // 👉 ถ้าไม่มีสเต็ปถัดไปแล้วใน Workflow นี้: อัปเดตสถานะเป็น APPROVED เมื่อทุก Workflow ใน ref_no อนุมัติครบ
+            InvTransaction::where('ref_no', $refNo)
+                ->where('approve_workflow_id_fk', $request->workflow_id)
+                ->update(['status' => 'APPROVED']);
 
-            // (แนะนำ) ส่งเมลแจ้งผู้ขอเบิก (Requester) ว่าใบเบิกได้รับการอนุมัติเสร็จสิ้นสมบูรณ์
-            $requesterEmail = $transactions->first()->user->email ?? null;
-            if ($requesterEmail) {
-                Mail::to($requesterEmail)->send(new RequestApprovedCompleteMail($transactions));
+            $stillPendingAll = InvTransactionApprovals::where('ref_no', $refNo)->where('status', 'PENDING')->exists();
+            if (!$stillPendingAll) {
+                $requesterEmail = $transactions->first()?->requester?->email;
+                if ($requesterEmail) {
+                    Mail::to($requesterEmail)->send(new RequestApprovedCompleteMail($transactions));
+                }
             }
         }
 
@@ -775,6 +788,7 @@ public function showByRef($refNo)
 
         $currentApproval = InvTransactionApprovals::where('ref_no', $refNo)
             ->where('status', 'PENDING')
+            ->when($request->filled('workflow_id'), fn ($q) => $q->where('approval_workflow_id', $request->workflow_id))
             ->orderBy('step_order', 'asc')
             ->first();
 
@@ -793,12 +807,11 @@ public function showByRef($refNo)
             'action_at' => now(),
         ]);
 
-        // จัดการเปลี่ยนสถานะสเต็ปที่เหลือทั้งหมดที่ยัง PENDING อยู่ ให้เป็น CANCEL (หรือข้ามไป) 
-        // เพื่อไม่ให้ผู้อนุมัติสเต็ปถัดไปค้างสถานะรออนุมัติ
+        // จัดการเปลี่ยนสถานะสเต็ปที่เหลือทั้งหมดที่ยัง PENDING อยู่ ให้เป็น CANCELLED
         InvTransactionApprovals::where('ref_no', $refNo)
             ->where('status', 'PENDING')
             ->update([
-                'status' => 'CANCELLED', // หรือใช้ 'SKIPPED' ตามโครงสร้างฐานข้อมูลของคุณ
+                'status' => 'CANCELLED',
                 'action_at' => now(),
             ]);
 
@@ -807,13 +820,13 @@ public function showByRef($refNo)
 
         // ดึงข้อมูลรายการและผู้ขอเบิก เพื่อส่งอีเมลแจ้งว่าเอกสารถูก Reject
         $transactions = InvTransaction::where('ref_no', $refNo)
-            ->with(['item', 'detail', 'user'])
+            ->with(['item', 'detail', 'requester'])
             ->get();
 
-        $requesterEmail = $transactions->first()->user->email ?? null;
-        if ($requesterEmail) {
-            // ส่งเมลแจ้งผู้ขอเบิกว่าเอกสารถูกตีกลับ (คุณสามารถเปลี่ยนชื่อ Mailable ตามระบบของคุณได้)
-            Mail::to($requesterEmail)->send(new ApprovalNotificationMail($transactions, $currentApproval, $transactions->first()->user));
+        $requesterUser = $transactions->first()?->requester;
+        $requesterEmail = $requesterUser?->email;
+        if ($requesterEmail && $requesterUser) {
+            Mail::to($requesterEmail)->send(new ApprovalNotificationMail($transactions, $currentApproval, $requesterUser));
         }
 
         return back()->with('success', 'ตีกลับเอกสารเรียบร้อยแล้ว');

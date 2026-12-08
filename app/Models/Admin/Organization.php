@@ -36,13 +36,33 @@ class Organization extends Model
         'meternumbercode',
         'org_database',
         'cutmeter_count',
+        'cutmeter_require_workflow',
+        'cutmeter_workflow_id',
+        'owepaper_require_workflow',
+        'owepaper_workflow_id',
+        'owepaper_doc_prefix',
+        'payment_expired_days',
         'vat',
+        'payment_qr_type',
+        'payment_qr_id',
+        'payment_qr_img',
+        'payment_qr_label',
+        'payment_qr_format',
+        'payment_qr_ref1_source',
+        'payment_qr_ref2_source',
+        'payment_qr_ref_pad',
+        'tabwater_adjust_workflow_id',
         'lat',
         'lng'
     ];
 
     protected $casts = [
         'vat' => 'float:2', // แปลง vat เป็น float และแสดง 2 ตำแหน่ง
+        'payment_expired_days' => 'integer',
+        'cutmeter_require_workflow' => 'boolean',
+        'cutmeter_workflow_id' => 'integer',
+        'owepaper_require_workflow' => 'boolean',
+        'owepaper_workflow_id' => 'integer',
     ];
     public function provinces()
     {
@@ -66,6 +86,13 @@ class Organization extends Model
 
     public function orgType(){
         return $this->belongsTo(OrganizationType::class, 'org_type_id', 'id');
+    }
+
+    public function signatories()
+    {
+        return $this->hasMany(OrganizationSignatory::class, 'org_id_fk', 'id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
     }
 
     /**
@@ -108,6 +135,10 @@ class Organization extends Model
             'org_name'              => $connection->org_name ?? '',
             'org_short_type_name'   => $connection->orgType?->code ?? '',
             'org_dept_name'         => $connection->org_dept_name ?? '',
+            'payment_qr_type'       => $connection->payment_qr_type ?? 'none',
+            'payment_qr_id'         => $connection->payment_qr_id ?? '',
+            'payment_qr_img'        => $connection->payment_qr_img ?? '',
+            'payment_qr_label'      => $connection->payment_qr_label ?? '',
             'lat'                   => $connection->lat,
             'long'                  => $connection->lng ?? $connection->long ?? null,
             'lng'                   => $connection->lng ?? $connection->long ?? null,

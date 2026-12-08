@@ -1,8 +1,0 @@
-/vendor
-/node_modules
-.env
-# ลบ /storage ออก หรือใช้แบบข้างล่างแทนเพื่อให้ Folder ยังอยู่
-/storage/framework/cache/*
-/storage/framework/sessions/*
-/storage/framework/views/*
-/storage/logs/*
