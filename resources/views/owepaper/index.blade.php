@@ -206,16 +206,78 @@
         </div>
     </div>
 
-    <!-- 3. Form & Member Table -->
-    <form action="{{ route('admin.owepaper.print') }}" method="POST" id="owePrintForm" target="_blank">
+    <!-- 3. ประวัติชุดคำขออนุมัติหนังสือแจ้งเตือนค้างชำระล่าสุด -->
+    @if(($recentBatches ?? collect())->isNotEmpty())
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+                <span class="font-weight-bold text-primary small">
+                    <i class="fas fa-clipboard-check mr-1"></i> ติดตามสถานะอนุมัติหนังสือแจ้งเตือนชำระหนี้ ({{ $recentBatches->count() }} ชุดล่าสุด)
+                </span>
+                <span class="badge {{ $owepaperRequireWorkflow ? 'badge-info' : 'badge-secondary' }}">
+                    {{ $owepaperRequireWorkflow ? ('Workflow: ' . ($owepaperWorkflow->name ?? 'เปิดใช้งาน')) : 'โหมดพิมพ์ตรง (ไม่ได้บังคับ Workflow)' }}
+                </span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0 small">
+                        <thead class="bg-light text-center">
+                            <tr>
+                                <th>เลขที่ชุดเอกสาร</th>
+                                <th>ที่หนังสือ</th>
+                                <th>จำนวนผู้ใช้น้ำ</th>
+                                <th class="text-right">ยอดหนี้รวม (บาท)</th>
+                                <th>ผู้ลงนาม</th>
+                                <th>สถานะ Workflow</th>
+                                <th>จัดการ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($recentBatches as $b)
+                                @php
+                                    $bBadge = match($b->status) {
+                                        'approved', 'printed' => 'badge-success',
+                                        'rejected' => 'badge-danger',
+                                        default => 'badge-warning text-dark',
+                                    };
+                                    $currentStep = $b->approvals->where('status', 'PENDING')->first();
+                                @endphp
+                                <tr>
+                                    <td class="text-center font-weight-bold">{{ $b->batch_no }}</td>
+                                    <td class="text-center">{{ $b->doc_prefix ?: '-' }}</td>
+                                    <td class="text-center">{{ number_format($b->total_meters) }} ราย</td>
+                                    <td class="text-right font-weight-bold text-danger">{{ number_format($b->total_amount, 2) }}</td>
+                                    <td class="text-center">{{ $b->signer_name ?: '-' }}</td>
+                                    <td class="text-center">
+                                        <span class="badge {{ $bBadge }}">{{ $b->status_label }}</span>
+                                        @if($currentStep)
+                                            <div class="text-muted" style="font-size: 11px;">รอขั้นที่ {{ $currentStep->step_order }}: {{ $currentStep->step_name }}</div>
+                                        @endif
+                                    </td>
+                                    <td class="text-center">
+                                        <a href="{{ route('admin.owepaper.approval_page', $b->id) }}" class="btn btn-xs btn-outline-primary mb-0">
+                                            <i class="fas fa-eye mr-1"></i> ดูเอกสาร / อนุมัติ / พิมพ์ A4
+                                        </a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    <!-- 4. Form & Member Table -->
+    <form action="{{ route('admin.owepaper.print') }}" method="POST" id="owePrintForm" target="_self">
         @csrf
         <input type="hidden" name="from_view" value="owepaper">
+        <input type="hidden" name="submit_for_approval" id="submitForApprovalInput" value="0">
 
         <div class="card shadow-sm">
             <!-- Sticky Action Toolbar -->
             <div class="card-header sticky-action-bar py-3">
                 <div class="row align-items-center justify-content-between">
-                    <div class="col-md-5 mb-2 mb-md-0 d-flex align-items-center flex-wrap">
+                    <div class="col-md-4 mb-2 mb-md-0 d-flex align-items-center flex-wrap">
                         <button type="button" class="btn btn-sm btn-outline-primary mr-2" id="btnSelectVisible">
                             <i class="fas fa-check-square"></i> เลือกทั้งหมดที่แสดง
                         </button>
@@ -223,22 +285,57 @@
                             <i class="far fa-square"></i> ยกเลิกเลือกทั้งหมด
                         </button>
                         <button type="button" class="btn btn-sm btn-outline-info" id="btnToggleAllDetails">
-                            <i class="fas fa-list-ul"></i> แสดง/ซ่อนรายละเอียดทุกแถว
+                            <i class="fas fa-list-ul"></i> แสดง/ซ่อนรายละเอียด
                         </button>
                     </div>
 
-                    <div class="col-md-7 d-flex align-items-center justify-content-md-end flex-wrap">
-                        <div class="d-flex align-items-center mr-3 mb-2 mb-md-0">
+                    <div class="col-md-8 d-flex align-items-center justify-content-md-end flex-wrap">
+                        <div class="d-flex align-items-center mr-2 mb-2 mb-md-0">
                             <label class="small font-weight-bold text-dark mb-0 mr-2 text-nowrap">รูปแบบเอกสาร:</label>
-                            <select name="print_type" id="printTypeSelect" class="form-control form-control-sm" style="min-width: 260px;">
-                                <option value="bill">📄 ใบแจ้งหนี้ค่าน้ำประปา (มีส่วนฉีกเก็บเงิน + QR)</option>
-                                <option value="official_letter">🏛️ หนังสือราชการแจ้งเตือนค้างชำระ (ตราครุฑ)</option>
+                            <select name="print_type" id="printTypeSelect" class="form-control form-control-sm" style="min-width: 280px;">
+                                <option value="bill">📄 ใบแจ้งหนี้ตามรอบบิลปกติ (ฟอร์มบิลประปา + QR)</option>
+                                <option value="official_letter">🏛️ หนังสือแจ้งเตือนชำระหนี้ (แบบราชการตราครุฑ / ปป.)</option>
                             </select>
                         </div>
 
-                        <button type="submit" class="btn btn-primary font-weight-bold shadow-sm" id="btnSubmitPrint">
-                            <i class="fas fa-print mr-1"></i> พิมพ์ใบแจ้งหนี้ที่เลือก (<span id="btnSelectedCount">0</span>)
+                        <button type="submit" class="btn btn-primary btn-sm font-weight-bold shadow-sm mr-2 mb-2 mb-md-0" id="btnSubmitPrint">
+                            <i class="fas fa-print mr-1"></i> <span id="btnSubmitPrintText">พิมพ์ใบแจ้งหนี้ที่เลือก</span> (<span id="btnSelectedCount">0</span>)
                         </button>
+                        @if($owepaperWorkflow && $owepaperWorkflow->steps->isNotEmpty())
+                            <button type="button" class="btn btn-warning btn-sm font-weight-bold shadow-sm mb-2 mb-md-0 d-none" id="btnSendWorkflowApproval">
+                                <i class="fas fa-paper-plane mr-1"></i> ส่งเข้า Workflow อนุมัติ
+                            </button>
+                        @endif
+                    </div>
+                </div>
+
+                <!-- แถบตั้งค่าเพิ่มเติมสำหรับหนังสือแจ้งเตือนชำระหนี้ (แบบ ประปา.pdf) -->
+                <div id="officialNoticeOptions" class="row align-items-end mt-2 pt-2 border-top d-none" style="background: #f8fafc; border-radius: 8px; padding: 8px;">
+                    <div class="col-md-3 mb-2 mb-md-0">
+                        <label class="small font-weight-bold text-secondary mb-1">ที่หนังสือราชการ</label>
+                        <input type="text" name="doc_prefix" class="form-control form-control-sm"
+                            value="{{ $org->owepaper_doc_prefix ?? 'ที่ ' }}" placeholder="เช่น ที่ ยส 53002/">
+                    </div>
+                    <div class="col-md-4 mb-2 mb-md-0">
+                        <label class="small font-weight-bold text-secondary mb-1">ผู้ลงนามท้ายหนังสือ (จากตั้งค่าองค์กร)</label>
+                        <select name="signatory_id" class="form-control form-control-sm">
+                            <option value="">-- อัตโนมัติ ({{ $org->org_head_name ?: 'ผู้บริหารองค์กร' }}) --</option>
+                            @foreach($signatories ?? [] as $sig)
+                                <option value="{{ $sig->id }}">
+                                    {{ $sig->display_name ?: '-' }} ({{ $sig->position_title }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-3 mb-2 mb-md-0">
+                        <label class="small font-weight-bold text-secondary mb-1">กำหนดชำระภายในวันที่</label>
+                        <input type="text" name="due_date_text" class="form-control form-control-sm"
+                            placeholder="เว้นว่าง = ขีดเส้นใต้ให้กรอกมือ">
+                    </div>
+                    <div class="col-md-2 text-md-right">
+                        <span class="badge {{ $owepaperRequireWorkflow ? 'badge-warning text-dark' : 'badge-success' }} p-2 d-block">
+                            {{ $owepaperRequireWorkflow ? 'ต้องรออนุมัติ Workflow' : 'พิมพ์ได้ทันที / ส่งอนุมัติได้' }}
+                        </span>
                     </div>
                 </div>
             </div>
@@ -330,7 +427,7 @@
                                     </td>
                                     <td class="text-center align-middle">{{ $address }}</td>
                                     <td class="text-center align-middle">
-                                        <span class="badge badge-light border">{{ $zoneName }}</span>
+                                        <span class="badge badge-secondary border">{{ $zoneName }}</span>
                                     </td>
                                     <td class="text-center align-middle">
                                         <span class="badge badge-light border text-secondary">{{ $subzoneName }}</span>
@@ -636,6 +733,38 @@ $(document).ready(function () {
         const $cb = $(`.meter-checkbox[data-meter-id="${meterId}"]`);
         $cb.prop('checked', true).trigger('change');
         $('#owePrintForm').trigger('submit');
+    });
+
+    const requireOweWorkflow = {{ $owepaperRequireWorkflow && $owepaperWorkflow && $owepaperWorkflow->steps->isNotEmpty() ? 'true' : 'false' }};
+    function syncPrintTypeUI() {
+        const isOfficial = $('#printTypeSelect').val() === 'official_letter';
+        $('#officialNoticeOptions').toggleClass('d-none', !isOfficial);
+        $('#btnSendWorkflowApproval').toggleClass('d-none', !isOfficial || requireOweWorkflow);
+        if (isOfficial && requireOweWorkflow) {
+            $('#btnSubmitPrintText').text('ส่งขออนุมัติหนังสือแจ้งเตือน');
+            $('#owePrintForm').attr('target', '_self');
+            $('#submitForApprovalInput').val('1');
+        } else if (isOfficial) {
+            $('#btnSubmitPrintText').text('พิมพ์หนังสือแจ้งเตือน (แบบ ปป.)');
+            $('#owePrintForm').attr('target', '_self');
+            $('#submitForApprovalInput').val('0');
+        } else {
+            $('#btnSubmitPrintText').text('พิมพ์ใบแจ้งหนี้ที่เลือก');
+            $('#owePrintForm').attr('target', '_self');
+            $('#submitForApprovalInput').val('0');
+        }
+    }
+
+    $('#printTypeSelect').on('change', syncPrintTypeUI);
+    syncPrintTypeUI();
+
+    $('#btnSendWorkflowApproval').on('click', function () {
+        if ($('.meter-checkbox:checked').length === 0) {
+            alert('⚠️ กรุณาเลือกผู้ใช้น้ำอย่างน้อย 1 รายการก่อนส่งขออนุมัติ');
+            return;
+        }
+        $('#submitForApprovalInput').val('1');
+        $('#owePrintForm').attr('target', '_self').trigger('submit');
     });
 
     // ตรวจสอบก่อนส่งพิมพ์

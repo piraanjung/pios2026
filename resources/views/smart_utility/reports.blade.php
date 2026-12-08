@@ -260,6 +260,9 @@
                                     <a href="{{ route('smart_utility.' . $item->module) }}" class="btn btn-xs btn-outline-primary mb-0">
                                         <i class="fas fa-crosshairs me-1"></i> ดูบนผัง
                                     </a>
+                                    <button type="button" class="btn btn-xs btn-outline-danger mb-0 ms-1" onclick="deleteReportItem({{ $item->id }}, @json($item->item_code))">
+                                        <i class="fas fa-trash"></i> ลบ
+                                    </button>
                                 </td>
                             </tr>
                         @empty
@@ -276,6 +279,72 @@
                     {{ $items->links() }}
                 </div>
             @endif
+        </div>
+    </div>
+
+    <!-- Drawn Shapes / Pipelines Ledger -->
+    <div class="card shadow-xs border mb-4">
+        <div class="card-header pb-0 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <h6 class="font-weight-bold text-dark mb-1">
+                    <i class="fas fa-route text-info me-2"></i> ทะเบียนแนวเส้นทาง / ท่อ / สายไฟ / ถนน (Drawn Lines & Zones)
+                </h6>
+                <p class="text-xs text-muted mb-2">แนวเส้นที่วาดและบันทึกลงระบบจากแผนที่ GIS</p>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table align-items-center mb-0">
+                    <thead class="bg-gray-100 text-xs font-weight-bold text-dark">
+                        <tr>
+                            <th class="ps-3">ระบบ</th>
+                            <th>ชื่อแนวเส้น / โซน</th>
+                            <th>ชนิด</th>
+                            <th>ความยาว / จุดยอด</th>
+                            <th class="text-end pe-3 no-print">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody class="text-xs">
+                        @forelse($shapes ?? [] as $sp)
+                            @php
+                                $spProps = is_array($sp->properties) ? $sp->properties : [];
+                                $spMeta = $spProps['meta'] ?? [];
+                                $spName = $spProps['label'] ?? $sp->name ?: ($sp->shape_type === 'zone' ? 'โซนพื้นที่' : 'แนวเส้น');
+                                $spLen = $spMeta['length_m'] ?? null;
+                                $ptCnt = is_array($sp->coordinates) ? count($sp->coordinates) : 0;
+                            @endphp
+                            <tr>
+                                <td class="ps-3">
+                                    @if($sp->module === 'elec')
+                                        <span class="badge bg-warning text-dark">💡 ไฟฟ้า</span>
+                                    @elseif($sp->module === 'water')
+                                        <span class="badge bg-info text-white">💧 ประปา</span>
+                                    @elseif($sp->module === 'road')
+                                        <span class="badge bg-secondary text-white">🛣️ ถนน</span>
+                                    @else
+                                        <span class="badge bg-primary text-white">🏢 อาคาร</span>
+                                    @endif
+                                </td>
+                                <td class="font-weight-bold text-dark">{{ $spName }}</td>
+                                <td>{{ $spMeta['line_type_label'] ?? $spMeta['pipe_type_label'] ?? ($sp->kind ?: $sp->shape_type) }}</td>
+                                <td class="text-muted">{{ $spLen ? number_format($spLen) . ' ม.' : '-' }} ({{ $ptCnt }} จุด)</td>
+                                <td class="text-end pe-3 no-print">
+                                    <a href="{{ route('smart_utility.' . $sp->module) }}" class="btn btn-xs btn-outline-primary mb-0">
+                                        <i class="fas fa-crosshairs me-1"></i> ดูบนผัง
+                                    </a>
+                                    <button type="button" class="btn btn-xs btn-outline-danger mb-0 ms-1" onclick="deleteReportShape({{ $sp->id }}, @json($spName))">
+                                        <i class="fas fa-trash"></i> ลบ
+                                    </button>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="text-center py-4 text-muted">ยังไม่มีแนวเส้นทางในระบบ</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 
@@ -336,5 +405,45 @@
         </div>
     </div>
 </div>
+@endsection
+
+@section('scripts')
+<script>
+    async function deleteReportItem(id, code) {
+        if (!confirm(`ยืนยันลบรายการทรัพย์สิน "${code}" ออกจากระบบ?`)) return;
+        try {
+            const res = await fetch(`{{ url('smart-utility/api/item') }}/${id}`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json'
+                }
+            });
+            const json = await res.json();
+            if (!res.ok || !json.ok) throw new Error('ลบไม่สำเร็จ');
+            location.reload();
+        } catch (err) {
+            alert('ไม่สามารถลบรายการได้: ' + err.message);
+        }
+    }
+
+    async function deleteReportShape(id, name) {
+        if (!confirm(`ยืนยันลบแนวเส้น "${name}" ออกจากระบบ?`)) return;
+        try {
+            const res = await fetch(`{{ url('smart-utility/api/shape') }}/${id}`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json'
+                }
+            });
+            const json = await res.json();
+            if (!res.ok || !json.ok) throw new Error('ลบไม่สำเร็จ');
+            location.reload();
+        } catch (err) {
+            alert('ไม่สามารถลบแนวเส้นได้: ' + err.message);
+        }
+    }
+</script>
 @endsection
 

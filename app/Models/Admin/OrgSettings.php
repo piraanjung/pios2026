@@ -38,6 +38,7 @@ class OrgSettings extends Model
         'meternumbercode',
         'org_database',
         'cutmeter_count',
+        'payment_expired_days',
         'vat',
     ];
 

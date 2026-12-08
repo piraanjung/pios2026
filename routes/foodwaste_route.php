@@ -11,7 +11,6 @@ use App\Http\Controllers\FoodWaste\BinsController;
 use App\Http\Controllers\FoodWaste\DashboardController;
 use App\Http\Controllers\FoodWaste\ExecutiveDashboardController;
 use App\Http\Controllers\FoodWaste\FoodWasteBankController;
-use App\Http\Controllers\FoodWaste\UserMatchingWasteBinsController;
 use App\Http\Controllers\FoodWaste\FoodwastIotboxController;
 use App\Http\Controllers\FoodWaste\UserFoodWasteController;
 use App\Http\Controllers\FoodWaste\UserMatchingAnnualTrashsController;

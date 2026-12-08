@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\ZoneController;
 use App\Http\Controllers\Api\UsersController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\KeptkayaController;
+use App\Http\Controllers\Api\WelfareMobileController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\IoTBoxDataController;
@@ -155,8 +156,6 @@ Route::middleware(['throttle:api'])->name('api.')->group(function () {
     Route::prefix('subzone')->group(function () {
         Route::get('/{zone_id}', [SubzoneController::class, 'subzone'])->name('subzone');
         Route::get('/delete/{id}', [SubzoneController::class, 'delete'])->name('subzone.delete');
-        Route::get('/get_members_subzone_infos/{zone_id}', 'Api\SubzoneController@get_members_subzone_infos');
-        Route::get('/get_members_last_inactive_invperiod/{zone_id}', 'Api\SubzoneController@get_members_last_inactive_invperiod');
         Route::get('/get_subzones_in_zone/{zone_id}', [SubzoneController::class, 'get_subzones_in_zone']);
     });
 
@@ -197,7 +196,22 @@ Route::middleware(['throttle:api'])->name('api.')->group(function () {
         Route::post('/service-data', [UndertakerSubzoneController::class, 'get_service_dashboard_data']);   
         Route::post('/members', [UserMeterInfosController::class, 'get_subzone_members']);
         Route::post('/meter-records', [UserMeterInfosController::class, 'meter_records']);
-        
+        Route::post('/offline-bundle', [UserMeterInfosController::class, 'get_offline_bundle']);
+        Route::post('/sync-offline', [UserMeterInfosController::class, 'sync_offline_records']);
+        Route::post('/cutmeters', [\App\Http\Controllers\Api\CutmeterMobileController::class, 'dashboard']);
+        Route::post('/cutmeters/create', [\App\Http\Controllers\Api\CutmeterMobileController::class, 'createCut']);
+        Route::post('/cutmeters/{id}/execute-cut', [\App\Http\Controllers\Api\CutmeterMobileController::class, 'executeCut']);
+        Route::post('/cutmeters/{id}/reconnect', [\App\Http\Controllers\Api\CutmeterMobileController::class, 'reconnect']);
+    });
+
+    Route::prefix('staff/welfare')->group(function () {
+        Route::post('/summary', [WelfareMobileController::class, 'summary']);
+        Route::post('/collections', [WelfareMobileController::class, 'collections']);
+        Route::post('/collections/{id}/collect', [WelfareMobileController::class, 'collect']);
+        Route::post('/members', [WelfareMobileController::class, 'members']);
+        Route::post('/members/{userId}/deposit', [WelfareMobileController::class, 'depositPrepaid']);
+        Route::post('/payouts', [WelfareMobileController::class, 'payouts']);
+        Route::post('/payouts/request', [WelfareMobileController::class, 'requestPayout']);
     });
 
     Route::prefix('invoice')->group(function () {

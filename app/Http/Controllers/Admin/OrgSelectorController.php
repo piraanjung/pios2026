@@ -38,7 +38,7 @@ class OrgSelectorController extends Controller
             'district_code' => $org->org_district_id_fk,
             'tambon_code'   => $org->org_tambon_id_fk,
             'zone_id'       => $org->org_zone_id_fk,
-            'subzone_id'    => $org->org_zone_id_fk,
+            // 'subzone_id'    => $org->org_subzone_id_fk,
         ]);
 
         // เก็บข้อมูลองค์กรและชื่อ Database ขององค์กรลงใน Session สำหรับ SetTenantConnection

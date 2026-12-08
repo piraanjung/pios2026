@@ -16,8 +16,12 @@ use App\Models\KeptKaya\KpTbankItemsPriceAndPoint;
 use App\Models\KeptKaya\KpTbankUnits;
 use App\Models\KeptKaya\KpUserWastePreference;
 use App\Models\Kiosk;
+use App\Models\KioskSensor;
 use App\Models\KpBankAccount;
 use App\Models\User;
+use App\Services\KioskPricingService;
+use App\Services\RecycleWalletService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\File;
@@ -107,38 +111,39 @@ class KioskController extends Controller
         return response()->json(['status' => 'kiosk_sleeping']);
     }
 
-    public function getRates()
+    public function getRates(Request $request, KioskPricingService $pricing)
     {
-        // ดึงข้อมูลขยะหลัก พร้อมราคาเฉพาะของตู้คีออส (type = 'tbox')
-        $items = KpTbankItems::where('status', 'active')
-            ->with(['prices' => function ($q) {
-                $q->where('type', 'tbox')
-                    ->whereDate('effective_date', '<=', now());
-            }])
-            ->get();
+        $kioskCode = $request->query('kiosk_id');
+        $kiosk = $kioskCode
+            ? Kiosk::withoutGlobalScopes()->where('id', $kioskCode)->orWhere('name', $kioskCode)->first()
+            : null;
+        $orgId = (int) ($kiosk?->org_id_fk ?? $request->query('org_id') ?? Auth::user()?->org_id_fk ?? 1);
+        $rewardMode = $pricing->getRewardMode($orgId);
+        $tboxPrices = $pricing->getActiveTboxPrices($orgId);
 
         $rates = [];
+        foreach ($tboxPrices as $price) {
+            $item = $price->item;
+            if (!$item) continue;
+            $sizeSuffix = $price->size_code ? '_' . $price->size_code : '';
+            $mapKey = $item->kp_itemscode . $sizeSuffix;
+            $applied = $pricing->applyRewardMode((float) $price->price_for_member, (float) $price->point, $rewardMode);
 
-        foreach ($items as $item) {
-            foreach ($item->prices as $price) {
-                // ประกอบร่างชื่อ เช่น: no_screen_has_cover_1500ml
-                $sizeSuffix = $price->size_code ? '_' . $price->size_code : '';
-                $mapKey = $item->kp_itemscode . $sizeSuffix;
-
-                // 🔥 เปลี่ยนมาเก็บเป็น Array ที่มีทั้ง point และ price
-                $rates[$mapKey] = [
-                    'id' => $price->id,
-                    'point' => (float) $price->point,
-                    'price' => (float) $price->price_for_member
-                ];
-            }
+            $rates[$mapKey] = [
+                'id'    => $price->id,
+                'type'  => $price->type,
+                'point' => $applied['unit_points'],
+                'price' => $applied['unit_price'],
+            ];
         }
 
-        // กันเหนียวกรณีหาขวดไม่เจอ ให้ค่าเริ่มต้นเป็น 1 แต้ม / 0 บาท
+        $defaultApplied = $pricing->applyRewardMode(0.0, 1.0, $rewardMode);
+        $rates['kiosk_reward_mode'] = $rewardMode;
         $rates['default'] = [
-            'id' => 0,
-            'point' => 1,
-            'price' => 0
+            'id'    => 0,
+            'type'  => 'tbox',
+            'point' => $defaultApplied['unit_points'],
+            'price' => $defaultApplied['unit_price'],
         ];
 
         return response()->json($rates);
@@ -533,7 +538,7 @@ class KioskController extends Controller
      * 1. ดึงข้อมูลตารางราคาขยะ (kp_tbank_items + kp_tbank_items_pricepoint where type = 'tbox')
      *    และสถานะตู้ (kiosks / kiosks_match_org) เพื่อเก็บใน localStorage ของ Smartphone
      */
-    public function getKioskInitConfig(Request $request)
+    public function getKioskInitConfig(Request $request, KioskPricingService $pricing)
     {
         $kioskCode = $request->query('kiosk_id', 'KIOSK-001');
         $kiosk = Kiosk::withoutGlobalScopes()
@@ -541,125 +546,54 @@ class KioskController extends Controller
             ->orWhere('name', $kioskCode)
             ->first();
 
-        $orgId = $kiosk ? $kiosk->org_id_fk : ($request->query('org_id') ?? 1);
+        $orgId = (int) ($kiosk ? $kiosk->org_id_fk : ($request->query('org_id') ?? 1));
+        $rewardMode = $pricing->getRewardMode($orgId);
+        $tboxPrices = $pricing->getActiveTboxPrices($orgId);
 
-        // ดึงรายการขยะพร้อมราคา type = 'tbox'
-        $itemsQuery = KpTbankItems::withoutGlobalScopes()
-            ->where('status', 'active');
-
-        if ($orgId) {
-            $itemsQuery->where('org_id_fk', $orgId);
-        }
-
-        $items = $itemsQuery->with(['prices' => function ($q) {
-            $q->where('type', 'tbox')
-              ->where('status', 'active');
-        }, 'emissionFactor'])->get();
-
-        // Fallback หากไม่มีรายการใน org นั้น ให้ดึงรายการที่ active ทั้งหมดที่มี type = tbox
-        if ($items->isEmpty()) {
-            $items = KpTbankItems::withoutGlobalScopes()
-                ->where('status', 'active')
-                ->with(['prices' => function ($q) {
-                    $q->where('type', 'tbox')->where('status', 'active');
-                }, 'emissionFactor'])->get();
-        }
-
+        // ดึงเฉพาะรายการราคามาตรฐานของตู้ Kiosk (type = 'tbox') พร้อมคำนวณตาม kiosk_reward_mode ขององค์กร
         $priceItems = [];
-        foreach ($items as $item) {
-            foreach ($item->prices as $price) {
-                $priceItems[] = [
-                    'item_id'        => $item->id,
-                    'pricepoint_id'  => $price->id,
-                    'item_code'      => $item->kp_itemscode,
-                    'item_name'      => $item->kp_itemsname,
-                    'unit_id'        => $price->kp_units_idfk ?? $item->unit_kiosk_idfk ?? 1,
-                    'price'          => (float) $price->price_for_member,
-                    'point'          => (float) $price->point,
-                    'type'           => $price->type,
-                    'ef_value'       => (float) ($item->emissionFactor->ef_value ?? 0.05),
-                ];
-            }
+        foreach ($tboxPrices as $tp) {
+            if (!$tp->item) continue;
+            $applied = $pricing->applyRewardMode((float) $tp->price_for_member, (float) $tp->point, $rewardMode);
+            $priceItems[] = [
+                'item_id'       => $tp->item->id,
+                'pricepoint_id' => $tp->id,
+                'item_code'     => $tp->item->kp_itemscode,
+                'item_name'     => $tp->item->kp_itemsname,
+                'unit_id'       => $tp->kp_units_idfk ?? $tp->item->unit_kiosk_idfk ?? 1,
+                'unit_name'     => $tp->kp_units_info?->unit_short_name ?? 'ขวด',
+                'price'         => $applied['unit_price'],
+                'point'         => $applied['unit_points'],
+                'type'          => $tp->type,
+                'reward_mode'   => $rewardMode,
+                'ef_value'      => (float) ($tp->item->emissionFactor->ef_value ?? 0.05),
+            ];
         }
 
-        // ถ้าใน DB ของ org นั้นยังไม่มีราคา type=tbox ให้ดึงราคา type=tbox ที่ active จากทุก org ก่อน
-        if (empty($priceItems)) {
-            $tboxPrices = KpTbankItemsPriceAndPoint::withoutGlobalScopes()
-                ->with(['item.emissionFactor'])
-                ->where('type', 'tbox')
-                ->where('status', 'active')
-                ->get();
-
-            foreach ($tboxPrices as $tp) {
-                if ($tp->item) {
-                    $priceItems[] = [
-                        'item_id'        => $tp->item->id,
-                        'pricepoint_id'  => $tp->id,
-                        'item_code'      => $tp->item->kp_itemscode,
-                        'item_name'      => $tp->item->kp_itemsname,
-                        'unit_id'        => $tp->kp_units_idfk ?? $tp->item->unit_kiosk_idfk ?? 1,
-                        'price'          => (float) $tp->price_for_member,
-                        'point'          => (float) $tp->point,
-                        'type'           => $tp->type,
-                        'ef_value'       => (float) ($tp->item->emissionFactor->ef_value ?? 0.05),
-                    ];
-                }
-            }
-        }
-
-        // ถ้ายังไม่มีเรท type=tbox เลย ให้ดึงเฉพาะรายการขวด/PET ก่อน
-        if (empty($priceItems)) {
-            $fallbackPrices = KpTbankItemsPriceAndPoint::withoutGlobalScopes()
-                ->with('item')
-                ->where('status', 'active')
-                ->whereHas('item', function ($q) {
-                    $q->where('kp_itemsname', 'like', '%ขวด%')
-                      ->orWhere('kp_itemsname', 'like', '%PET%')
-                      ->orWhere('kp_itemsname', 'like', '%เพท%');
-                })
-                ->limit(20)
-                ->get();
-
-            if ($fallbackPrices->isEmpty()) {
-                $fallbackPrices = KpTbankItemsPriceAndPoint::withoutGlobalScopes()
-                    ->with('item')
-                    ->where('status', 'active')
-                    ->limit(20)
-                    ->get();
-            }
-
-            foreach ($fallbackPrices as $fp) {
-                if ($fp->item) {
-                    $priceItems[] = [
-                        'item_id'        => $fp->item->id,
-                        'pricepoint_id'  => $fp->id,
-                        'item_code'      => $fp->item->kp_itemscode,
-                        'item_name'      => $fp->item->kp_itemsname,
-                        'unit_id'        => $fp->kp_units_idfk ?? 1,
-                        'price'          => (float) $fp->price_for_member,
-                        'point'          => (float) $fp->point,
-                        'type'           => $fp->type,
-                        'ef_value'       => 0.05,
-                    ];
-                }
-            }
-        }
+        $kioskConfig = $kiosk ? $kiosk->resolvedConfig() : Kiosk::defaultConfig();
+        $availableKiosks = Kiosk::withoutGlobalScopes()
+            ->orderBy('id')
+            ->get(['id', 'name', 'address', 'status']);
 
         return response()->json([
             'success' => true,
+            'kiosk_reward_mode' => $rewardMode,
             'kiosk' => [
                 'id'            => $kiosk->id ?? $kioskCode,
                 'name'          => $kiosk->name ?? $kioskCode,
+                'address'       => $kiosk->address ?? '',
                 'org_id_fk'     => $orgId,
                 'status'        => $kiosk->status ?? 'idle',
                 'kiosk_stucked' => false,
                 'kiosk_fulled'  => false,
             ],
-            'models' => [
+            'config' => $kioskConfig,
+            'models' => $kioskConfig['models'] ?? [
                 'object_detect' => 'https://teachablemachine.withgoogle.com/models/n_4Cu6X1N/',
                 'secondary'     => 'https://teachablemachine.withgoogle.com/models/87UPguPsX/',
                 'cap_detect'    => 'https://teachablemachine.withgoogle.com/models/-P-FF13LN/',
             ],
+            'available_kiosks' => $availableKiosks,
             'items' => $priceItems,
             'updated_at' => now()->toIso8601String()
         ]);
@@ -768,14 +702,17 @@ class KioskController extends Controller
     }
 
     /**
-     * 3. ซิงค์สถานะ Sensor จาก Smartphone / ESP8266 มายัง Server (kiosk_stucked, kiosk_fulled, status)
+     * 3. ซิงค์สถานะ Sensor จาก Smartphone / ESP8266 มายัง Server (อัปเดตทั้ง kiosks และ kiosk_sensors)
      */
     public function syncKioskStatus(Request $request)
     {
-        $kioskCode    = $request->input('kiosk_id', 'KIOSK-001');
-        $kioskStucked = (bool) $request->input('kiosk_stucked', false);
-        $kioskFulled  = (bool) $request->input('kiosk_fulled', false);
-        $status       = $request->input('status', 'active');
+        $kioskCode     = $request->input('kiosk_id', 'KIOSK-001');
+        $kioskStucked  = filter_var($request->input('kiosk_stucked', false), FILTER_VALIDATE_BOOLEAN);
+        $kioskFulled   = filter_var($request->input('kiosk_fulled', false), FILTER_VALIDATE_BOOLEAN);
+        $status        = $request->input('status', 'idle');
+        $binDistance   = $request->input('bin_distance_cm');
+        $binFillPct    = $request->input('bin_fill_percent');
+        $sensorsInput  = $request->input('sensors', []);
 
         $kiosk = Kiosk::withoutGlobalScopes()
             ->where('id', $kioskCode)
@@ -783,19 +720,92 @@ class KioskController extends Controller
             ->first();
 
         if ($kiosk) {
-            $newStatus = ($kioskStucked || $kioskFulled) ? 'maintenance' : $status;
-            $kiosk->update([
-                'status'         => in_array($newStatus, ['idle', 'active', 'maintenance', 'offline']) ? $newStatus : 'active',
-                'last_online_at' => now()
-            ]);
+            // ถ้า Client ไม่ได้ส่ง array sensors มาละเอียด ให้สังเคราะห์รายการพื้นฐานให้อัตโนมัติ
+            if (!is_array($sensorsInput) || empty($sensorsInput)) {
+                $sensorsInput = [
+                    [
+                        'code' => 'ULTRASONIC_BIN',
+                        'name' => 'Ultrasonic วัดระดับถังขวดเต็ม (D3/D0)',
+                        'type' => 'mcu_sensor',
+                        'status' => $kioskFulled ? 'error' : ((is_numeric($binFillPct) && (int) $binFillPct >= 75) ? 'warning' : 'ok'),
+                        'last_val' => is_numeric($binDistance)
+                            ? sprintf('%.1f cm (%d%%)', (float) $binDistance, (int) ($binFillPct ?? 0))
+                            : ($kioskFulled ? 'FULL' : 'NORMAL'),
+                        'error_message' => $kioskFulled ? 'ถังเก็บขวดเต็ม กรุณาเก็บขวดออกจากตู้' : null,
+                    ],
+                    [
+                        'code' => 'SERVO_GATE',
+                        'name' => 'Servo ฝาบนและช่องหย่อนขวด (D1/D2)',
+                        'type' => 'actuator',
+                        'status' => $kioskStucked ? 'error' : 'ok',
+                        'last_val' => $kioskStucked ? 'STUCK / NOT_HOME' : '0° (HOME)',
+                        'error_message' => $kioskStucked ? 'Servo ไม่อยู่ที่องศาเริ่มต้น 0° (อาจมีขวดติดค้าง)' : null,
+                    ],
+                ];
+            }
+
+            $errorMessages = [];
+            $hasCriticalError = $kioskStucked || $kioskFulled;
+
+            foreach ($sensorsInput as $sensor) {
+                if (empty($sensor['code'])) {
+                    continue;
+                }
+                $sStatus = in_array($sensor['status'] ?? 'ok', ['ok', 'warning', 'error', 'offline'], true)
+                    ? $sensor['status']
+                    : 'ok';
+
+                if ($sStatus === 'error' || $sStatus === 'offline') {
+                    $hasCriticalError = true;
+                }
+                if (in_array($sStatus, ['error', 'warning', 'offline'], true)) {
+                    $label = $sensor['name'] ?? $sensor['code'];
+                    $msg = $sensor['error_message'] ?? strtoupper($sStatus);
+                    $errorMessages[] = "{$label}: {$msg}";
+                }
+
+                KioskSensor::updateOrCreate(
+                    [
+                        'kiosk_id' => $kiosk->id,
+                        'sensor_code' => $sensor['code'],
+                    ],
+                    [
+                        'sensor_name' => $sensor['name'] ?? $sensor['code'],
+                        'sensor_type' => in_array($sensor['type'] ?? 'mcu_sensor', ['mcu_sensor', 'actuator', 'camera', 'system'], true)
+                            ? $sensor['type']
+                            : 'mcu_sensor',
+                        'status' => $sStatus,
+                        'last_val' => isset($sensor['last_val']) ? (string) $sensor['last_val'] : null,
+                        'error_message' => $sensor['error_message'] ?? null,
+                        'last_ping_at' => now(),
+                    ]
+                );
+            }
+
+            $newStatus = $hasCriticalError ? 'maintenance' : $status;
+            $updateData = [
+                'status'             => in_array($newStatus, ['idle', 'active', 'maintenance', 'offline'], true) ? $newStatus : 'idle',
+                'last_online_at'     => now(),
+                'last_error_summary' => !empty($errorMessages) ? mb_substr(implode(' | ', $errorMessages), 0, 255) : null,
+            ];
+
+            if (is_numeric($binDistance) && (float) $binDistance >= 0) {
+                $updateData['bin_distance_cm'] = round((float) $binDistance, 2);
+            }
+            if (is_numeric($binFillPct)) {
+                $updateData['bin_fill_percent'] = max(0, min(100, (int) $binFillPct));
+            }
+
+            $kiosk->update($updateData);
         }
 
         return response()->json([
-            'success'       => true,
-            'kiosk_id'      => $kioskCode,
-            'kiosk_stucked' => $kioskStucked,
-            'kiosk_fulled'  => $kioskFulled,
-            'status'        => $status,
+            'success'        => true,
+            'kiosk_id'       => $kioskCode,
+            'kiosk_stucked'  => $kioskStucked,
+            'kiosk_fulled'   => $kioskFulled,
+            'status'         => $kiosk?->status ?? $status,
+            'remote_config'  => $kiosk?->resolvedConfig(),
         ]);
     }
 
@@ -805,7 +815,7 @@ class KioskController extends Controller
      *      * type == 'bottle' -> kp_purchase_transactions + kp_purchase_transactions_details
      *      * type == 'unknown' -> kp_kiosk_unknown_items
      */
-    public function saveFlowTransaction(Request $request)
+    public function saveFlowTransaction(Request $request, KioskPricingService $pricing, RecycleWalletService $walletService)
     {
         $userId      = $request->input('user_id');
         $phone       = $request->input('phone');
@@ -820,7 +830,7 @@ class KioskController extends Controller
             ], 400);
         }
 
-        return DB::transaction(function () use ($userId, $phone, $kioskCode, $items) {
+        return DB::transaction(function () use ($userId, $phone, $kioskCode, $items, $pricing, $walletService) {
             $user = null;
             if ($userId) {
                 $user = User::withoutGlobalScopes()->find($userId);
@@ -832,10 +842,19 @@ class KioskController extends Controller
                 $user = User::withoutGlobalScopes()->first();
             }
 
-            $uid   = $user ? $user->id : 1;
-            $orgId = $user && $user->org_id_fk ? $user->org_id_fk : 1;
+            $uid = $user ? (int) $user->id : 1;
 
-            // ตรวจสอบหรือสร้าง KpUserWastePreference สำหรับ FK (ต้องระบุ org_id_fk เสมอเพราะใน DB ไม่มี default value)
+            $kiosk = Kiosk::withoutGlobalScopes()
+                ->where('id', $kioskCode)
+                ->orWhere('name', $kioskCode)
+                ->first()
+                ?? ($user && $user->org_id_fk ? Kiosk::withoutGlobalScopes()->where('org_id_fk', $user->org_id_fk)->first() : null)
+                ?? Kiosk::withoutGlobalScopes()->first();
+
+            $orgId = (int) ($kiosk?->org_id_fk ?: ($user?->org_id_fk ?: 1));
+            $rewardMode = $pricing->getRewardMode($orgId);
+
+            // ตรวจสอบหรือสร้าง KpUserWastePreference สำหรับ FK
             $wastePref = KpUserWastePreference::withoutGlobalScopes()->firstOrCreate(
                 ['user_id' => $uid],
                 [
@@ -844,27 +863,39 @@ class KioskController extends Controller
                 ]
             );
 
-            $kiosk = Kiosk::withoutGlobalScopes()
-                ->where('id', $kioskCode)
-                ->orWhere('name', $kioskCode)
-                ->first()
-                ?? Kiosk::withoutGlobalScopes()->where('org_id_fk', $orgId)->first()
-                ?? Kiosk::withoutGlobalScopes()->first();
+            // คำนวณยอดรวมฝั่ง Server จากเรท type = 'tbox' และ kiosk_reward_mode ขององค์กร
+            $totalAmount = 0.0;
+            $totalPoints = 0.0;
+            $totalWeight = 0.0;
+            $totalCarbon = 0.0;
 
-            // คำนวณยอดรวมเฉพาะรายการที่เป็นขวด (type == 'bottle')
-            $totalAmount = 0;
-            $totalPoints = 0;
-            $totalWeight = 0;
-            $totalCarbon = 0;
-
-            foreach ($items as $item) {
+            $resolvedBottles = [];
+            foreach ($items as $idx => $item) {
                 if (($item['type'] ?? 'bottle') === 'bottle') {
-                    $qty         = (int) ($item['qty'] ?? 1);
-                    $price       = (float) ($item['price'] ?? 0);
-                    $point       = (int) ($item['point'] ?? 0);
-                    $totalAmount += ($price * $qty);
-                    $totalPoints += ($point * $qty);
+                    $qty = max(1, (int) ($item['qty'] ?? 1));
+                    $resolved = $pricing->resolveBottlePricing(
+                        $orgId,
+                        !empty($item['pricepoint_id']) ? (int) $item['pricepoint_id'] : null,
+                        !empty($item['item_id']) ? (int) $item['item_id'] : null,
+                        !empty($item['unit_id']) ? (int) $item['unit_id'] : null,
+                        (float) ($item['price'] ?? 0),
+                        (float) ($item['point'] ?? 0)
+                    );
+                    $lineAmount = round($resolved['unit_price'] * $qty, 2);
+                    $linePoints = round($resolved['unit_points'] * $qty, 2);
+                    $lineCarbon = round(($resolved['ef_value'] ?: (float) ($item['ef_value'] ?? 0.05)) * $qty, 4);
+
+                    $totalAmount += $lineAmount;
+                    $totalPoints += $linePoints;
                     $totalWeight += (0.02 * $qty);
+                    $totalCarbon += $lineCarbon;
+
+                    $resolvedBottles[$idx] = array_merge($resolved, [
+                        'qty'         => $qty,
+                        'line_amount' => $lineAmount,
+                        'line_points' => $linePoints,
+                        'line_carbon' => $lineCarbon,
+                    ]);
                 }
             }
 
@@ -893,7 +924,7 @@ class KioskController extends Controller
             $bottleSavedCount  = 0;
             $unknownSavedCount = 0;
 
-            foreach ($items as $item) {
+            foreach ($items as $idx => $item) {
                 $itemType   = $item['type'] ?? 'bottle';
                 $label      = $item['label'] ?? 'UNKNOWN';
                 $confidence = (int) round((float) ($item['confidence'] ?? 0));
@@ -917,6 +948,12 @@ class KioskController extends Controller
                             if ($this->saveBase64ToPublic($uImgBase64, $destDir . '/' . $fileName)) {
                                 $uSavedPath = $subFolder . '/' . $fileName;
                             }
+                            // บันทึกสำเนาไว้ในชุด Dataset สำหรับ Train Model ต่อ (public/kiosk_dataset/unknown)
+                            $datasetUnknownDir = public_path('kiosk_dataset/unknown');
+                            if (!File::exists($datasetUnknownDir)) {
+                                File::makeDirectory($datasetUnknownDir, 0775, true, true);
+                            }
+                            $this->saveBase64ToPublic($uImgBase64, $datasetUnknownDir . '/' . $fileName);
                         }
 
                         KpKioskUnknownItem::create([
@@ -932,39 +969,82 @@ class KioskController extends Controller
                         $unknownSavedCount++;
                     }
                 } else {
-                    // บันทึกรูปภาพตัวแทนของรายการขวดประเภทนี้
+                    // บันทึกรูปขวด 224x224 ทุกใบลง Dataset แยกตามประเภทขวด (public/kiosk_dataset/bottles/{class})
+                    $rawMainLabel = trim((string) ($item['main_label'] ?? $label ?? 'bottle'));
+                    $bottleClassDir = preg_replace('/[^a-zA-Z0-9ก-๙_-]+/u', '_', $rawMainLabel);
+                    $bottleClassDir = trim((string) $bottleClassDir, '_') ?: 'bottle';
+
+                    $bottleFolder = 'kiosk_dataset/bottles/' . $bottleClassDir;
+                    $bottleDestDir = public_path($bottleFolder);
+                    if (!File::exists($bottleDestDir)) {
+                        File::makeDirectory($bottleDestDir, 0775, true, true);
+                    }
+
+                    $bottleImages = (!empty($item['images']) && is_array($item['images']))
+                        ? $item['images']
+                        : [$imgBase64];
+
                     $savedImagePath = null;
-                    if (!empty($imgBase64) && strpos($imgBase64, 'data:image') !== false) {
-                        $subFolder = 'kiosk_active_items';
-                        $destDir = public_path($subFolder);
-                        if (!File::exists($destDir)) {
-                            File::makeDirectory($destDir, 0775, true, true);
-                        }
-                        $fileName = $transNo . '_' . uniqid() . '.jpg';
-                        if ($this->saveBase64ToPublic($imgBase64, $destDir . '/' . $fileName)) {
-                            $savedImagePath = $subFolder . '/' . $fileName;
+                    foreach ($bottleImages as $bImgBase64) {
+                        if (!empty($bImgBase64) && strpos($bImgBase64, 'data:image') !== false) {
+                            $fileName = $transNo . '_' . uniqid() . '.jpg';
+                            if ($this->saveBase64ToPublic($bImgBase64, $bottleDestDir . '/' . $fileName)) {
+                                if ($savedImagePath === null) {
+                                    $savedImagePath = $bottleFolder . '/' . $fileName;
+                                }
+                            }
                         }
                     }
 
-                    // บันทึกลง kp_purchase_transactions_details (รวมจำนวนขวดประเภทเดียวกันเป็น amount_in_units)
-                    $itemId       = $item['item_id'] ?? null;
-                    $pricePointId = $item['pricepoint_id'] ?? null;
+                    // บันทึกรูปหัวขวด 224x224 ทุกใบลง Dataset แยกเป็น มีฝา (with_cap) / ไม่มีฝา (no-cap)
+                    $capLabelLower = mb_strtolower(trim((string) ($item['cap_label'] ?? '')), 'UTF-8');
+                    $isNoCap = str_contains($capLabelLower, 'ไม่มีฝา')
+                        || str_contains($capLabelLower, 'no-cap')
+                        || str_contains($capLabelLower, 'no_cap')
+                        || str_contains($capLabelLower, 'no cap')
+                        || str_contains($capLabelLower, 'nocap')
+                        || str_contains($capLabelLower, 'without');
+                    $capSubFolder = $isNoCap ? 'kiosk_dataset/caps/no_cap' : 'kiosk_dataset/caps/with_cap';
+                    $capDestDir = public_path($capSubFolder);
+                    if (!File::exists($capDestDir)) {
+                        File::makeDirectory($capDestDir, 0775, true, true);
+                    }
+
+                    $capImages = (!empty($item['cap_images']) && is_array($item['cap_images']))
+                        ? $item['cap_images']
+                        : (!empty($item['cap_image']) ? [$item['cap_image']] : []);
+
+                    foreach ($capImages as $cImgBase64) {
+                        if (!empty($cImgBase64) && strpos($cImgBase64, 'data:image') !== false) {
+                            $capFileName = $transNo . '_cap_' . uniqid() . '.jpg';
+                            $this->saveBase64ToPublic($cImgBase64, $capDestDir . '/' . $capFileName);
+                        }
+                    }
+
+                    // บันทึกลง kp_purchase_transactions_details โดยใช้ราคา/แต้มฝั่ง Server (type=tbox + kiosk_reward_mode)
+                    $srv = $resolvedBottles[$idx] ?? [];
+                    $itemId       = $srv['item_id'] ?? ($item['item_id'] ?? null);
+                    $pricePointId = $srv['pricepoint_id'] ?? ($item['pricepoint_id'] ?? null);
 
                     if (!$itemId) {
                         $dbItem = KpTbankItems::withoutGlobalScopes()->first();
                         $itemId = $dbItem ? $dbItem->id : 1;
                     }
                     if (!$pricePointId) {
-                        $dbPP = KpTbankItemsPriceAndPoint::withoutGlobalScopes()->where('kp_items_idfk', $itemId)->first()
+                        $dbPP = KpTbankItemsPriceAndPoint::withoutGlobalScopes()
+                            ->where('kp_items_idfk', $itemId)
+                            ->where('type', 'tbox')
+                            ->first()
+                            ?? KpTbankItemsPriceAndPoint::withoutGlobalScopes()->where('kp_items_idfk', $itemId)->first()
                             ?? KpTbankItemsPriceAndPoint::withoutGlobalScopes()->first();
                         $pricePointId = $dbPP ? $dbPP->id : 1;
                     }
 
-                    $qty    = (int) ($item['qty'] ?? 1);
-                    $price  = (float) ($item['price'] ?? 0);
-                    $points = (int) ($item['point'] ?? 0) * $qty;
-                    $carbon = (float) ($item['ef_value'] ?? 0.05) * $qty;
-                    $totalCarbon += $carbon;
+                    $qty    = $srv['qty'] ?? max(1, (int) ($item['qty'] ?? 1));
+                    $price  = $srv['unit_price'] ?? 0.0;
+                    $amount = $srv['line_amount'] ?? 0.0;
+                    $points = $srv['line_points'] ?? 0.0;
+                    $carbon = $srv['line_carbon'] ?? 0.0;
 
                     KpPurchaseTransactionDetail::create([
                         'org_id_fk'                    => $orgId,
@@ -972,9 +1052,9 @@ class KioskController extends Controller
                         'kp_recycle_item_id'           => $itemId,
                         'kp_tbank_items_pricepoint_id' => $pricePointId,
                         'amount_in_units'              => $qty,
-                        'kp_units_idfk'                => $item['unit_id'] ?? $defaultUnitId,
+                        'kp_units_idfk'                => $srv['unit_id'] ?? ($item['unit_id'] ?? $defaultUnitId),
                         'price_per_unit'               => $price,
-                        'amount'                       => $price * $qty,
+                        'amount'                       => $amount,
                         'points'                       => $points,
                         'carbon_saved'                 => $carbon,
                         'image_path'                   => $savedImagePath,
@@ -993,33 +1073,31 @@ class KioskController extends Controller
                 $transaction->update(['status' => 'pending_review']);
             }
 
-            // อัปเดตคะแนนและยอดเงินสะสมของสมาชิก (อ้างอิงด้วย user_id จากตาราง users)
+            // อัปเดตคะแนนและยอดเงินสะสมผ่าน Single Wallet Ledger Service
             if ($totalPoints > 0 || $totalAmount > 0) {
-                $bankAcc = KpBankAccount::firstOrCreate(
-                    [
-                        'user_id'     => $uid,
-                        'entity_type' => 'recycle_bank',
-                    ],
-                    [
-                        'org_id_fk'  => $orgId,
-                        'account_no' => 'ACC-' . str_pad($uid, 6, '0', STR_PAD_LEFT),
-                        'balance'    => 0,
-                        'points'     => 0,
-                        'status'     => 'active',
-                    ]
+                $walletService->creditPurchase(
+                    (int) $uid,
+                    (int) $orgId,
+                    (float) $totalAmount,
+                    (float) $totalPoints,
+                    'kiosk',
+                    'kp_purchase_transaction',
+                    (int) $transaction->id,
+                    (int) $uid,
+                    "ขายขวดตู้ Kiosk {$transNo} ({$rewardMode})",
+                    $totalAmount > 0
                 );
-                $bankAcc->increment('points', $totalPoints);
-                $bankAcc->increment('balance', $totalAmount);
             }
 
             return response()->json([
-                'success'       => true,
-                'trans_no'      => $transNo,
-                'total_amount'  => $totalAmount,
-                'total_points'  => $totalPoints,
-                'bottles_saved' => $bottleSavedCount,
-                'unknown_saved' => $unknownSavedCount,
-                'message'       => 'บันทึกข้อมูลเรียบร้อยแล้ว'
+                'success'           => true,
+                'kiosk_reward_mode' => $rewardMode,
+                'trans_no'          => $transNo,
+                'total_amount'      => round($totalAmount, 2),
+                'total_points'      => round($totalPoints, 2),
+                'bottles_saved'     => $bottleSavedCount,
+                'unknown_saved'     => $unknownSavedCount,
+                'message'           => 'บันทึกข้อมูลเรียบร้อยแล้ว'
             ]);
         });
     }

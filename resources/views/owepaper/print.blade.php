@@ -174,16 +174,14 @@
                 box-shadow: none !important;
                 margin-bottom: 8mm !important;
             }
-            .official-page {
-                box-shadow: none !important;
-                margin: 0 !important;
-                padding: 12mm 15mm !important;
-            }
             @page {
                 size: A4 portrait;
                 margin: 8mm;
             }
         }
+    </style>
+    <style>
+        @include('owepaper._notice_prapa_styles')
     </style>
 @endsection
 
@@ -215,7 +213,8 @@
                 <div class="mr-3 mb-2 mb-md-0 d-flex align-items-center">
                     <label class="small mb-0 mr-2 text-nowrap">กำหนดชำระภายใน:</label>
                     <input type="text" id="dueDateInput" class="form-control form-control-sm"
-                        style="width: 160px;" value="{{ $defaultDueDateStr }}">
+                        style="width: 180px;" value="{{ !empty($dueDateInput) ? $dueDateInput : $defaultDueDateStr }}"
+                        placeholder="เว้นว่างเพื่อขีดเส้นใต้เซ็น">
                 </div>
 
                 <button type="button" class="btn btn-success btn-sm font-weight-bold mr-2 px-3" onclick="window.print()">
@@ -426,152 +425,38 @@
         </div>
 
         {{-- =======================================================================
-             LAYOUT 2: หนังสือแจ้งเตือนชำระหนี้ค่าน้ำประปา (หนังสือราชการตราครุฑ)
+             LAYOUT 2: หนังสือแจ้งเตือนชำระหนี้ค่าน้ำประปา (แบบ ประปา.pdf ตราครุฑ 1 หน้า A4)
              ======================================================================= --}}
         <div id="layout_official" class="{{ ($print_type ?? 'bill') === 'official_letter' ? '' : 'd-none' }}">
+            @php
+                $noticeSignerName = $signerInfo['name'] ?? $orgHeadName;
+                $noticeSignerPos = $signerInfo['position'] ?? ('ผู้บริหาร' . $orgName);
+                $noticeSignerSig = $signerInfo['signature_img'] ?? ($org->org_head_license_img ?? null);
+                $noticeDocPrefix = $docPrefix ?? ($org->owepaper_doc_prefix ?: 'ที่ ');
+                $noticeDueDisplay = $dueDateInput ?? '';
+            @endphp
             @foreach ($oweArray as $idx => $item)
                 @php
                     $meter = $item['meter'];
-                    $invoices = $item['res'];
                     $latest = $item['latest'];
-                    $user = $meter?->user;
-
-                    $fullName = trim(($user->prefix ?? '') . ($user->firstname ?? '-') . ' ' . ($user->lastname ?? ''));
-                    $address = $meter->meter_address ?: ($user->address ?? '-');
-                    $zoneName = $meter?->undertake_zone?->zone_name ?? ($user?->user_zone?->zone_name ?? '-');
-                    $grandTotal = (float) $item['owe_sum'];
-
                     $rawRecorded = $item['meter_recorded_at'] ?? $latest->meter_recorded_at ?? $latest->updated_at ?? $latest->created_at ?? null;
-                    if (!empty($rawRecorded) && ($ts = strtotime((string) $rawRecorded))) {
-                        $invRecordedStr = date('j', $ts) . ' ' . $fnc->fullThaiMonth(date('m', $ts)) . ' ' . ((int) date('Y', $ts) + 543);
-                        $dueTs = strtotime('+15 days', $ts);
-                        $invDueDateStr = date('j', $dueTs) . ' ' . $fnc->fullThaiMonth(date('m', $dueTs)) . ' ' . ((int) date('Y', $dueTs) + 543);
-                    } else {
-                        $invRecordedStr = $todayThaiStr;
-                        $invDueDateStr = $defaultDueDateStr;
-                    }
-                    $meterNumberDisplay = 'TW-' . ($org->org_tambon_id_fk ?? '') . '-' . ($meter->meter_id ?? '-');
+                    $noticeDateThai = (!empty($rawRecorded) && ($ts = strtotime((string) $rawRecorded)))
+                        ? (date('j', $ts) . ' ' . $fnc->fullThaiMonth(date('m', $ts)) . ' ' . ((int) date('Y', $ts) + 543))
+                        : $todayThaiStr;
                 @endphp
-
-                <div class="official-page">
-                    <!-- ส่วนหัวสำหรับพับซองจดหมาย -->
-                    <div class="row">
-                        <div class="col-12">
-                            <div class="font-weight-bold">{{ $orgDeptName }} {{ $orgName }}</div>
-                            <div>{{ $orgAddress }} ต.{{ $orgTambon }}</div>
-                            <div>อ.{{ $orgDistrict }} จ.{{ $orgProvince }} {{ $orgZipcode }}</div>
-                        </div>
-                    </div>
-                    <div class="row my-3">
-                        <div class="col-5"></div>
-                        <div class="col-7">
-                            <div class="font-weight-bold">เรียน &nbsp; {{ $fullName }}</div>
-                            <div class="pl-4">บ้านเลขที่ {{ $address }} {{ $zoneName }} ต.{{ $orgTambon }}</div>
-                            <div class="pl-4">อ.{{ $orgDistrict }} จ.{{ $orgProvince }} {{ $orgZipcode }}</div>
-                        </div>
-                    </div>
-                    <hr style="border-top: 1px dashed #666;">
-
-                    <!-- ส่วนหัวหนังสือราชการตราครุฑ -->
-                    <div class="row align-items-end mt-3">
-                        <div class="col-4">ที่ ขก 78002/ว.ประปา</div>
-                        <div class="col-4 text-center">
-                            <img src="{{ asset('/logo/krut.png') }}" style="width: 2.6cm; height: 2.6cm;" alt="ตราครุฑ">
-                        </div>
-                        <div class="col-4">
-                            <div>สำนักงาน{{ $orgName }}</div>
-                            <div>{{ $orgAddress }} ต.{{ $orgTambon }} อ.{{ $orgDistrict }} จ.{{ $orgProvince }} {{ $orgZipcode }}</div>
-                        </div>
-                    </div>
-
-                    <div class="row mt-3">
-                        <div class="col-6"></div>
-                        <div class="col-6">วันที่ {{ $invRecordedStr }}</div>
-                    </div>
-
-                    <div class="mt-2"><strong>เรื่อง</strong> &nbsp; ขอให้ชำระหนี้ค้างค่าน้ำประปา</div>
-                    <div class="mt-1"><strong>เรียน</strong> &nbsp; <b>{{ $fullName }}</b></div>
-
-                    <div class="official-indent mt-2">
-                        ตามที่ท่านเป็นผู้ใช้น้ำของ {{ $orgDeptName }}{{ $orgName }}
-                        เลขที่มิเตอร์ผู้ใช้น้ำ <b>{{ $meterNumberDisplay }}</b>
-                        ในนามของ <b>{{ $fullName }}</b> (บ้านเลขที่ {{ $address }} {{ $zoneName }})
-                        ปรากฏว่ามียอดค้างชำระและใบแจ้งหนี้ค่าน้ำประปา ดังรายละเอียดต่อไปนี้
-                    </div>
-
-                    <!-- ตารางแจกแจงรายการค้างชำระรายงวด -->
-                    <table class="bill-table my-3">
-                        <thead>
-                            <tr>
-                                <th>ลำดับ</th>
-                                <th>เลขที่ใบแจ้งหนี้</th>
-                                <th>ประจำเดือน (รอบบิล)</th>
-                                <th>สถานะ</th>
-                                <th>เลขมิเตอร์ก่อน</th>
-                                <th>เลขมิเตอร์หลัง</th>
-                                <th>หน่วยน้ำที่ใช้</th>
-                                <th>ค่าน้ำ (บาท)</th>
-                                <th>ค่ารักษามาตร</th>
-                                <th>VAT</th>
-                                <th>รวมเป็นเงิน (บาท)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($invoices as $k => $inv)
-                                <tr>
-                                    <td class="text-center">{{ $k + 1 }}</td>
-                                    <td class="text-center">#{{ $inv->id }}</td>
-                                    <td class="text-center">{{ $inv->invoice_period->inv_p_name ?? '-' }}</td>
-                                    <td class="text-center">{{ $inv->status === 'owe' ? 'ค้างชำระ' : 'แจ้งหนี้' }}</td>
-                                    <td class="text-right">{{ number_format((float) $inv->lastmeter) }}</td>
-                                    <td class="text-right">{{ number_format((float) $inv->currentmeter) }}</td>
-                                    <td class="text-right">{{ number_format((float) $inv->water_used) }}</td>
-                                    <td class="text-right">{{ number_format((float) $inv->paid, 2) }}</td>
-                                    <td class="text-right">{{ number_format((float) $inv->reserve_meter, 2) }}</td>
-                                    <td class="text-right">{{ number_format((float) $inv->vat, 2) }}</td>
-                                    <td class="text-right font-weight-bold">{{ number_format((float) $inv->totalpaid, 2) }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                        <tfoot>
-                            <tr class="bg-light font-weight-bold">
-                                <td colspan="10" class="text-right">รวมเป็นเงินที่ต้องชำระทั้งสิ้น ({{ count($invoices) }} งวด)</td>
-                                <td class="text-right text-danger">{{ number_format($grandTotal, 2) }}</td>
-                            </tr>
-                        </tfoot>
-                    </table>
-
-                    <div class="official-indent">
-                        ในการนี้ จึงขอให้ท่านโปรดติดต่อชำระค่าน้ำประปาจำนวนรวมทั้งสิ้น
-                        <b>{{ number_format($grandTotal, 2) }} บาท</b>
-                        ได้ที่ กองคลัง {{ $orgName }} ให้แล้วเสร็จภายในวันที่
-                        <b class="due-date-text">{{ $invDueDateStr }}</b>
-                        หากพ้นกำหนดดังกล่าว กิจการประปามีความจำเป็นต้องระงับการใช้น้ำชั่วคราว
-                        และจะดำเนินการจ่ายน้ำใหม่หลังจากได้รับการชำระหนี้ค้างทั้งหมดเรียบร้อยแล้ว
-                    </div>
-
-                    <div class="official-indent mt-2">
-                        จึงเรียนมาเพื่อโปรดชำระค่าน้ำประปาภายในกำหนด หวังเป็นอย่างยิ่งว่าจะได้รับความร่วมมือด้วยดีเช่นเคย
-                        และหากท่านได้ชำระเงินก่อนได้รับหนังสือฉบับนี้แล้ว ต้องขออภัยมา ณ โอกาสนี้ด้วย
-                    </div>
-
-                    <div class="row mt-4 align-items-center">
-                        <div class="col-4 text-center">
-                            <div class="border p-2 d-inline-block bg-white">
-                                <div class="small font-weight-bold border-bottom pb-1 mb-1">สแกน QR Code ชำระค่าน้ำประปา</div>
-                                <textarea class="qrcode_text d-none" data-target="qr_official_{{ $meter->meter_id }}">{{ $item['qrcode'] }}</textarea>
-                                <div id="qr_official_{{ $meter->meter_id }}" class="my-1"></div>
-                                <div class="small">ยอดชำระ {{ number_format($grandTotal, 2) }} บาท</div>
-                            </div>
-                        </div>
-                        <div class="col-8 text-center">
-                            <div>ขอแสดงความนับถือ</div>
-                            <div style="margin-top: 3.2rem;">({{ $orgHeadName }})</div>
-                            <div>ผู้บริหาร{{ $orgName }}</div>
-                            <div class="small text-muted mt-2">{{ $orgDeptName }} {{ $orgName }} โทร. {{ $orgPhone }}</div>
-                        </div>
-                    </div>
-                </div>
+                @include('owepaper._notice_prapa_sheet', [
+                    'item' => $item,
+                    'org' => $org,
+                    'docPrefix' => $noticeDocPrefix,
+                    'noticeDateThai' => $noticeDateThai,
+                    'dueDateDisplay' => $noticeDueDisplay,
+                    'signerName' => $noticeSignerName,
+                    'signerPosition' => $noticeSignerPos,
+                    'signerSignatureImg' => $noticeSignerSig,
+                    'isApproved' => true,
+                    'showDraftWatermark' => false,
+                    'qrSuffix' => ($meter->meter_id ?? $idx) . '_' . $idx,
+                ])
             @endforeach
         </div>
     </div>

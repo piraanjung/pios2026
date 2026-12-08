@@ -39,6 +39,13 @@
             </div>
         </div>
 
+        <div class="sidebar-item" data-target="welfareScreen" onclick="switchSidebarMenu(this, 'welfare')">
+            <div class="menu-link">
+                <i class="fa-solid fa-hand-holding-heart"></i>
+                <div>กองทุนฌาปนกิจ</div>
+            </div>
+        </div>
+
         <div class="sidebar-item" data-target="inventoryScreen" onclick="switchSidebarMenu(this, 'inventory')">
             <div class="menu-link">
                 <i class="fa-solid fa-boxes-stacked"></i>

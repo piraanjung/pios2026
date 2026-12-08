@@ -64,8 +64,21 @@ class KpSellController extends Controller
             // 1. Create the main sell transaction
             $orgId = Auth::user()->org_id_fk;
             $orgRecycleBankAccount = KpBankAccount::where('org_id_fk', $orgId)
-                                    ->where('entity_type', 'org_recycle_bank')
-                                    ->get()->first();
+                ->whereIn('entity_type', ['org_recycle', 'org_recycle_bank'])
+                ->lockForUpdate()
+                ->first();
+
+            if (!$orgRecycleBankAccount) {
+                $orgRecycleBankAccount = KpBankAccount::create([
+                    'user_id'     => Auth::id(),
+                    'org_id_fk'   => $orgId,
+                    'entity_type' => 'org_recycle',
+                    'account_no'  => 'ORG-RC-' . sprintf('%03d', (int) $orgId),
+                    'balance'     => 0,
+                    'points'      => 0,
+                    'status'      => 'active',
+                ]);
+            }
             $transaction = KpSellTransaction::create([
                 'org_id_fk'         => $orgId,
                 'user_id_fk'        => $orgRecycleBankAccount->user_id,

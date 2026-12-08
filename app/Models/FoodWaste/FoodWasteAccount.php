@@ -2,17 +2,18 @@
 
 namespace App\Models\FoodWaste;
 
+use App\Models\Admin\Organization;
 use App\Models\FoodWaste\FoodWasteUserPreference;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
 class FoodWasteAccount extends Model {
 
-    
     protected $table = 'food_waste_accounts';
-   protected $fillable = [
+    protected $fillable = [
         'user_id',
         'org_id_fk',
+        'fw_pref_id_fk',
         'points_balance',            // แต้มสะสมจากขยะเปียก
         'money_balance',             // เงินสะสม (ถ้ามี)
         'total_weight_kg',           // น้ำหนักรวมที่ส่งมา (กิโลกรัม)
@@ -28,5 +29,15 @@ class FoodWasteAccount extends Model {
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function preference()
+    {
+        return $this->belongsTo(FoodWasteUserPreference::class, 'fw_pref_id_fk');
+    }
+
+    public function organization()
+    {
+        return $this->belongsTo(Organization::class, 'org_id_fk');
     }
 }

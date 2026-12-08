@@ -17,6 +17,9 @@ class KpShopOrder extends Model
     protected $fillable = [
         'order_no',
         'user_wpref_id',
+        'order_type',
+        'points_per_unit',
+        'cash_per_unit',
         'total_points',
         'total_cash',
         'order_status',

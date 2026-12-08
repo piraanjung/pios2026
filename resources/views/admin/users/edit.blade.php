@@ -122,19 +122,21 @@
                     <div class="card-body"> 
                         {{-- 1. ธนาคารขยะรีไซเคิล --}} 
                         <div class="form-check form-switch mb-3 p-3 bg-gray-100 rounded-3 border-start border-success border-4"> 
-                            <input class="form-check-input ms-0" type="checkbox" name="svc_recycle" id="svc_recycle" value="1" {{ $user->recycleBankAccount ? 'checked' : '' }} {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Recycle Bank Staff']) ? '' : 'disabled' }}> 
+                            <input class="form-check-input ms-0" type="checkbox" name="svc_recycle" id="svc_recycle" value="1" {{ $user->hasActiveRecycleService() ? 'checked' : '' }} {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Recycle Bank Staff']) ? '' : 'disabled' }}> 
                             <label class="form-check-label fw-bold ms-4" for="svc_recycle">ธนาคารขยะรีไซเคิล</label> 
                         </div> 
                         {{-- 2. ธนาคารขยะเปียก --}} 
                         <div class="form-check form-switch mb-3 p-3 bg-gray-100 rounded-3 border-start border-info border-4"> 
-                            <input class="form-check-input ms-0" type="checkbox" name="svc_food_waste" id="svc_food_waste" value="1" {{ $user->foodWasteBankAccount ? 'checked' : '' }} {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'FoodWaste Staff']) ? '' : 'disabled' }}> 
+                            <input class="form-check-input ms-0" type="checkbox" name="svc_food_waste" id="svc_food_waste" value="1" {{ $user->hasActiveFoodWasteService() ? 'checked' : '' }} {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'FoodWaste Staff']) ? '' : 'disabled' }}> 
                             <label class="form-check-label fw-bold ms-4" for="svc_food_waste">ธนาคารขยะเปียก</label> 
                         </div> 
                         {{-- 3. จัดการขยะรายปี --}} 
-                        <div class="form-check form-switch mb-4 p-3 bg-gray-100 rounded-3 border-start border-warning border-4"> 
-                            <input class="form-check-input ms-0" type="checkbox" name="svc_annual_trash" id="svc_annual_trash" value="1" {{ $user->annualTrashSubscription ? 'checked' : '' }} {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Annual Trash Staff']) ? '' : 'disabled' }}> 
+                        <div class="form-check form-switch mb-3 p-3 bg-gray-100 rounded-3 border-start border-warning border-4"> 
+                            <input class="form-check-input ms-0" type="checkbox" name="svc_annual_trash" id="svc_annual_trash" value="1" {{ $user->hasActiveAnnualTrashService() ? 'checked' : '' }} {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Annual Trash Staff']) ? '' : 'disabled' }}> 
                             <label class="form-check-label fw-bold ms-4" for="svc_annual_trash">ค่าขยะรายปี (เทศบาล)</label> 
                         </div> 
+                        {{-- 4. งานประปา --}}
+                        @include('admin.users._tabwater_service_switch')
                         <button type="submit" class="btn bg-gradient-primary w-100 py-3 mb-2">อัปเดตข้อมูล</button> 
                         <a href="{{ route('admin.users.index') }}" class="btn btn-outline-secondary w-100">ยกเลิก</a> 
                     </div> 
@@ -237,7 +239,7 @@
                     </div> 
                     <div class="mb-3"> 
                         <label class="form-label text-sm fw-bold">รหัสมิเตอร์ (จากโรงงาน)</label> 
-                        <input type="text" name="foctory_no" value=""  class="form-control"  > 
+                        <input type="text" name="factory_no" value=""  class="form-control"  > 
                     </div> 
                     <div class="mb-3"> 
                         <label class="form-label text-sm">ชื่อระบุมิเตอร์ (ถ้ามี)</label> 

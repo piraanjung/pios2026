@@ -1,549 +1,513 @@
 @extends('layouts.admin1')
 
-@section('nav-cutmeter')
-    active
-@endsection
-
-@section('nav-header')
-    จัดการใบแจ้งหนี้
-@endsection
-@section('nav-main')
-    <a href="{{ route('cutmeter.index') }}">ตัดมิเตอร์</a>
-@endsection
-
-@section('nav-topic')
-    รายชื่อผู้ใช้น้ำประปาค้างชำระเกิน 3 รอบบิล
-@endsection
-
-
-@section('style')
-    <style>
-        .hidden {
-            display: none
-        }
-    </style>
-@endsection
+@section('nav-cutmeter', 'active')
+@section('nav-header', 'จัดการใบแจ้งหนี้')
+@section('nav-main')<a href="{{ route('cutmeter.index') }}">ตัด/ต่อมิเตอร์น้ำ</a>@endsection
+@section('nav-topic', 'ระบบตัดมิเตอร์ & ต่อมิเตอร์กลับคืน')
 
 @section('content')
-    <div class="card2">
-        <div class="card-body2" id="aa">
-            <div class="">
-
-                {{-- ส่งข้อมูลที่เลือกไปปริ้น --}}
-                <form action="{{ route('admin.owepaper.print') }}" method="POST">
-                    @csrf
-                    <div class="card res">
-                        <div class="card-header header">
-                            <div class="card-title row">
-                                <div class="col-xl-3 col-sm-6 mb-xl-0 mb-4">
-                                    <div class="card">
-                                        <div class="card-body p-3">
-                                            <div class="row">
-                                                <div class="col-8">
-                                                    <div class="numbers">
-                                                        <p class="text-sm mb-0 text-capitalize font-weight-bold">
-                                                            ค้างชำระเงิน 3 รอบบิล
-                                                        </p>
-                                                        <h5 class="font-weight-bolder mb-0">
-                                                            {{ collect($cutmeters)->count() }}
-                                                            <span
-                                                                class="text-success text-sm font-weight-bolder">(คน)</span>
-                                                        </h5>
-                                                    </div>
-                                                </div>
-                                                <div class="col-4 text-end">
-                                                    <div
-                                                        class="icon icon-shape bg-gradient-primary shadow text-center border-radius-md">
-                                                        <i class="ni ni-world text-lg opacity-10" aria-hidden="true"></i>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="col-xl-5">
-                                    @if (collect($cutmeters)->isNotEmpty())
-                                        <button type="submit" name="submitBtn" value="print" class="btn btn-primary "
-                                            id="print_multi_inv">
-                                            ปริ้นใบแจ้งเตือน</button>
-                                        <button type="submit" class="btn btn-info" name="submitBtn" value="excel"
-                                            id="print_list">
-                                            ดาวน์โหลดเป็นไฟล์ Excel</button>
-                                    @endif
-
-                                </div>
-                            </div>
-
-                        </div>
-
-                        <div class="card-body table-responsive">
-                            <div id="DivIdToExport">
-                                <table id="oweTable" class="table text-nowrap" width="100%">
-                                    <thead class="text-center">
-                                        <tr id="headtr">
-                                            <th></th>
-                                            <th>เลขผู้ใช้น้ำ</th>
-                                            <th>ชื่อผู้ค้างชำระ</th>
-                                            <th class="text-center">บ้านเลขที่</th>
-                                            <th class="text-center">หมู่ที่</th>
-                                            <th>ค้างชำระ(เดือน)</th>
-                                            {{-- <th>ปริ้นแจ้งเตือน(ครั้ง)</th> --}}
-                                            <th>การดำเนินการ</th>
-                                            <th>สถานะ</th>
-                                            <th></th>
-                                        </tr>
-
-                                    </thead>
-                                    <tbody>
-                                        @foreach ($cutmeters as $item)
-                                            <tr>
-                                                <td>
-                                                    <input type="checkbox" class="invoice_id" style="opacity:0"
-                                                        name="meter_id[{{ $item->meter_id }}]">
-                                                    <i class="fa fa-plus-circle text-success findInfo"
-                                                        data-user_id="{{ $item->meter_id }}}"></i>
-                                                </td>
-                                                <td class="text-center">{{ $item->meter_id }}</td>
-                                                <td>{{ $item->user->prefix . '' . $item->user->firstname . ' ' . $item->user->lastname }}
-                                                </td>
-                                                <td class="text-end">{{ $item->user->address }}</td>
-                                                <td class="text-end">{{ $item->user->user_zone->zone_name }}
-                                                </td>
-                                                <td class="text-end">{{ $item->owe_count }}</td>
-                                                {{-- <td class="text-end">
-                                                    {{ collect($item->cutmeter)->isEmpty() ? 0 : $item->cutmeter[0]->warning_print }}
-                                                </td> --}}
-                                                <td class="text-center">
-                                                    @if (collect($item->cutmeter)->isNotEmpty())
-                                                        <div class="dropstart ms-auto pe-0">
-                                                            <a href="javascript:;" class="cursor-pointer "
-                                                                id="dropdown{{ $item->id }}" data-bs-toggle="dropdown"
-                                                                aria-expanded="false">
-                                                                <i class="fas fa-list-ol" aria-hidden="true"></i>
-                                                            </a>
-                                                            <div class="row dropdown-menu px-2 py-3 ms-sm-n4 ms-n5"
-                                                                aria-labelledby="dropdown{{ $item->id }}">
-                                                                <div class="col-12 col-xl-12 mt-xl-0 mt-4">
-                                                                    <div class="card">
-                                                                        <div class="card-header pb-0 p-3">
-                                                                            <h6 class="mb-0">การดำเนินการตัดมิเตอร์ของ
-                                                                                <div>
-                                                                                    {{ $item->user->prefix . '' . $item->user->firstname . ' ' . $item->user->lastname }}
-                                                                                </div>
-                                                                            </h6>
-                                                                        </div>
-                                                                        <div class="card-body p-3">
-                                                                            @php
-                                                                                $progress = json_decode(
-                                                                                    $item->cutmeter[0]->progress,
-                                                                                );
-                                                                                $i = 1;
-                                                                            @endphp
-                                                                            @if (collect($progress)->isNotEmpty())
-                                                                                <ul class="list-group">
-                                                                                    @foreach ($progress as $val)
-                                                                                        <li
-                                                                                            class="list-group-item border-0 d-flex align-items-center px-0 mb-2">
-                                                                                            <h5>{{ $i++ }}.&nbsp;&nbsp;
-                                                                                            </h5>
-                                                                                            <div class="avatar me-3">
-                                                                                                <img src="{{ asset('templatemo/images/avatar/pretty-blonde-woman-wearing-white-t-shirt.jpg') }}"
-                                                                                                    alt="kal"
-                                                                                                    class="border-radius-lg shadow">
-                                                                                            </div>
-                                                                                            <div
-                                                                                                class="d-flex align-items-start flex-column justify-content-center">
-                                                                                                <h6 class="mb-0 text-sm">
-                                                                                                    <div>ผู้รับผิดชอบ</div>
-
-
-                                                                                                    @foreach ($val->undertaker as $taker)
-                                                                                                        @php
-                                                                                                            $u = App\Models\User::where(
-                                                                                                                'id',
-                                                                                                                $taker,
-                                                                                                            )->get([
-                                                                                                                'name',
-                                                                                                                'firstname',
-                                                                                                                'lastname',
-                                                                                                            ]);
-                                                                                                            echo '<div>- ' .
-                                                                                                                $u[0]
-                                                                                                                    ->name .
-                                                                                                                ' ' .
-                                                                                                                $u[0]
-                                                                                                                    ->firstname .
-                                                                                                                ' ' .
-                                                                                                                $u[0]
-                                                                                                                    ->lastname .
-                                                                                                                '</div>';
-                                                                                                        @endphp
-                                                                                                    @endforeach
-                                                                                                </h6>
-                                                                                                <p class="mb-0 text-xs">
-                                                                                                    วันที่
-                                                                                                    {{ date('d-m-Y H:i:s', $val->created_at) }}
-                                                                                                </p>
-                                                                                            </div>
-                                                                                            <a class="btn btn-link pe-3 ps-0 mb-0 ms-auto"
-                                                                                                href="javascript:;">
-                                                                                                <div>สถานะ</div>
-                                                                                                {{ $val->topic }}
-                                                                                            </a>
-                                                                                        </li>
-                                                                                    @endforeach
-                                                                                </ul>
-                                                                            @endif
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    @endif
-
-                                                </td>
-                                                <td class="text-center">
-                                                    @php
-                                                        $warning_print = 'รอทำการปริ้นแจ้งเตือนครั้งที่ 1';
-                                                        if (collect($item->cutmeter)->isNotEmpty()) {
-                                                            $warning_print =
-                                                                $item->cutmeter[0]->status == 'init'
-                                                                    ? 'ออกใบแจ้งเตือนครั้งที่ ' .
-                                                                        $item->cutmeter[0]->warning_print
-                                                                    : $item->cutmeter[0]->status;
-                                                        }
-                                                    @endphp
-                                                    {{ $warning_print }}
-                                                </td>
-                                                <td>
-                                                    @if (collect($item->cutmeter)->isNotEmpty())
-                                                        <div class="dropstart float-lg-end ms-auto pe-0">
-                                                            <a href="javascript:;" class="cursor-pointer"
-                                                                id="dropdownTable2" data-bs-toggle="dropdown"
-                                                                aria-expanded="false">
-                                                                <i class="fa fa-ellipsis-h text-secondary"
-                                                                    aria-hidden="true"></i>
-                                                            </a>
-                                                            <ul class="dropdown-menu px-2 py-3 ms-sm-n4 ms-n5"
-                                                                aria-labelledby="dropdownTable2" style="">
-                                                                @if ($item->cutmeter[0]->status == 'init')
-                                                                    <li>
-                                                                        <a class="dropdown-item border-radius-md"
-                                                                            href="{{ route('cutmeter.progress', $item->cutmeter[0]->id) }}">ดำเนินการตัดมิเตอร์</a>
-                                                                    </li>
-                                                                @elseif($item->cutmeter[0]->status == 'cutmeter' || $item->cutmeter[0]->status == 'install')
-                                                                    <li>
-                                                                        <a class="dropdown-item border-radius-md"
-                                                                            href="{{ route('cutmeter.installmeter', $item->cutmeter[0]->id) }}">ติดตั้งมิเตอร์</a>
-                                                                    </li>
-                                                                    <li>
-                                                                        <a class="dropdown-item border-radius-md"
-                                                                            href="{{ route('cutmeter.installmeter', $item->cutmeter[0]->id) }}">ยกเลิกการตัดมิเตอร์</a>
-                                                                    </li>
-                                                                    <li>
-                                                                        <a class="dropdown-item border-radius-md"
-                                                                            href="{{ route('cutmeter.print_install_meter', $item->cutmeter[0]->id, $item->status) }}">ปริ้นใบขอติดตั้งมิเตอร์ใหม่</a>
-                                                                    </li>
-                                                                @endif
-
-                                                            </ul>
-                                                        </div>
-                                                    @endif
-
-                                                </td>
-                                            </tr>
-                                        @endforeach
-
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        <!--card-body-->
-                    </div>
-                </form>
-            </div>
-
+<div class="container-fluid py-3">
+    @if(session('success'))
+        <div class="alert alert-success text-white alert-dismissible fade show">{{ session('success') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
-        {{-- @endif --}}
-    @endsection
+    @endif
+    @if(session('error'))
+        <div class="alert alert-danger text-white alert-dismissible fade show">{{ session('error') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    @endif
 
+    <!-- แถบสถานะนโยบายองค์กร -->
+    <div class="card border-0 shadow-sm rounded-4 mb-3">
+        <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2 py-3">
+            <div>
+                <h5 class="fw-bold mb-1">✂️ จัดการตัดมิเตอร์ &amp; ลงทะเบียนมิเตอร์เดิมกลับมาใช้ใหม่</h5>
+                <div class="small text-secondary">
+                    โหมดขององค์กร:
+                    @if($workflowCfg['require_workflow'])
+                        <span class="badge bg-warning text-dark">ต้องส่งอนุมัติตาม Workflow ก่อนดำเนินการ ({{ $workflowCfg['workflow']->name ?? 'อัตโนมัติ' }})</span>
+                    @else
+                        <span class="badge bg-success">เจ้าหน้าที่ดำเนินการตัด/ต่อหน้างานได้เลย (บันทึกใน tw_cutmeter)</span>
+                    @endif
+                    | เกณฑ์ค้างชำระ: <strong>&ge; {{ $threshold }} รอบบิล</strong>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{{ route('admin.settings.index') }}" class="btn btn-sm btn-outline-secondary rounded-pill mb-0">
+                    <i class="fas fa-cog me-1"></i> ตั้งค่าโหมดตัดมิเตอร์
+                </a>
+                <a href="{{ route('admin.workflows.index') }}" class="btn btn-sm btn-outline-info rounded-pill mb-0">
+                    <i class="fas fa-sitemap me-1"></i> ตั้งค่า Workflow
+                </a>
+            </div>
+        </div>
+    </div>
 
-    @section('script')
-        <script
-            src="{{ asset('/js/demo-Export-Html-Table-To-Excel-Spreadsheet-using-jQuery-table2excel/src/jquery.table2excel.js') }}">
-        </script>
-        <script src="https://cdn.datatables.net/buttons/1.2.2/js/buttons.html5.js"></script>
-        <script src="https://cdn.datatables.net/buttons/1.5.1/js/dataTables.buttons.min.js"></script>
-        <script src="https://cdn.datatables.net/buttons/1.5.1/js/buttons.colVis.min.js"></script>
-        <script src="https://cdn.datatables.net/buttons/2.0.0/js/buttons.print.min.js"></script>
-        <script src="https://cdn.datatables.net/select/1.3.3/js/dataTables.select.min.js"></script>
-        <script src="https://cdn.datatables.net/plug-ins/1.10.19/api/sum().js"></script>
-        <script type="text/javascript" language="javascript"
-            src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.3/jszip.min.js"></script>
+    <!-- Navigation Tabs -->
+    <ul class="nav nav-pills mb-3 gap-2" id="cutmeterTabs" role="tablist">
+        <li class="nav-item">
+            <button class="nav-link active fw-bold" data-bs-toggle="pill" data-bs-target="#tab-queue" type="button">
+                📋 ติดตามสถานะตัด/ต่อ ({{ $cutTickets->count() }})
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link fw-bold" data-bs-toggle="pill" data-bs-target="#tab-immediate" type="button">
+                ⚡ สั่งตัดมิเตอร์ทันที (ไม่ต้องมีเงื่อนไข)
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link fw-bold" data-bs-toggle="pill" data-bs-target="#tab-overdue" type="button">
+                ⚠️ ค้างชำระเข้าเกณฑ์ ({{ $overdueMeters->count() }})
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link fw-bold" data-bs-toggle="pill" data-bs-target="#tab-staff-perf" type="button">
+                🏆 สรุปผลงาน Staff ({{ collect($staffPerformances ?? [])->count() }})
+            </button>
+        </li>
+    </ul>
 
-        <script>
-            let table;
-            let cloneThead = true
-            let col_index = -1
-
-
-            $(document).ready(function() {
-                cutmeterInfos()
-
-                // $('.paginate_page').html('หน้า')
-                // let val = $('.paginate_of').text()
-                // $('.paginate_of').text(val.replace('of', 'จาก'));
-
-                //เอาค่าผลรวมไปแสดงตารางบนสุด
-                $('#meter_unit_used_sum').html($('.meter_unit_used_sum').val())
-                $('#owe_total_sum').html($('.owe_total_sum').val())
-                $('#reserve_total_sum').html($('.reserve_total_sum').val())
-                $('#all_total_sum').html($('.all_total_sum').val())
-
-
-
-
-
-            }) //document
-
-
-            function cutmeterInfos() {
-                table = $('#oweTable').DataTable({
-                    responsive: true,
-                    "pagingType": "listbox",
-                    "lengthMenu": [
-                        [10, 25, 50, 150, -1],
-                        [10, 25, 50, 150, "ทั้งหมด"]
-                    ],
-                    "language": {
-                        "search": "ค้นหา:",
-                        "lengthMenu": "แสดง _MENU_ แถว",
-                        "info": "แสดง _START_ ถึง _END_ จาก _TOTAL_ แถว",
-                        "infoEmpty": "แสดง 0 ถึง 0 จาก 0 แถว",
-                        "paginate": {
-                            // "info": "แสดง _MENU_ แถว",
-                        },
-
-                    },
-                    // dom: 'lBfrtip',
-                    // buttons: [
-                    //     'excel', 'print'
-                    // ],
-
-                }) //table
-
-
-                $('.dataTables_filter').remove()
-                if (cloneThead) {
-                    $('#oweTable thead tr#headtr').clone().appendTo('#oweTable thead');
-                    cloneThead = false
-                }
-
-                $('#oweTable thead tr:eq(1) th').each(function(index) {
-                    var title = $(this).text();
-                    $(this).removeClass('sorting')
-                    $(this).removeClass('sorting_asc')
-                    if (index > 0 && index <= 5) {
-                        $(this).html(
-                            `<input type="text" data-id="${index}" class="col-md-12 form-control" id="search_col_${index}" placeholder="ค้นหา" />`
-                        );
-                    } else {
-                        $(this).html('')
-                    }
-                });
-
-
-                $(`#oweTable thead  input[type="text"]`).keyup(function() {
-                    let that = $(this)
-                    var col = parseInt(that.data('id'))
-
-                    if (col !== col_index && col_index !== -1) {
-                        $('#search_col_' + col_index).val('')
-                        table.column(col_index)
-                            .search('')
-                            .draw();
-                    }
-                    setTimeout(function() {
-
-                        let _val = that.val()
-                        if (col_index > 2 && col_index <= 5) {
-                            var val = $.fn.dataTable.util.escapeRegex(
-                                _val
-                            );
-                            table.column(col)
-                                .search(val ? '^' + val + '.*$' : '', true, false)
-                                .draw();
-                        } else {
-                            table.column(col)
-                                .search(_val)
-                                .draw();
-                        }
-                    }, 300);
-
-                    col_index = col
-
-                })
-
-
-                $('.dt-buttons').prepend(`
-                <input type="button" class="dt-button  buttons-html5 ml-5 show_all_btn all" value="เลือกทั้งหมด">`)
-
-            }
-
-            $('body').on('click', 'tbody tr', function() {
-                    // $('.select-item').text('')
-                    let checked = $(this).children().first().children().first()
-                    if (checked.prop('checked') === false) {
-                        checked.prop('checked', true)
-                        $(this).addClass('selected')
-                        $(this).addClass('shown')
-
-                    } else {
-                        $(this).removeClass('selected')
-                        $(this).removeClass('shown')
-                        checked.prop('checked', false)
-                    }
-                }),
-
-
-                $('body').on('click', '.findInfo', function() {
-                    let user_id = $(this).data('user_id')
-                    var tr = $(this).closest('tr');
-                    var row = table.row(tr);
-                    console.log('row', row)
-                    if (row.child.isShown()) {
-                        // This row is already open - close it
-                        row.child.hide();
-                        tr.removeClass('shown');
-                    } else {
-                        // Open this row
-                        //หาข้อมูลการชำระค่าน้ำประปาของ  user
-                        $.get(`../../api/users/user/${user_id}`).done(function(data) {
-                            console.log('user_id', data)
-                            row.child(owe_by_user_id_format(data)).show();
-                            tr.prop('shown');
-                        });
-
-                    }
-                    if ($(this).hasClass('fa-plus-circle')) {
-                        $(this).removeClass('fa-plus-circle')
-                        $(this).removeClass('text-success')
-                        $(this).addClass('fa-minus-circle')
-                        $(this).addClass('text-info')
-
-                        // aa(user_id, tr)
-
-                    } else {
-                        $(this).addClass('fa-plus-circle')
-                        $(this).addClass('text-success')
-                        $(this).removeClass('fa-minus-circle')
-                        $(this).removeClass('text-info');
-                    }
-
-                });
-
-            $('body').on('click', '.show_all_btn', function() {
-                let _val = $(this).hasClass('all') ? 'all' : '';
-                openAllChildTable(_val)
-            })
-
-            function openAllChildTable(_val) {
-                if (_val === 'all') {
-                    $("table > tbody > tr").each(function(index, val) {
-
-                        var tr = $(this).closest('tr');
-                        var row = table.row(tr);
-                        let checked = tr.children().first().children().first()
-                        if (checked.prop('checked') === false) {
-                            checked.prop('checked', true)
-
-                        }
-                        tr.addClass('shown');
-                        tr.addClass('selected')
-                        $('.show_all_btn').removeClass('all')
-                        $('.show_all_btn').text('ยกเลิกเลือกทั้งหมด')
-
-                        $.get(`../../api/users/user/1}`).done(function(data) {
-                            console.log('user_id', data)
-                            row.child(owe_by_user_id_format(data)).show();
-                            tr.prop('shown');
-                        });
-                    })
-
-                } else {
-                    $("table > tbody > tr").each(function() {
-                        var tr = $(this).closest('tr');
-                        let checked = tr.children().first().children().first()
-
-                        var row = table.row(tr);
-                        row.child.hide();
-                        tr.removeClass('shown');
-                        tr.removeClass('selected');
-                        checked.prop('checked', false)
-
-                        $('.show_all_btn').addClass('all')
-                        $('.show_all_btn').text('เลือกทั้งหมด')
-                        $('.show_detail').prop('checked', false);
-                    })
-
-                }
-
-            }
-
-            function owe_by_user_id_format(d) {
-
-                let a = 0;
-                let text = `
-            <div class="table table-responsive  border border-success rounded ml-3 mr-3">
-            <table class="table table-striped">
-                <thead>
-                    <tr class="bg-info">
-                    <th class="text-center">วันที่</th>
-                    <th class="text-center">รอบบิล</th>
-                    <th class="text-center">ยอดครั้งก่อน</th>
-                    <th class="text-center">ยอดปัจจุบัน</th>
-                    <th class="text-center">จำนวนที่ใช้(หน่วย)</th>
-                    <th class="text-center">คิดเป็นเงิน(บาท)</th>
-                    <th class="text-center">vat(บาท)</th>
-                    <th class="text-center">รวมทั้งสิ้น(บาท)</th>
-                    <th class="text-center">สถานะ</th>
-                    </tr>
-                </thead>
-                <tbody>`;
-                d[0].usermeterinfos[0].invoice.forEach(element => {
-                    let status
-                    if (element.status === 'owe' || element.status === 'invoice') {
-                        if (element.status == 'owe') {
-                            status = `<span class="text-danger">ค้างชำระ</span>`
-                        } else if (element.status == 'invoice') {
-                            status = `<span class="text-warning">กำลังออกใบแจ้งหนี้</span>`
-                        }
-
-                        text += `
+    <div class="tab-content">
+        <!-- TAB 1: รายการติดตามสถานะ tw_cutmeter -->
+        <div class="tab-pane fade show active" id="tab-queue">
+            <div class="card border-0 shadow-sm rounded-4">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle text-sm mb-0" id="oweTable">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-3">เลขเอกสาร / ประเภท</th>
+                                    <th>ผู้ใช้น้ำ / มิเตอร์</th>
+                                    <th>โซน / สาย</th>
+                                    <th class="text-center">สถานะ &amp; Workflow</th>
+                                    <th class="text-center">ค้างปัจจุบัน</th>
+                                    <th class="text-end pe-3">ดำเนินการ</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($cutTickets as $ticket)
+                                    @php
+                                        $m = $ticket->usermeterinfo;
+                                        $u = $m?->user;
+                                        $unpaid = $unpaidByMeter[$ticket->meter_id_fk] ?? null;
+                                        $badgeMap = [
+                                            'pending_approval' => 'bg-warning text-dark',
+                                            'approved' => 'bg-info text-dark',
+                                            'cutmeter' => 'bg-danger',
+                                            'reconnect_pending' => 'bg-warning text-dark',
+                                            'install' => 'bg-primary',
+                                            'complete' => 'bg-success',
+                                            'rejected' => 'bg-dark',
+                                            'cancel' => 'bg-secondary',
+                                        ];
+                                    @endphp
                                     <tr>
-                                    <td class="text-center">${element.updated_at_th}</td>
-                                    <td class="text-center">${element.invoice_period.inv_p_name}</td>
-                                    <td class="text-right">${element.lastmeter}</td>
-                                    <td class="text-right">${element.currentmeter}</td>
-                                    <td class="text-right">${element.water_used }</td>
-                                    <td class="text-right">${ element.paid }</td>
-                                    <td class="text-right">${ element.vat }</td>
-                                    <td class="text-right">${ element.totalpaid }</td>
-                                    <td class="text-center">${status}</td>
-                                    </tr>
-                            `;
-                        a = 1;
+                                        <td class="ps-3">
+                                            <div class="fw-bold text-primary">{{ $ticket->doc_no ?: 'CUT-' . $ticket->id }}</div>
+                                            <span class="badge bg-light text-dark border" style="font-size:10px;">
+                                                {{ $ticket->request_type === 'immediate' ? '⚡ ตัดทันทีไม่มีเงื่อนไข' : ($ticket->request_type === 'reconnect' ? '🔄 ขอต่อกลับ' : '⚠️ ค้างเกินเกณฑ์') }}
+                                            </span>
+                                            @if($ticket->reason)
+                                                <div class="text-xs text-muted mt-1">{{ \Illuminate\Support\Str::limit($ticket->reason, 45) }}</div>
+                                            @endif
+                                        </td>
+                                        <td>
+                                            <div class="fw-bold">{{ trim(($u->prefix ?? '') . ($u->firstname ?? '') . ' ' . ($u->lastname ?? '')) ?: '-' }}</div>
+                                            <small class="text-muted">มิเตอร์: <code>{{ $m?->meternumber ?? $ticket->meter_id_fk }}</code> | ปัจจุบัน: {{ $m?->last_meter_recording ?? 0 }}</small>
+                                        </td>
+                                        <td class="text-xs">
+                                            <div>{{ $m?->undertake_zone?->zone_name ?? '-' }} / {{ $m?->undertake_subzone?->subzone_name ?? '-' }}</div>
+                                            @php
+                                                $cutTeam = $ticket->staffAssignments->where('task_type', 'cut')->map(fn($a) => trim(($a->staffUser->firstname ?? '') . ' ' . ($a->staffUser->lastname ?? '')))->filter()->values();
+                                                $rcTeam = $ticket->staffAssignments->where('task_type', 'reconnect')->map(fn($a) => trim(($a->staffUser->firstname ?? '') . ' ' . ($a->staffUser->lastname ?? '')))->filter()->values();
+                                            @endphp
+                                            @if($cutTeam->isNotEmpty())
+                                                <div class="mt-1">
+                                                    <span class="badge bg-secondary-subtle text-dark border" style="font-size:10px;">
+                                                        👥 ทีมตัด: {{ $cutTeam->implode(', ') }}
+                                                    </span>
+                                                </div>
+                                            @endif
+                                            @if($rcTeam->isNotEmpty())
+                                                <div class="mt-1">
+                                                    <span class="badge bg-success-subtle text-success border" style="font-size:10px;">
+                                                        🔧 ทีมต่อ: {{ $rcTeam->implode(', ') }}
+                                                    </span>
+                                                </div>
+                                            @endif
+                                        </td>
+                                        <td class="text-center">
+                                            <span class="badge {{ $badgeMap[$ticket->status] ?? 'bg-secondary' }}">{{ $ticket->status_label }}</span>
+                                            @if($ticket->requires_workflow && $ticket->current_step_order)
+                                                <div class="text-xs text-muted mt-1">ขั้นตอนที่ {{ $ticket->current_step_order }}</div>
+                                            @endif
+                                        </td>
+                                        <td class="text-center text-xs">
+                                            @if($unpaid && $unpaid->bills_count > 0)
+                                                <span class="text-danger fw-bold">{{ $unpaid->bills_count }} บิล ({{ number_format($unpaid->total_due, 2) }} บ.)</span>
+                                            @else
+                                                <span class="text-success fw-bold">ไม่ค้างชำระ</span>
+                                            @endif
+                                        </td>
+                                        <td class="text-end pe-3 text-nowrap">
+                                            <a href="{{ route('cutmeter.approval_page', $ticket->id) }}" target="_blank" class="btn btn-sm btn-outline-primary py-1 px-2 mb-1">
+                                                📄 เอกสาร / อนุมัติ
+                                            </a>
 
-                    } // if
-                });
-                if (a === 0) {
-                    console.log('sss')
-                    text += `<tr><td colspan="7" class="text-center h4">ไม่พบข้อมูลการค้างชำระ</td></tr>`
-                }
-                text += `</tbody>
-            </table>
-            </div>`;
-                return text;
-            }
-        </script>
-    @endsection
+                                            @if(in_array($ticket->status, ['approved', 'pending'], true))
+                                                <button type="button" class="btn btn-sm btn-danger py-1 px-2 mb-1"
+                                                    onclick='openExecuteCutModal({{ $ticket->id }}, @json($ticket->doc_no), {{ $m?->last_meter_recording ?? 0 }}, @json($ticket->cut_staff_ids))'>
+                                                    ✂️ บันทึกตัดจริง
+                                                </button>
+                                            @elseif($ticket->status === 'cutmeter')
+                                                <button type="button" class="btn btn-sm btn-success py-1 px-2 mb-1"
+                                                    onclick="openReconnectModal({{ $ticket->id }}, '{{ $ticket->doc_no }}', {{ $ticket->cut_meter_reading ?? ($m?->last_meter_recording ?? 0) }}, {{ $unpaid->bills_count ?? 0 }}, {{ $unpaid->total_due ?? 0 }})">
+                                                    🔄 ต่อมิเตอร์กลับคืน
+                                                </button>
+                                            @elseif($ticket->status === 'install')
+                                                <form action="{{ route('cutmeter.complete_reconnect', $ticket->id) }}" method="POST" class="d-inline">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-sm btn-success py-1 px-2 mb-1" onclick="return confirm('ยืนยันติดตั้งมิเตอร์กลับมาใช้งานปกติแล้ว?')">
+                                                        ✅ ยืนยันติดตั้งแล้ว
+                                                    </button>
+                                                </form>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted py-5">ยังไม่มีรายการตัด/ต่อมิเตอร์</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: สั่งตัดมิเตอร์ทันทีไม่มีเงื่อนไข -->
+        <div class="tab-pane fade" id="tab-immediate">
+            <div class="card border-0 shadow-sm rounded-4">
+                <div class="card-body">
+                    <form method="GET" action="{{ route('cutmeter.index') }}" class="row g-2 mb-3">
+                        <input type="hidden" name="tab" value="immediate">
+                        <div class="col-md-5">
+                            <input type="text" name="search" value="{{ $search }}" class="form-control form-control-sm" placeholder="ค้นหาชื่อผู้ใช้น้ำ, บ้านเลขที่, เลขมิเตอร์...">
+                        </div>
+                        <div class="col-auto">
+                            <button type="submit" class="btn btn-sm btn-primary mb-0">ค้นหามิเตอร์ที่ใช้งานอยู่</button>
+                        </div>
+                    </form>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle text-sm mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>เลขมิเตอร์</th>
+                                    <th>ชื่อผู้ใช้น้ำ</th>
+                                    <th>หมู่บ้าน / สายจด</th>
+                                    <th class="text-center">เลขมิเตอร์ล่าสุด</th>
+                                    <th class="text-end">สั่งตัดทันที</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($activeMeters as $m)
+                                    <tr>
+                                        <td><code>{{ $m->meternumber }}</code></td>
+                                        <td class="fw-bold">{{ trim(($m->user->prefix ?? '') . ($m->user->firstname ?? '') . ' ' . ($m->user->lastname ?? '')) ?: '-' }}</td>
+                                        <td class="text-xs">{{ $m->undertake_zone->zone_name ?? '-' }} / {{ $m->undertake_subzone->subzone_name ?? '-' }}</td>
+                                        <td class="text-center">{{ number_format($m->last_meter_recording ?? 0) }}</td>
+                                        <td class="text-end">
+                                            <button type="button" class="btn btn-sm btn-danger py-1 px-3 mb-0"
+                                                onclick="openCreateCutModal({{ $m->meter_id }}, '{{ $m->meternumber }}', '{{ addslashes(trim(($m->user->firstname ?? '') . ' ' . ($m->user->lastname ?? ''))) }}', 'immediate', {{ $m->last_meter_recording ?? 0 }})">
+                                                ✂️ สั่งตัดมิเตอร์ทันที
+                                            </button>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr><td colspan="5" class="text-center text-muted py-4">ไม่พบมิเตอร์ที่ active</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: ค้างชำระเข้าเกณฑ์ -->
+        <div class="tab-pane fade" id="tab-overdue">
+            <div class="card border-0 shadow-sm rounded-4">
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle text-sm mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>เลขมิเตอร์</th>
+                                    <th>ชื่อผู้ใช้น้ำ</th>
+                                    <th>โซน</th>
+                                    <th class="text-center">ค้างชำระ (รอบบิล)</th>
+                                    <th class="text-end">ดำเนินการ</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($overdueMeters as $om)
+                                    <tr>
+                                        <td><code>{{ $om->meternumber }}</code></td>
+                                        <td class="fw-bold">{{ trim(($om->user->prefix ?? '') . ($om->user->firstname ?? '') . ' ' . ($om->user->lastname ?? '')) ?: '-' }}</td>
+                                        <td class="text-xs">{{ $om->undertake_zone->zone_name ?? '-' }}</td>
+                                        <td class="text-center"><span class="badge bg-danger">{{ $om->owe_count }} รอบ</span></td>
+                                        <td class="text-end">
+                                            <button type="button" class="btn btn-sm btn-warning text-dark py-1 px-3 mb-0"
+                                                onclick="openCreateCutModal({{ $om->meter_id }}, '{{ $om->meternumber }}', '{{ addslashes(trim(($om->user->firstname ?? '') . ' ' . ($om->user->lastname ?? ''))) }}', 'overdue', {{ $om->last_meter_recording ?? 0 }})">
+                                                ✂️ ตัดมิเตอร์ (ค้างชำระ)
+                                            </button>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr><td colspan="5" class="text-center text-muted py-4">ไม่มีผู้ค้างชำระเกินเกณฑ์</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: สรุปผลงาน Staff ผู้ตัด/ต่อมิเตอร์ -->
+        <div class="tab-pane fade" id="tab-staff-perf">
+            <div class="card border-0 shadow-sm rounded-4">
+                <div class="card-body">
+                    <h6 class="fw-bold mb-3">🏆 บันทึกผลงานเจ้าหน้าที่ปฏิบัติงานตัด &amp; ต่อมิเตอร์ (นับรายคนจากงานจริงที่ออกเป็นทีม)</h6>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle text-sm mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>#</th>
+                                    <th>ชื่อเจ้าหน้าที่ (Staff)</th>
+                                    <th class="text-center">งานตัดมิเตอร์ (ครั้ง)</th>
+                                    <th class="text-center">งานต่อมิเตอร์กลับคืน (ครั้ง)</th>
+                                    <th class="text-center">รวมทั้งหมด (งาน)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($staffPerformances ?? [] as $idx => $perf)
+                                    <tr>
+                                        <td>{{ $idx + 1 }}</td>
+                                        <td class="fw-bold text-dark">{{ $perf['name'] }}</td>
+                                        <td class="text-center"><span class="badge bg-danger">{{ $perf['cut_count'] }}</span></td>
+                                        <td class="text-center"><span class="badge bg-success">{{ $perf['reconnect_count'] }}</span></td>
+                                        <td class="text-center"><span class="badge bg-primary">{{ $perf['total_count'] }}</span></td>
+                                    </tr>
+                                @empty
+                                    <tr><td colspan="5" class="text-center text-muted py-4">ยังไม่มีประวัติผลงานเจ้าหน้าที่</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal 1: สร้างคำขอตัดมิเตอร์ -->
+<div class="modal fade" id="createCutModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form action="{{ route('cutmeter.store') }}" method="POST" class="w-100">
+            @csrf
+            <input type="hidden" name="meter_id" id="cmMeterId">
+            <input type="hidden" name="request_type" id="cmRequestType" value="immediate">
+            <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header bg-danger text-white">
+                    <h6 class="modal-title fw-bold mb-0">✂️ สั่งตัดมิเตอร์: <span id="cmTitleMeter"></span></h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="small mb-2">ผู้ใช้น้ำ: <strong id="cmOwnerName"></strong></p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">เหตุผลการตัดมิเตอร์</label>
+                        <input type="text" name="reason" class="form-control" placeholder="เช่น ผู้ใช้น้ำแจ้งขอระงับ / ค้างชำระ / ปรับปรุงระบบ" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">เลขหน้าปัดมิเตอร์ล่าสุด (หากตัดหน้างานทันที)</label>
+                        <input type="number" step="0.01" name="cut_meter_reading" id="cmLastReading" class="form-control">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">👥 เจ้าหน้าที่ผู้รับผิดชอบ (เลือกได้มากกว่า 1 คนเพื่อบันทึกผลงาน)</label>
+                        <div class="border rounded-3 p-2 bg-light" style="max-height: 150px; overflow-y: auto;">
+                            @foreach($twmans as $st)
+                                @php $stName = trim(($st->prefix ?? '') . ($st->firstname ?? '') . ' ' . ($st->lastname ?? '')) ?: ($st->username ?? 'Staff #' . $st->id); @endphp
+                                <div class="form-check">
+                                    <input class="form-check-input cm-staff-chk" type="checkbox" name="staff_ids[]" value="{{ $st->id }}" id="cmStaff_{{ $st->id }}" @checked((int) $st->id === (int) auth()->id())>
+                                    <label class="form-check-label small" for="cmStaff_{{ $st->id }}">{{ $stName }}</label>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    @if(!$workflowCfg['require_workflow'])
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="execute_now" value="1" id="cmExecuteNow" checked>
+                            <label class="form-check-label small fw-bold" for="cmExecuteNow">ตัดมิเตอร์ทันทีตอนนี้เลย (เปลี่ยนสถานะใน tw_cutmeter &amp; ระงับมิเตอร์)</label>
+                        </div>
+                    @else
+                        <div class="alert alert-warning small mb-0">
+                            องค์กรเปิดใช้งาน Workflow อนุมัติ — ระบบจะสร้างเอกสารกระดาษและส่งอีเมลให้ผู้อนุมัติออนไลน์ทันที
+                        </div>
+                    @endif
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-sm btn-outline-secondary mb-0" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-sm btn-danger mb-0">ยืนยันดำเนินการ</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 2: บันทึกตัดมิเตอร์จริงหน้างาน (หลังอนุมัติแล้ว) -->
+<div class="modal fade" id="executeCutModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form id="executeCutForm" method="POST" class="w-100">
+            @csrf
+            <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header bg-dark text-white">
+                    <h6 class="modal-title fw-bold mb-0">✂️ บันทึกผลการตัดมิเตอร์จริง (<span id="ecDocNo"></span>)</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">เลขมิเตอร์ขณะตัดจริง</label>
+                        <input type="number" step="0.01" name="cut_meter_reading" id="ecReading" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">👥 ทีมเจ้าหน้าที่ที่ออกไปตัดหน้างาน (เลือกได้มากกว่า 1 คน)</label>
+                        <div class="border rounded-3 p-2 bg-light" style="max-height: 150px; overflow-y: auto;">
+                            @foreach($twmans as $st)
+                                @php $stName = trim(($st->prefix ?? '') . ($st->firstname ?? '') . ' ' . ($st->lastname ?? '')) ?: ($st->username ?? 'Staff #' . $st->id); @endphp
+                                <div class="form-check">
+                                    <input class="form-check-input ec-staff-chk" type="checkbox" name="staff_ids[]" value="{{ $st->id }}" id="ecStaff_{{ $st->id }}">
+                                    <label class="form-check-label small" for="ecStaff_{{ $st->id }}">{{ $stName }}</label>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label small fw-bold">หมายเหตุช่าง</label>
+                        <input type="text" name="comment" class="form-control" placeholder="เช่น ถอดมิเตอร์/ล็อควาล์วเรียบร้อย">
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-sm btn-outline-secondary mb-0" data-bs-dismiss="modal">ปิด</button>
+                    <button type="submit" class="btn btn-sm btn-danger mb-0">บันทึกตัดมิเตอร์</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 3: ลงทะเบียนทำมิเตอร์เดิมกลับมาใช้งานใหม่ (Reconnect) -->
+<div class="modal fade" id="reconnectModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form id="reconnectForm" method="POST" class="w-100">
+            @csrf
+            <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header bg-success text-white">
+                    <h6 class="modal-title fw-bold mb-0">🔄 ต่อมิเตอร์เดิมกลับมาใช้งาน (<span id="rcDocNo"></span>)</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div id="rcUnpaidAlert" class="alert alert-danger small d-none"></div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">เลขตั้งต้นตอนต่อกลับ (เลขเดิมตอนตัด หรือ 0 ถ้าเปลี่ยนเรือนใหม่)</label>
+                        <input type="number" step="0.01" name="installed_meter_reading" id="rcReading" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">เลขรหัสโรงงานมิเตอร์ใหม่ (เว้นว่างถ้าใช้เรือนเดิม)</label>
+                        <input type="text" name="new_factory_no" class="form-control" placeholder="ระบุเฉพาะกรณีเปลี่ยนตัวมิเตอร์ใหม่">
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-bold">ค่าธรรมเนียมต่อมิเตอร์ (บาท)</label>
+                            <input type="number" step="0.01" name="reconnect_fee" class="form-control" value="0">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold">หมายเหตุ</label>
+                            <input type="text" name="reason" class="form-control" value="ชำระค้างครบ / ขอต่อมิเตอร์กลับ">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">👥 ทีมเจ้าหน้าที่ผู้ติดตั้งต่อกลับ (เลือกได้มากกว่า 1 คน)</label>
+                        <div class="border rounded-3 p-2 bg-light" style="max-height: 140px; overflow-y: auto;">
+                            @foreach($twmans as $st)
+                                @php $stName = trim(($st->prefix ?? '') . ($st->firstname ?? '') . ' ' . ($st->lastname ?? '')) ?: ($st->username ?? 'Staff #' . $st->id); @endphp
+                                <div class="form-check">
+                                    <input class="form-check-input rc-staff-chk" type="checkbox" name="staff_ids[]" value="{{ $st->id }}" id="rcStaff_{{ $st->id }}" @checked((int) $st->id === (int) auth()->id())>
+                                    <label class="form-check-label small" for="rcStaff_{{ $st->id }}">{{ $stName }}</label>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    @if(!$workflowCfg['require_workflow'])
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="execute_now" value="1" id="rcExecNow" checked>
+                            <label class="form-check-label small fw-bold" for="rcExecNow">เปิดใช้งานมิเตอร์เป็น Active ทันที</label>
+                        </div>
+                    @endif
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-sm btn-outline-secondary mb-0" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-sm btn-success mb-0">ยืนยันขอต่อมิเตอร์กลับคืน</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+@endsection
+
+@section('script')
+<script>
+    function openCreateCutModal(meterId, meternumber, ownerName, type, reading) {
+        document.getElementById('cmMeterId').value = meterId;
+        document.getElementById('cmRequestType').value = type;
+        document.getElementById('cmTitleMeter').textContent = meternumber;
+        document.getElementById('cmOwnerName').textContent = ownerName;
+        document.getElementById('cmLastReading').value = reading;
+        new bootstrap.Modal(document.getElementById('createCutModal')).show();
+    }
+
+    function openExecuteCutModal(id, docNo, reading, existingStaffIds) {
+        document.getElementById('executeCutForm').action = `/cutmeter/${id}/execute-cut`;
+        document.getElementById('ecDocNo').textContent = docNo;
+        document.getElementById('ecReading').value = reading;
+        const selectedSet = new Set((existingStaffIds || []).map(Number));
+        document.querySelectorAll('.ec-staff-chk').forEach(chk => {
+            chk.checked = selectedSet.size > 0
+                ? selectedSet.has(Number(chk.value))
+                : Number(chk.value) === {{ (int) auth()->id() }};
+        });
+        new bootstrap.Modal(document.getElementById('executeCutModal')).show();
+    }
+
+    function openReconnectModal(id, docNo, reading, unpaidBills, unpaidAmt) {
+        document.getElementById('reconnectForm').action = `/cutmeter/${id}/request-reconnect`;
+        document.getElementById('rcDocNo').textContent = docNo;
+        document.getElementById('rcReading').value = reading;
+        const alertEl = document.getElementById('rcUnpaidAlert');
+        if (unpaidBills > 0) {
+            alertEl.classList.remove('d-none');
+            alertEl.innerHTML = `⚠️ มิเตอร์นี้ยังมียอดค้างชำระ <strong>${unpaidBills} บิล (${Number(unpaidAmt).toFixed(2)} บาท)</strong> แนะนำให้รับชำระค้างก่อนต่อกลับ หรือระบุหมายเหตุการผ่อนผัน`;
+        } else {
+            alertEl.classList.add('d-none');
+        }
+        new bootstrap.Modal(document.getElementById('reconnectModal')).show();
+    }
+
+    @if($tab === 'immediate')
+        document.addEventListener('DOMContentLoaded', () => {
+            const btn = document.querySelector('[data-bs-target="#tab-immediate"]');
+            if (btn) bootstrap.Tab.getOrCreateInstance(btn).show();
+        });
+    @endif
+</script>
+@endsection

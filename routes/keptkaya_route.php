@@ -11,7 +11,6 @@ use App\Http\Controllers\KeptKaya\CartController;
 use App\Http\Controllers\AnnualTrash\KorKor3Controller;
 use App\Http\Controllers\Keptkayas\KpRecycleClassifyController;
 use App\Http\Controllers\KeptKaya\KpPurchaseController;
-use App\Http\Controllers\KeptKaya\KpBudgetYearController;
 use App\Http\Controllers\KeptKaya\KpSellController;
 use App\Http\Controllers\KeptKaya\RecycleWasteStaffCotroller;
 use App\Http\Controllers\KeptKaya\KpTbankItemsController;
@@ -32,7 +31,6 @@ use App\Http\Controllers\KeptKaya\HistoryController;
 use App\Http\Controllers\KeptKaya\ImpactController;
 use App\Http\Controllers\KeptKaya\KpSettingController;
 use App\Http\Controllers\KeptKaya\KpWithdrawBatchController;
-use App\Http\Controllers\KeptKaya\LocationController;
 use App\Http\Controllers\KeptKaya\PointController;
 use App\Http\Controllers\KeptKaya\RecycleBankController;
 use App\Http\Controllers\KeptKaya\WithdrawController;
@@ -88,6 +86,7 @@ Route::middleware(['auth'])->prefix('keptkayas')->name('keptkayas.')->group(func
     Route::prefix('/kiosks/{kiosk_id}/sensors')->name('kiosks.sensors.')->group(function () {
     Route::get('/', [KioskSensorController::class, 'index'])->name('index');
     Route::post('/', [KioskSensorController::class, 'store'])->name('store');
+    Route::post('/seed-defaults', [KioskSensorController::class, 'seedDefaults'])->name('seed_defaults');
     Route::put('/{id}', [KioskSensorController::class, 'update'])->name('update');
     Route::delete('/{id}', [KioskSensorController::class, 'destroy'])->name('destroy');
 });

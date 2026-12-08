@@ -15,6 +15,11 @@
             <div class="d-lg-flex justify-content-between align-items-center">
                 <h6 class="mb-lg-0 mb-3">รายการราคารับซื้อ</h6>
                 <div class="d-flex flex-wrap gap-2">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <a href="{{ route('keptkayas.tbank.prices.index') }}" class="btn {{ empty($typeFilter) ? 'btn-dark' : 'btn-outline-dark' }} mb-0">ทั้งหมด</a>
+                        <a href="{{ route('keptkayas.tbank.prices.index', ['type' => 'tbank']) }}" class="btn {{ ($typeFilter ?? '') === 'tbank' ? 'btn-primary' : 'btn-outline-primary' }} mb-0">ธนาคารขยะ (tbank)</a>
+                        <a href="{{ route('keptkayas.tbank.prices.index', ['type' => 'tbox']) }}" class="btn {{ ($typeFilter ?? '') === 'tbox' ? 'btn-warning text-dark' : 'btn-outline-warning text-dark' }} mb-0">ตู้ Kiosk (tbox)</a>
+                    </div>
                     <a href="{{ route('keptkayas.tbank.prices.create') }}" class="btn bg-gradient-primary btn-sm mb-0">
                         <i class="fas fa-plus me-1"></i> เพิ่มราคาใหม่
                     </a>
@@ -31,6 +36,7 @@
                         <tr>
                             <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-4">#</th>
                             <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">รายการขยะ</th>
+                            <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">ช่องทาง</th>
                             <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">หน่วยนับ</th>
                             <th class="text-end text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">ราคาจ่ายสมาชิก</th>
                             <th class="text-end text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">ราคาจากร้านรับซื้อ</th>
@@ -48,6 +54,13 @@
                                 <td>
                                     <h6 class="mb-0 text-sm">{{ $price->item->kp_itemsname ?? 'N/A' }}</h6>
                                     <p class="text-xxs text-secondary mb-0">รหัสรายการ {{ $price->item->id ?? '-' }}</p>
+                                </td>
+                                <td class="text-center">
+                                    @if(($price->type ?? 'tbank') === 'tbox')
+                                        <span class="badge badge-sm bg-gradient-warning text-dark">ตู้ Kiosk (ขวด)</span>
+                                    @else
+                                        <span class="badge badge-sm bg-gradient-primary">ธนาคารขยะ</span>
+                                    @endif
                                 </td>
                                 <td><p class="text-xs font-weight-bold mb-0">{{ $price->kp_units_info->unitname ?? 'N/A' }}</p></td>
                                 <td class="text-end text-sm font-weight-bold">{{ number_format($price->price_for_member, 2) }}</td>

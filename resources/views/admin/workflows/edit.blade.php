@@ -35,7 +35,7 @@
                 <textarea name="description" class="form-control">{{ old('description', $workflow->description ?? '') }}</textarea>
             </div>
             <div class="mb-3 form-check">
-                <input type="checkbox" name="is_active" class="form-check-input" id="is_active" value="1" {{ (isset($workflow) && $workflow->is_active) && !isset($workflow) ? 'checked' : '' }}>
+                <input type="checkbox" name="is_active" class="form-check-input" id="is_active" value="1" {{ old('is_active', $workflow->is_active ?? true) ? 'checked' : '' }}>
                 <label class="form-check-label" for="is_active">เปิดใช้งาน</label>
             </div>
         </div>

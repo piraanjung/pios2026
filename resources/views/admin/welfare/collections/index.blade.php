@@ -24,8 +24,19 @@
                             class="mt-4 bg-light p-3 rounded-4">
                             <div class="row g-2 align-items-center">
 
+                                <!-- เลือกสถานะ -->
+                                <div class="col-md-2">
+                                    <label class="form-label fw-bold text-xs text-secondary mb-1">สถานะ</label>
+                                    <select name="status" class="form-select bg-white border-0 shadow-sm rounded-3" onchange="this.form.submit()">
+                                        <option value="pending" {{ ($statusFilter ?? 'pending') === 'pending' ? 'selected' : '' }}>⏳ รอจัดเก็บ</option>
+                                        <option value="paid" {{ ($statusFilter ?? '') === 'paid' ? 'selected' : '' }}>✅ ชำระแล้ว</option>
+                                        <option value="exempted" {{ ($statusFilter ?? '') === 'exempted' ? 'selected' : '' }}>🌿 ยกเว้น</option>
+                                        <option value="all" {{ ($statusFilter ?? '') === 'all' ? 'selected' : '' }}>ทั้งหมด</option>
+                                    </select>
+                                </div>
+
                                 <!-- เลือกโซน / โซนการจัดเก็บ -->
-                                <div class="col-md-4">
+                                <div class="col-md-3">
                                     <label class="form-label fw-bold text-xs text-secondary mb-1"><i
                                             class="fas fa-map-marker-alt me-1"></i>เลือกโซน / เขตจัดเก็บ</label>
                                     <select name="zone_id" class="form-select bg-white border-0 shadow-sm rounded-3"
@@ -40,7 +51,7 @@
                                 </div>
 
                                 <!-- ช่องค้นหาชื่อ/เบอร์โทร -->
-                                <div class="col-md-5">
+                                <div class="col-md-4">
                                     <label class="form-label fw-bold text-xs text-secondary mb-1"><i
                                             class="fas fa-search me-1"></i>ค้นหาชื่อ, นามสกุล หรือเบอร์โทร</label>
                                     <div class="input-group shadow-sm rounded-3 overflow-hidden">
@@ -119,9 +130,12 @@
                                                 </span>
                                             </td>
                                             <td>
-                                                <span class="text-sm fw-bold text-warning">
-                                                    ฿ {{ number_format($item->user->wallet_balance ?? 0, 2) }}
+                                                <span class="text-sm fw-bold text-primary">
+                                                    ขยะ: ฿{{ number_format($item->user->recycleBankAccount->balance ?? 0, 2) }}
                                                 </span>
+                                                <div class="text-xs text-success fw-bold">
+                                                    ฝากล่วงหน้า: ฿{{ number_format($item->welfare_member->prepaid_balance ?? 0, 2) }}
+                                                </div>
                                             </td>
                                             <td>
                                                 <span class="text-xs text-muted text-wrap"
@@ -130,11 +144,17 @@
                                                 </span>
                                             </td>
                                             <td class="text-end pe-4">
+                                                @if($item->status === 'pending')
                                                 <!-- ปุ่มเปิด Modal บันทึกรับเงิน -->
                                                 <button type="button" class="btn btn-sm btn-success rounded-pill px-3 shadow-sm"
                                                     data-bs-toggle="modal" data-bs-target="#collectModal{{ $item->id }}">
                                                     <i class="fas fa-check-circle me-1"></i> บันทึกรับเงิน
                                                 </button>
+                                                @elseif($item->status === 'paid')
+                                                    <span class="badge bg-success-subtle text-success rounded-pill px-3">ชำระแล้ว ({{ $item->receipt_no ?? '-' }})</span>
+                                                @else
+                                                    <span class="badge bg-secondary-subtle text-secondary rounded-pill px-3">ยกเว้น</span>
+                                                @endif
 
                                                 <!-- Modal บันทึกรับเงิน -->
                                                 <!-- ปรับปรุงส่วนฟอร์มใน Modal (วางทับ Modal เดิม) -->

@@ -13,6 +13,7 @@ use App\Models\AnnualTrash\AnnualTrashMember;
 use App\Models\AnnualTrash\AnnualTrashSubscription;
 use App\Models\AnnualTrash\AnnualTrashPayratePerMonth;
 use App\Models\Tabwater\TwMeterInfos;
+use App\Models\Tabwater\TwMeterType;
 use App\Models\WelfareMember;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -59,13 +60,43 @@ class UserService
     }
 
     /**
+     * คำนวณเลข meter_id ถัดไปของงานประปาให้สอดคล้องกับกติกาของแต่ละองค์กร
+     */
+    public function resolveNextTabwaterMeterId(int $orgId, User $user, ?int $undertakeZoneId = null): int
+    {
+        if ($orgId === 4) {
+            $zoneId = $undertakeZoneId
+                ?: (TwMeterInfos::where('org_id_fk', $orgId)
+                    ->where('user_id', $user->id)
+                    ->orderByDesc('meter_id')
+                    ->value('undertake_zone_id') ?? $user->zone_id);
+
+            if ($zoneId) {
+                $maxInZone = (int) (TwMeterInfos::where('org_id_fk', $orgId)
+                    ->where('undertake_zone_id', $zoneId)
+                    ->max('meter_id') ?? 0);
+
+                if ($maxInZone > 0) {
+                    return $maxInZone + 1;
+                }
+            }
+        }
+
+        $maxMeterId = (int) (TwMeterInfos::where('org_id_fk', $orgId)->max('meter_id') ?? 0);
+        return $maxMeterId + 1;
+    }
+
+    /**
      * 1. ลงทะเบียน User จากตารางหลัก (users) เข้าสู่โมดูลน้ำประปา (tw_meter_infos)
      */
     public function registerToTabwater(User $user, array $meterData = []): TwMeterInfos
     {
         $orgId = $this->resolveOrgId($user);
-        $maxMeterId = (int) (TwMeterInfos::where('org_id_fk', $orgId)->max('meter_id') ?? 0);
-        $meterId = $meterData['meter_id'] ?? ($maxMeterId + 1);
+        $undertakeZoneId = !empty($meterData['undertake_zone_id']) ? (int) $meterData['undertake_zone_id'] : ($user->zone_id ? (int) $user->zone_id : null);
+        $meterId = $meterData['meter_id'] ?? $this->resolveNextTabwaterMeterId($orgId, $user, $undertakeZoneId);
+        $defaultMeterTypeId = TwMeterType::where('org_id_fk', $orgId)->value('id')
+            ?? TwMeterType::value('id')
+            ?? 1;
 
         $meter = TwMeterInfos::create([
             'meter_id'             => $meterId,
@@ -75,9 +106,9 @@ class UserService
             'submeter_name'        => $meterData['submeter_name'] ?? null,
             'last_meter_recording' => $meterData['last_meter_recording'] ?? 0,
             'meter_address'        => $meterData['meter_address'] ?? $user->address,
-            'undertake_zone_id'    => $meterData['undertake_zone_id'] ?? $user->zone_id,
+            'undertake_zone_id'    => $undertakeZoneId,
             'undertake_subzone_id' => $meterData['undertake_subzone_id'] ?? $user->subzone_id,
-            'metertype_id'         => $meterData['metertype_id'] ?? 1,
+            'metertype_id'         => $meterData['metertype_id'] ?? $defaultMeterTypeId,
             'acceptance_date'      => $meterData['acceptance_date'] ?? now(),
             'status'               => $meterData['status'] ?? 'active',
             'recorder_id'          => Auth::id() ?? $user->id,
@@ -177,9 +208,8 @@ class UserService
         $fwPref = FoodWasteUserPreference::updateOrCreate(
             ['user_id' => $user->id],
             [
-                'org_id_fk'         => $orgId,
-                'is_foodwaste_bank' => 1,
-                'status'            => 1,
+                'org_id_fk' => $orgId,
+                'status'    => 1,
             ]
         );
 
@@ -351,21 +381,24 @@ class UserService
             if ($user->recycleBankAccount) {
                 $user->recycleBankAccount->update(['status' => 'inactive']);
             }
-            if ($user->kpRecycleBankMember) {
-                $user->kpRecycleBankMember->update(['status' => 'inactive']);
-            }
+            KpRecycleBankMember::where('user_id', $user->id)
+                ->where('status', '!=', 'inactive')
+                ->update(['status' => 'inactive']);
+            KpUserWastePreference::where('user_id', $user->id)
+                ->update(['is_waste_bank' => 0]);
         }
 
         // 2. ธนาคารขยะเปียก / เศษอาหาร (Food Waste Bank)
         if (isset($data['food_waste']) && $data['food_waste'] == "1") {
             $this->registerToFoodWaste($user);
         } else {
-            if ($user->foodWasteBankAccount) {
-                $user->foodWasteBankAccount->update(['status' => 'inactive']);
-            }
-            if ($user->foodwastePreference) {
-                $user->foodwastePreference->update(['is_foodwaste_bank' => 0, 'status' => 0]);
-            }
+            KpBankAccount::where('user_id', $user->id)
+                ->where('entity_type', 'foodwaste_bank')
+                ->where('status', '!=', 'inactive')
+                ->update(['status' => 'inactive']);
+            FoodWasteUserPreference::where('user_id', $user->id)
+                ->where('status', '!=', 0)
+                ->update(['status' => 0]);
         }
 
         // 3. บริการจัดเก็บขยะรายปี (Annual Trash Subscription)
@@ -374,11 +407,45 @@ class UserService
                 'is_recycle_member' => isset($data['recycle']) && $data['recycle'] == "1",
             ]);
         } else {
-            if ($user->annualTrashMember) {
-                $user->annualTrashMember->update(['status' => 'inactive']);
-            }
-            if ($user->annualTrashSubscription) {
-                $user->annualTrashSubscription->update(['status' => 'inactive']);
+            AnnualTrashMember::where('user_id', $user->id)
+                ->where('status', '!=', 'inactive')
+                ->update(['status' => 'inactive']);
+            AnnualTrashSubscription::where('user_id', $user->id)
+                ->where('status', '!=', 'inactive')
+                ->update(['status' => 'inactive']);
+            KpUserWastePreference::where('user_id', $user->id)
+                ->update(['is_annual_collection' => 0]);
+        }
+
+        // 4. งานประปา (Tabwater / tw_meter_infos) - ทำงานเฉพาะเมื่อมีคีย์ tabwater ส่งมา
+        if (array_key_exists('tabwater', $data)) {
+            $orgId = $this->resolveOrgId($user);
+            $existingMeters = TwMeterInfos::where('org_id_fk', $orgId)
+                ->where('user_id', $user->id)
+                ->get();
+
+            if ($data['tabwater'] == '1') {
+                if ($existingMeters->isEmpty()) {
+                    $this->registerToTabwater($user, $data['tabwater_meter'] ?? []);
+                } else {
+                    TwMeterInfos::where('org_id_fk', $orgId)
+                        ->where('user_id', $user->id)
+                        ->where('status', '!=', 'active')
+                        ->update(['status' => 'active']);
+
+                    if (method_exists($user, 'assignRole') && !$user->hasRole('Tabwater User')) {
+                        try {
+                            $user->assignRole('Tabwater User');
+                        } catch (\Throwable $e) {
+                            // Role might not exist in some seed environments
+                        }
+                    }
+                }
+            } elseif ($existingMeters->isNotEmpty()) {
+                TwMeterInfos::where('org_id_fk', $orgId)
+                    ->where('user_id', $user->id)
+                    ->where('status', 'active')
+                    ->update(['status' => 'inactive']);
             }
         }
     }

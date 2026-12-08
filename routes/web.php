@@ -1,6 +1,5 @@
 <?php
 
-use App\Exports\TabWaterMembersExport;
 use App\Http\Controllers\AccessMenusController;
 use App\Http\Controllers\Admin\ExcelController;
 use App\Http\Controllers\Admin\IndexController;
@@ -13,10 +12,6 @@ use App\Http\Controllers\Admin\OrgSelectorController;
 use App\Http\Controllers\Admin\SuperAdminAuthController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\UserController;
-use App\Http\Controllers\Admin\UserWelfareController;
-use App\Http\Controllers\Admin\WelfareConfigController;
-use App\Http\Controllers\Admin\WelfareController;
-use App\Http\Controllers\Admin\WelfareMemberController;
 use App\Http\Controllers\Admin\WorkflowController;
 use App\Http\Controllers\Admin\ZoneController;
 use App\Http\Controllers\EmissionFactorController;
@@ -35,6 +30,7 @@ use App\Http\Controllers\Tabwater\CutmeterController;
 use App\Http\Controllers\Tabwater\BudgetYearController;
 use App\Http\Controllers\Tabwater\InvoicePeriodController;
 use App\Http\Controllers\LineLiffController;
+use App\Http\Controllers\ManualController;
 use App\Http\Controllers\Tabwater\MeterRateConfigController;
 use App\Http\Controllers\Tabwater\OwePaperController;
 use App\Http\Controllers\Tabwater\PaymentController;
@@ -62,11 +58,13 @@ use App\Http\Controllers\Tabwater\TwPricingTypeController;
 use App\Http\Controllers\Tabwater\UndertakerSubzoneController;
 use App\Http\Controllers\Tabwater\WaterLedgerController;
 
-use App\Models\User;
-
 Route::get('/', function () {
     return view('welcome');
 });
+
+// คู่มือการใช้งานระบบแบบเว็บไซต์ (เปิดดูได้สาธารณะ ไม่ต้อง Login)
+Route::get('/manual', [ManualController::class, 'index'])->name('manual.index');
+Route::get('/manual/{module}', [ManualController::class, 'show'])->name('manual.show');
 Route::get('/kiosk_login', function () {
     return view('kiosk/kiosk_login');
 });
@@ -103,8 +101,10 @@ Route::get('acc', function () {
     Auth::guard('web')->logoutCurrentDevice();
     Session()->invalidate();
     Session()->regenerateToken();
-    return view('staff.mobile.staff_accessmenu');
-    // return view('staff.mobile');
+    return response()
+        ->view('staff.mobile.staff_accessmenu')
+        ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+        ->header('Pragma', 'no-cache');
 });
 Route::post('/inventory/items/iframe/session', [InvItemController::class, 'startIframeSession'])
     ->name('inventory.items.iframe.session');
@@ -224,6 +224,7 @@ Route::middleware(['auth', 'role:Admin|Super Admin'])->name('admin.')->prefix('a
     Route::resource('/permissions', PermissionController::class)->except('show');
 
     Route::resource('workflows', WorkflowController::class)->except('show');
+    Route::post('workflows/set-tabwater', [WorkflowController::class, 'setTabwaterWorkflow'])->name('workflows.set_tabwater');
 
     //tabwater
     Route::prefix('users/')->name('users.')->group(function () {
@@ -266,11 +267,10 @@ Route::middleware(['auth', 'role:Admin|Super Admin'])->name('admin.')->prefix('a
     Route::put('super_admin/subzone/{id}', [AdminSubzoneController::class, 'update'])->name('super_admin.subzone.update');
 
 
-    Route::get('/settings/invoice', [SettingsController::class, 'invoice'])->name('settings.invoice');
+    Route::redirect('/settings/invoice', '/admin/settings')->name('settings.invoice');
     Route::post('/settings/organization', [SettingsController::class, 'updateOrganization'])->name('settings.organization.update');
+    Route::post('/settings/roles/quick-store', [SettingsController::class, 'quickStoreRole'])->name('settings.roles.quick_store');
     Route::get('/settings/organization/location-options', [SettingsController::class, 'organizationLocationOptions'])->name('settings.organization.location_options');
-    Route::post('/settings/invoice_and_vat', [SettingsController::class, 'update_invoice_and_vat'])->name('settings.invoice_and_vat');
-    Route::post('/settings/create_and_update', [SettingsController::class, 'create_and_update'])->name('settings.create_and_update');
     Route::post('/settings/store_users', [SettingsController::class, 'store_users'])->name('settings.store_users');
     Route::resource('/settings', SettingsController::class)->only('index');
 
@@ -282,48 +282,18 @@ Route::middleware(['auth', 'role:Admin|Super Admin'])->name('admin.')->prefix('a
 
     Route::get('/owepaper/index', [OwePaperController::class, 'index'])->name('owepaper.index');
     Route::post('/owepaper/print', [OwePaperController::class, 'print'])->name('owepaper.print');
+    Route::post('/owepaper/batches', [OwePaperController::class, 'storeBatch'])->name('owepaper.batches.store');
+    Route::get('/owepaper/batches/{id}/approval-page', [OwePaperController::class, 'approvalPage'])->name('owepaper.approval_page');
+    Route::post('/owepaper/batches/{id}/approve', [OwePaperController::class, 'approveStep'])->name('owepaper.approve');
+    Route::post('/owepaper/batches/{id}/reject', [OwePaperController::class, 'rejectStep'])->name('owepaper.reject');
+    Route::post('/owepaper/batches/{id}/mark-printed', [OwePaperController::class, 'markPrinted'])->name('owepaper.mark_printed');
     Route::resource('meter_rates', MeterRateConfigController::class);
     Route::resource('pricing_types', TwPricingTypeController::class)->except('show');
-
-    Route::prefix('settings')->name('settings.')->group(function () {
-        //     Route::get('/', [SuperAdminSettingsController::class, 'showSettingsForm'])->name('settings_form');
-
-        //     Route::post('/import-provinces', [SuperAdminSettingsController::class, 'importProvinces'])->name('import.provinces');
-        //     Route::get('/export-provinces', [SuperAdminSettingsController::class, 'exportProvinces'])->name('export.provinces');
-        //     // Routes สำหรับ Import/Export Districts
-        //     Route::post('/import-districts', [SuperAdminSettingsController::class, 'importDistricts'])->name('import.districts');
-        //     Route::get('/export-districts', [SuperAdminSettingsController::class, 'exportDistricts'])->name('export.districts');
-        //     Route::get('/user-to-tabwater', [SuperAdminSettingsController::class, 'userToTabwater'])->name('user_to_tabwater');
-
-        //     // Routes สำหรับ Import/Export Tambons
-        //     Route::post('/import-tambons', [SuperAdminSettingsController::class, 'importTambons'])->name('import.tambons');
-        //     Route::get('/export-tambons', [SuperAdminSettingsController::class, 'exportTambons'])->name('export.tambons');
-
-        //     Route::post('/import-tw_zones', [SuperAdminSettingsController::class, 'importTWZones'])->name('import.tw_zones');
-        //     Route::get('/export-tw_zones', [SuperAdminSettingsController::class, 'exportTWZones'])->name('export.tw_zones');
-
-        //     // Routes สำหรับ Import/Export TW_ZoneBlocks
-        //     Route::post('/import-tw-zoneblocks', [SuperAdminSettingsController::class, 'importTWZoneBlocks'])->name('import.tw_zoneblocks');
-        //     Route::get('/export-tw-zoneblocks', [SuperAdminSettingsController::class, 'exportTWZoneBlocks'])->name('export.tw_zoneblocks');
-
-        //     // Routes สำหรับ Import/Export Organizations
-        //     Route::post('/import-organizations', [SuperAdminSettingsController::class, 'importOrganizations'])->name('import.organizations');
-        //     Route::get('/export-organizations', [SuperAdminSettingsController::class, 'exportOrganizations'])->name('export.organizations');
-
-        //     Route::get('/export-users', [SuperAdminSettingsController::class, 'exportUsers'])->name('export.users');
-
-        //     // Routes สำหรับ Import/Export TwMeters
-        //     Route::post('/import-twmeters', [SuperAdminSettingsController::class, 'importTwMeters'])->name('import.tw_meters');
-        //     Route::get('/export-twmeters', [SuperAdminSettingsController::class, 'exportTwMeters'])->name('export.tw_meters');
-    });
-
 
     Route::get('/undertaker_subzone', [UndertakerSubzoneController::class, 'index'])->name('undertaker_subzone');
     Route::get('/undertaker_subzone/create',  [UndertakerSubzoneController::class, 'create'])->name('undertaker_subzone.create');
     Route::post('undertaker_subzone/store', [UndertakerSubzoneController::class, 'store'])->name('undertaker_subzone.store');
-    // Route::get('undertaker_subzone/update/{id}', 'UndertakerSubzoneController@update');
     Route::get('/undertaker_subzone/edit/{id}', [UndertakerSubzoneController::class, 'edit']);
-    // Route::get('undertaker_subzone/delete/{id}', 'UndertakerSubzoneController@delete');
 });
 
 
@@ -374,6 +344,9 @@ Route::group(['middleware' => ['auth', 'role:Admin|tabwater|Super Admin']], func
     Route::get('/cutmeter/print_install_meter/{cutmeter_id}', [CutmeterController::class, 'print_install_meter'])->name('cutmeter.print_install_meter');
     Route::get('/cutmeter/cutmeterProgress/{id}', [CutmeterController::class, 'cutmeterProgress'])->name('cutmeter.progress');
     Route::get('/cutmeter/installMeterProgress/{id}', [CutmeterController::class, 'installMeterProgress'])->name('cutmeter.installmeter');
+    Route::post('/cutmeter/{cutmeter}/execute-cut', [CutmeterController::class, 'executeCut'])->name('cutmeter.execute_cut');
+    Route::post('/cutmeter/{cutmeter}/request-reconnect', [CutmeterController::class, 'requestReconnect'])->name('cutmeter.request_reconnect');
+    Route::post('/cutmeter/{cutmeter}/complete-reconnect', [CutmeterController::class, 'completeReconnect'])->name('cutmeter.complete_reconnect');
     // create() ต้องการ $user_id (view index1 เรียก /cutmeter/create/{user_id})
     Route::get('/cutmeter/create/{user_id}', [CutmeterController::class, 'create'])->name('cutmeter.create');
     Route::resource('/cutmeter', CutmeterController::class)->except(['show', 'destroy', 'create']);
@@ -384,6 +357,22 @@ Route::group(['middleware' => ['auth', 'role:Admin|tabwater|Super Admin']], func
         Route::get('/edit_invoices/{meter_id}',  [UserMeterInfosController::class, 'edit_invoices'])->name('edit_invoices');
         Route::post('/store_edited_invoice',  [UserMeterInfosController::class, 'store_edited_invoice'])->name('store_edited_invoice');
     });
+});
+
+// สายงานอนุมัติคำขอตัด/ต่อมิเตอร์ (เปิดให้ผู้อนุมัติที่ได้รับอีเมลทุก Role เข้าอนุมัติออนไลน์ได้)
+Route::middleware(['auth'])->group(function () {
+    Route::get('/cutmeter/{id}/approval-page', [CutmeterController::class, 'approvalPage'])->name('cutmeter.approval_page');
+    Route::post('/cutmeter/{id}/approve-step', [CutmeterController::class, 'approveStep'])->name('cutmeter.approve_step');
+    Route::post('/cutmeter/{id}/reject-step', [CutmeterController::class, 'rejectStep'])->name('cutmeter.reject_step');
+});
+
+// สายงานอนุมัติคำขอปรับปรุงมิเตอร์และบิลประปา (เปิดให้ผู้มีสิทธิ์ใน Workflow ทุก Role เข้ามาอนุมัติได้)
+Route::middleware(['auth'])->prefix('tabwater/adjustments')->name('tabwater.adjustments.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Tabwater\InvoiceAdjustmentController::class, 'index'])->name('index');
+    Route::get('/{id}', [\App\Http\Controllers\Tabwater\InvoiceAdjustmentController::class, 'show'])->name('show');
+    Route::post('/request', [\App\Http\Controllers\Tabwater\InvoiceAdjustmentController::class, 'store'])->name('store');
+    Route::post('/{id}/approve-step', [\App\Http\Controllers\Tabwater\InvoiceAdjustmentController::class, 'approveStep'])->name('approve_step');
+    Route::post('/{id}/cancel', [\App\Http\Controllers\Tabwater\InvoiceAdjustmentController::class, 'cancel'])->name('cancel');
 });
 
 Route::prefix('superadmin')->name('superadmin.')->group(function () {
@@ -397,11 +386,9 @@ Route::prefix('superadmin')->name('superadmin.')->group(function () {
     });
 });
 
-Route::middleware(['auth'])->group(function () {
-    Route::get('superadmin/dashboard', function () {
-        return view('superadmin.dashboard'); // หน้า Dashboard หลัง Login
-
-    })->name('superadmin.dashboard');
+Route::middleware(['auth', 'role:Super Admin|Admin'])->group(function () {
+    Route::get('superadmin/dashboard', [\App\Http\Controllers\Admin\SuperAdminDashboardController::class, 'index'])
+        ->name('superadmin.dashboard');
 });
 
 Route::prefix('admin/ef')->group(function () {
@@ -556,10 +543,20 @@ Route::get('/export-excel', [UserMeterInfosController::class, 'exportExcel'])->n
 
 
 
+Route::get('/tours/lookup', [\App\Http\Controllers\Admin\PageTourController::class, 'lookup'])->name('tours.lookup');
+
 Route::middleware(['auth', 'role:Super Admin'])->name('admin.')->prefix('admin')->group(function () {
     Route::get('/select-organization', [OrgSelectorController::class, 'index'])->name('org_selector');
     Route::post('/set-org-context', [OrgSelectorController::class, 'setContext'])->name('set_org_context');
     Route::get('/reset-org-context', [OrgSelectorController::class, 'resetContext'])->name('reset_org_context');
+
+    // Super Admin: บันทึก/แก้ไขขั้นตอนสอนใช้งานแบบ Spotlight Coachmark
+    Route::get('/tours', [\App\Http\Controllers\Admin\PageTourController::class, 'index'])->name('tours.index');
+    Route::get('/tours/fetch', [\App\Http\Controllers\Admin\PageTourController::class, 'fetch'])->name('tours.fetch');
+    Route::post('/tours/save', [\App\Http\Controllers\Admin\PageTourController::class, 'save'])->name('tours.save');
+    Route::post('/tours/reorder', [\App\Http\Controllers\Admin\PageTourController::class, 'reorder'])->name('tours.reorder');
+    Route::post('/tours/{pageTour}/toggle', [\App\Http\Controllers\Admin\PageTourController::class, 'toggle'])->name('tours.toggle');
+    Route::delete('/tours/{pageTour}', [\App\Http\Controllers\Admin\PageTourController::class, 'destroy'])->name('tours.destroy');
     });
 
 
@@ -579,6 +576,7 @@ Route::prefix('smart-utility')->name('smart_utility.')->group(function () {
     Route::get('/', [\App\Http\Controllers\SmartUtility\SmartUtilityController::class, 'index'])->name('index');
     Route::get('/elec', [\App\Http\Controllers\SmartUtility\SmartUtilityController::class, 'elecView'])->name('elec');
     Route::get('/water', [\App\Http\Controllers\SmartUtility\SmartUtilityController::class, 'waterView'])->name('water');
+    Route::get('/water/earth', [\App\Http\Controllers\SmartUtility\SmartUtilityController::class, 'waterEarthView'])->name('water_earth');
     Route::get('/road', [\App\Http\Controllers\SmartUtility\SmartUtilityController::class, 'roadView'])->name('road');
     Route::get('/bldg', [\App\Http\Controllers\SmartUtility\SmartUtilityController::class, 'bldgView'])->name('bldg');
     Route::get('/reports', [\App\Http\Controllers\SmartUtility\SmartUtilityController::class, 'reportsView'])->name('reports');

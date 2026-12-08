@@ -72,6 +72,11 @@
             @include('staff.mobile.screen_water_members_list')
         </div>
 
+        <!-- 7.5 หน้าตัดมิเตอร์ / ต่อมิเตอร์น้ำ (รองรับ Workflow & ตัดทันที) -->
+        <div id="tabwaterCutmeterScreen" class="screen is-hidden">
+            @include('staff.mobile.screen_cutmeter')
+        </div>
+
         <!-- 8. หน้าธนาคารขยะรีไซเคิล (ค้นหาสมาชิก) -->
         <div id="recycleBankScreen" class="screen is-hidden">
             @include('staff.mobile.recycle_bank_screen')
@@ -80,6 +85,11 @@
         <!-- 9. หน้ารับซื้อ/ฝากขยะรีไซเคิล & ตะกร้า -->
         <div id="depositScreen" class="screen is-hidden">
             @include('staff.mobile.deposit_screen')
+        </div>
+
+        <!-- 9.5 หน้ากองทุนฌาปนกิจ (จัดเก็บเงินสมทบ ฝากเงินล่วงหน้า และยื่นเบิก) -->
+        <div id="welfareScreen" class="screen is-hidden">
+            @include('staff.mobile.welfare_screen')
         </div>
 
         <!-- 10. หน้าตั้งค่าเครื่องพิมพ์ใบเสร็จ Bluetooth -->

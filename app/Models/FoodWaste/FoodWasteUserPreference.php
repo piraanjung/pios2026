@@ -24,7 +24,9 @@ class FoodWasteUserPreference extends Model
     ];
 
     protected $casts = [
-        'user_id',
+        'user_id' => 'integer',
+        'org_id_fk' => 'integer',
+        'status' => 'integer',
     ];
 
     public function user()

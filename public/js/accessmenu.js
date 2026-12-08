@@ -34,7 +34,31 @@ let cropper = null;
 // Bluetooth Thermal Printer Constants & State
 const PRINTER_SERVICE_UUID = '000018f0-0000-1000-8000-00805f9b34fb';
 const PRINTER_CHARACTERISTIC_UUID = '00002af1-0000-1000-8000-00805f9b34fb';
+const COMMON_PRINTER_SERVICES = [
+    '000018f0-0000-1000-8000-00805f9b34fb',
+    '0000ff00-0000-1000-8000-00805f9b34fb',
+    '0000ffe0-0000-1000-8000-00805f9b34fb',
+    '0000ae30-0000-1000-8000-00805f9b34fb',
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
+];
 const LAST_USED_DEVICE_ID_KEY = 'lastUsedBluetoothPrinterId';
+const LAST_USED_NATIVE_BT_KEY = 'lastUsedNativeBluetoothMac';
+const PRINTER_MODE_KEY = 'thermalPrinterMode';
+const WORK_MODE_KEY = 'tabwaterWorkMode';
+const OFFLINE_BUNDLE_KEY = 'tabwaterOfflineBundle';
+const OFFLINE_QUEUE_KEY = 'tabwaterOfflineQueue';
+
+let printerMode = localStorage.getItem(PRINTER_MODE_KEY) || 'ble';
+let tabwaterWorkMode = localStorage.getItem(WORK_MODE_KEY) || 'online';
+let currentBillingMeta = null;
+let currentMembersMap = {};
+let isSyncingOfflineQueue = false;
+let nativeBtConnected = false;
+
+function hasNativeBluetoothSerial() {
+    return typeof window.bluetoothSerial !== 'undefined';
+}
 
 let BluetoothSerial = null;
 let bluetoothDevice = null;
@@ -153,6 +177,17 @@ function selectOrgAndContinue(orgId, staffId, fullName, profileIndex = null) {
     navigateTo('mainScreen');
 }
 
+const SESSION_MAX_IDLE_MS = 120 * 60 * 1000;      // 120 นาทีหมดอายุเซสชัน
+const APP_RESUME_RESET_HOME_MS = 15 * 60 * 1000; // พับแอปนาน >= 15 นาที เปิดกลับมาให้รีเฟรชเริ่มหน้าหลักใหม่
+
+function consumeLoginFlashMessage() {
+    const flash = sessionStorage.getItem('login_flash_error');
+    if (flash) {
+        sessionStorage.removeItem('login_flash_error');
+        $('#loginError').text(flash).show();
+    }
+}
+
 async function checkExistingSession() {
     // ล้างค่า Auth เก่าที่เคยค้างอยู่ใน localStorage เพื่อไม่ให้ปิด Browser แล้วเปิดใหม่วันถัดมาแล้วยังค้าง Login อยู่
     clearLegacyLocalStorageAuth();
@@ -162,18 +197,18 @@ async function checkExistingSession() {
     const loginDate = sessionStorage.getItem('staff_login_date');
     const lastActivity = parseInt(sessionStorage.getItem('staff_last_activity') || '0', 10);
     const todayStr = new Date().toISOString().slice(0, 10);
-    const maxIdleMs = 120 * 60 * 1000; // 120 นาที
     currentScreenGlobal = sessionStorage.getItem('current_screen');
 
     if (!staffToken || !staffUserId) {
         sessionStorage.setItem('current_screen', 'loginScreen');
         currentScreenGlobal = 'loginScreen';
-        navigateTo('loginScreen');
+        await navigateTo('loginScreen');
+        consumeLoginFlashMessage();
         return;
     }
 
-    if ((loginDate && loginDate !== todayStr) || (lastActivity > 0 && (Date.now() - lastActivity) > maxIdleMs)) {
-        handleForceLogout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+    if ((loginDate && loginDate !== todayStr) || (lastActivity > 0 && (Date.now() - lastActivity) > SESSION_MAX_IDLE_MS)) {
+        await handleForceLogout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่', false);
         return;
     }
 
@@ -196,19 +231,19 @@ async function checkExistingSession() {
         if (resData.code === 200 && resData.data && resData.data.valid === true) {
             sessionStorage.setItem('staff_last_activity', String(Date.now()));
             hydrateStaffInfo();
-
-            if (!currentScreenGlobal || currentScreenGlobal === 'loginScreen') {
-                await navigateTo('mainScreen');
-            } else {
-                await navigateTo(currentScreenGlobal);
-            }
-
+            // เปิดแอป/รีเฟรชหน้าใหม่ให้เริ่มที่หน้าหลักเสมอ ไม่ค้างกลับไปหน้าจดมิเตอร์ท้ายเดิม
+            await navigateTo('mainScreen');
         } else {
-            handleForceLogout('เซสชันหมดอายุ หรือมีการเข้าสู่ระบบจากอุปกรณ์อื่น กรุณาเข้าสู่ระบบใหม่');
+            await handleForceLogout('เซสชันหมดอายุ หรือมีการเข้าสู่ระบบจากอุปกรณ์อื่น กรุณาเข้าสู่ระบบใหม่', false);
         }
     } catch (error) {
         console.error('API Verification Error:', error);
-        handleForceLogout('ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์เพื่อตรวจสอบสิทธิ์ได้');
+        if (tabwaterWorkMode === 'offline' || navigator.onLine === false) {
+            hydrateStaffInfo();
+            await navigateTo('mainScreen');
+        } else {
+            await handleForceLogout('ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์เพื่อตรวจสอบสิทธิ์ได้', false);
+        }
     }
 }
 
@@ -279,44 +314,85 @@ async function handleStaffLogin() {
     }
 }
 
-function handleForceLogout(message, shouldRevokeServerToken = false) {
+async function handleForceLogout(message = '', shouldRevokeServerToken = false) {
     const staffUserId = sessionStorage.getItem('staff_user_id') || localStorage.getItem('staff_user_id');
     const staffToken = sessionStorage.getItem('staff_token') || localStorage.getItem('staff_token');
 
-    // ล้าง remember_token บน Server เฉพาะเมื่อผู้ใช้กดปุ่มออกจากระบบเอง (เพื่อไม่ให้ไปลบ Token ของอุปกรณ์ใหม่ที่เพิ่งล็อกอินเข้ามาแทน)
-    if (shouldRevokeServerToken && (staffUserId || staffToken)) {
-        fetch(`${API_BASE_URL}/users/staff/logout`, {
+    // ปิด Modal และ Sidebar ที่อาจเปิดค้างอยู่ทันที
+    document.querySelectorAll('.modal.show').forEach((m) => {
+        try { bootstrap.Modal.getInstance(m)?.hide(); } catch (_) {}
+    });
+    if (typeof closeFullSidebar === 'function') closeFullSidebar();
+
+    // ล้าง state ใน RAM เพื่อไม่ให้เหลือข้อมูลค้าง
+    staffInfo = null;
+    currentSubzonesData = [];
+    membersSubzone = [];
+    currentMembersMap = {};
+    allMembers = [];
+    purchaseCart = [];
+    currentScreenGlobal = 'loginScreen';
+    const membersContainer = document.getElementById('membersListContainer');
+    if (membersContainer) membersContainer.innerHTML = '';
+    const subzoneContainer = document.getElementById('subzoneCardsContainer');
+    if (subzoneContainer) subzoneContainer.innerHTML = '';
+
+    const postWithTimeout = (url, opts, ms = 1800) => {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+        return fetch(url, { ...opts, signal: ctrl?.signal })
+            .catch(() => {})
+            .finally(() => { if (timer) clearTimeout(timer); });
+    };
+
+    const cleanupTasks = [];
+    // ล้าง remember_token บน Server เฉพาะเมื่อผู้ใช้กดปุ่มออกจากระบบเอง
+    if (shouldRevokeServerToken && (staffUserId || staffToken) && navigator.onLine !== false) {
+        cleanupTasks.push(postWithTimeout(`${API_BASE_URL}/users/staff/logout`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Accept': 'application/json'
+                'Accept': 'application/json',
+                'ngrok-skip-browser-warning': 'true'
             },
             body: JSON.stringify({
                 user_id: staffUserId,
                 remember_token: staffToken
             })
-        }).catch(() => {});
+        }));
     }
 
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
     const iframe = document.getElementById('inventoryIframe');
     const endSessionUrl = iframe?.dataset.sessionEndUrl;
-    if (csrfToken && endSessionUrl) {
-        fetch(endSessionUrl, {
+    if (csrfToken && endSessionUrl && navigator.onLine !== false) {
+        cleanupTasks.push(postWithTimeout(endSessionUrl, {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
-        }).catch(() => {});
+        }));
+    }
+
+    if (cleanupTasks.length > 0) {
+        await Promise.all(cleanupTasks);
     }
 
     sessionStorage.clear();
     clearLegacyLocalStorageAuth();
+    sessionStorage.setItem('current_screen', 'loginScreen');
+    if (message) {
+        sessionStorage.setItem('login_flash_error', message);
+    }
+
+    // รีโหลดหน้า /acc ใหม่จริงเมื่อออนไลน์ เพื่อล้าง DOM, WebView RAM และ bfcache ให้สะอาด 100%
+    if (navigator.onLine !== false) {
+        const targetPath = window.location.pathname || '/acc';
+        window.location.replace(targetPath);
+        return;
+    }
 
     navigateTo('loginScreen');
-
-    if (message) {
-        $('#loginError').text(message).show();
-    }
+    consumeLoginFlashMessage();
 }
 
 async function loadInventoryIframeOnce(forceReload = false) {
@@ -401,6 +477,7 @@ const screenAliases = {
     'settings': 'settingsScreen',
     'recycle': 'recycleBankScreen',
     'recycleScreen': 'recycleBankScreen',
+    'welfare': 'welfareScreen',
     'water': 'tabwaterScreen',
     'water-complain': 'tabwaterRecordScreen'
 };
@@ -410,8 +487,10 @@ const authenticatedScreens = [
     'tabwaterScreen',
     'tabwaterRecordScreen',
     'tabwaterRecordMemberSubzoneLists',
+    'tabwaterCutmeterScreen',
     'recycleBankScreen',
     'depositScreen',
+    'welfareScreen',
     'settingsScreen',
     'inventoryScreen'
 ];
@@ -481,11 +560,15 @@ async function navigateTo(rawModuleName) {
         updateGlobalPrinterStatus();
     } else if (moduleName === 'recycleBankScreen') {
         loadMembersFromServer();
+    } else if (moduleName === 'welfareScreen') {
+        loadWelfareDashboard();
     } else if (moduleName === 'tabwaterRecordScreen') {
         loadWaterRecordDashboard();
     } else if (moduleName === 'tabwaterRecordMemberSubzoneLists') {
         loadWaterMembersList();
         updateGlobalPrinterStatus();
+    } else if (moduleName === 'tabwaterCutmeterScreen') {
+        loadTabwaterCutmeters();
     } else if (moduleName === 'inventoryScreen') {
         loadInventoryIframeOnce();
     } else if (moduleName === 'settingsScreen') {
@@ -499,7 +582,7 @@ async function navigateTo(rawModuleName) {
 
 function syncActiveNavigation(moduleName) {
     let navGroup = moduleName;
-    if (['tabwaterRecordScreen', 'tabwaterRecordMemberSubzoneLists'].includes(moduleName)) {
+    if (['tabwaterRecordScreen', 'tabwaterRecordMemberSubzoneLists', 'tabwaterCutmeterScreen'].includes(moduleName)) {
         navGroup = 'tabwaterScreen';
     } else if (moduleName === 'depositScreen') {
         navGroup = 'recycleBankScreen';
@@ -580,6 +663,9 @@ function switchSidebarMenu(element, menuName) {
         case 'recycle_bank':
             navigateTo('recycleBankScreen');
             break;
+        case 'welfare':
+            navigateTo('welfareScreen');
+            break;
         case 'inventory':
             navigateTo('inventoryScreen');
             break;
@@ -595,6 +681,605 @@ function switchSidebarMenu(element, menuName) {
 //  💧 3. Tabwater Module (จดมิเตอร์น้ำประปา, สแกน QR, AI OCR & พิมพ์ใบแจ้งหนี้)
 // =========================================================================
 
+// =========================================================================
+//  📡 Offline Bundle, Queue Sync & Local Zero-Gap Calculation Helpers
+// =========================================================================
+
+function getOfflineBundle() {
+    try {
+        const raw = localStorage.getItem(OFFLINE_BUNDLE_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function saveOfflineBundle(bundle) {
+    try {
+        localStorage.setItem(OFFLINE_BUNDLE_KEY, JSON.stringify(bundle));
+    } catch (e) {
+        console.error('Failed to save offline bundle:', e);
+    }
+}
+
+function getOfflineQueue() {
+    try {
+        const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+        return raw ? JSON.parse(raw) : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveOfflineQueue(queue) {
+    try {
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+    } catch (e) {
+        console.error('Failed to save offline queue:', e);
+    }
+}
+
+function enqueueOfflineRecord(record) {
+    const queue = getOfflineQueue();
+    const idx = queue.findIndex(q => Number(q.invoice_id) === Number(record.invoice_id));
+    if (idx >= 0) {
+        queue[idx] = record;
+    } else {
+        queue.push(record);
+    }
+    saveOfflineQueue(queue);
+
+    // อัปเดตสถานะสมาชิกใน Offline Bundle ด้วย (เพื่อให้ย้ายจาก init -> invoice ในเครื่องทันที)
+    const bundle = getOfflineBundle();
+    if (bundle && bundle.members_by_subzone) {
+        for (const szId of Object.keys(bundle.members_by_subzone)) {
+            const list = bundle.members_by_subzone[szId] || [];
+            const member = list.find(m => Number(m.invoice_currrent_inv_period?.id) === Number(record.invoice_id));
+            if (member && member.invoice_currrent_inv_period) {
+                member.invoice_currrent_inv_period.status = 'invoice';
+                member.invoice_currrent_inv_period.currentmeter = record.current_reading;
+                member.invoice_currrent_inv_period.meter_recorded_at = record.recorded_at;
+                member.last_meter_recording = record.current_reading;
+            }
+        }
+        recomputeBundleSubzoneCounts(bundle);
+        saveOfflineBundle(bundle);
+    }
+
+    updateOfflineUiBadges();
+}
+
+function recomputeBundleSubzoneCounts(bundle) {
+    if (!bundle || !Array.isArray(bundle.undertaker_subzone) || !bundle.members_by_subzone) return;
+    bundle.undertaker_subzone.forEach(sz => {
+        const list = bundle.members_by_subzone[String(sz.subzone_id)] || [];
+        sz.members_status_init = list.filter(m => m.invoice_currrent_inv_period?.status === 'init').length;
+        sz.members_status_invoice = list.filter(m => m.invoice_currrent_inv_period?.status === 'invoice').length;
+        sz.members_status_paid = list.filter(m => m.invoice_currrent_inv_period?.status === 'paid').length;
+    });
+}
+
+function updateOfflineUiBadges() {
+    const queue = getOfflineQueue();
+    const queueCount = queue.length;
+    const bundle = getOfflineBundle();
+    const isOnline = navigator.onLine !== false;
+    const isOfflineMode = tabwaterWorkMode === 'offline';
+
+    // Network status badge
+    const netBadge = document.getElementById('offlineNetworkBadge');
+    if (netBadge) {
+        netBadge.className = `badge rounded-pill ${isOnline ? 'bg-success' : 'bg-danger'}`;
+        netBadge.textContent = isOnline ? '🟢 มีอินเทอร์เน็ต' : '🔴 ไม่มีอินเทอร์เน็ต';
+    }
+
+    // Mode toggle buttons on route screen
+    const btnOn = document.getElementById('btnWorkModeOnline');
+    const btnOff = document.getElementById('btnWorkModeOffline');
+    if (btnOn && btnOff) {
+        if (isOfflineMode) {
+            btnOn.className = 'btn btn-sm btn-outline-primary fw-bold';
+            btnOff.className = 'btn btn-sm btn-warning text-white fw-bold';
+        } else {
+            btnOn.className = 'btn btn-sm btn-primary text-white fw-bold';
+            btnOff.className = 'btn btn-sm btn-outline-warning fw-bold';
+        }
+    }
+
+    // Mode badge on member list screen
+    const memberBadge = document.getElementById('membersWorkModeBadge');
+    if (memberBadge) {
+        memberBadge.className = `badge rounded-pill ${isOfflineMode ? 'bg-warning text-dark' : 'bg-primary'}`;
+        memberBadge.textContent = isOfflineMode ? '🟠 โหมดออฟไลน์ (ปริ้นทันที)' : '🟢 โหมดออนไลน์';
+    }
+
+    // Queue count badges & sync buttons
+    document.querySelectorAll('.offline-queue-count').forEach(el => { el.textContent = String(queueCount); });
+    const btnSync1 = document.getElementById('btnSyncOfflineQueue');
+    const btnSync2 = document.getElementById('membersBtnSyncQueue');
+    if (btnSync1) btnSync1.classList.toggle('d-none', queueCount === 0);
+    if (btnSync2) btnSync2.classList.toggle('d-none', queueCount === 0);
+
+    // Offline bundle status text
+    const statusText = document.getElementById('offlineBundleStatusText');
+    if (statusText) {
+        if (bundle && bundle.downloaded_at) {
+            const subzoneCount = (bundle.undertaker_subzone || []).length;
+            const totalMembers = Object.values(bundle.members_by_subzone || {}).reduce((acc, arr) => acc + arr.length, 0);
+            const dt = new Date(bundle.downloaded_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+            statusText.innerHTML = `✅ พร้อมใช้ออฟไลน์: <b>${subzoneCount} สาย / ${totalMembers} ราย</b> (โหลดเมื่อ ${dt})`;
+        } else {
+            statusText.textContent = 'ยังไม่ได้โหลดข้อมูล Offline ลงเครื่อง (แนะนำกดโหลดก่อนออกพื้นที่ไม่มีเน็ต)';
+        }
+    }
+}
+
+async function setTabwaterWorkMode(mode) {
+    const nextMode = mode === 'offline' ? 'offline' : 'online';
+    if (nextMode === 'offline' && !getOfflineBundle()) {
+        if (navigator.onLine === false) {
+            alert('ไม่พบข้อมูล Offline ในเครื่อง และตอนนี้ไม่มีอินเทอร์เน็ต กรุณาเชื่อมต่อเน็ตแล้วกด "โหลดข้อมูลไว้ใช้งาน Offline" ก่อนครับ');
+            return;
+        }
+        const ok = await downloadOfflineBundle(false);
+        if (!ok) return;
+    }
+
+    tabwaterWorkMode = nextMode;
+    localStorage.setItem(WORK_MODE_KEY, tabwaterWorkMode);
+    updateOfflineUiBadges();
+
+    if (currentScreenGlobal === 'tabwaterRecordScreen') {
+        await loadWaterRecordDashboard();
+    } else if (currentScreenGlobal === 'tabwaterRecordMemberSubzoneLists') {
+        await loadWaterMembersList();
+    }
+}
+
+function toggleTabwaterWorkMode() {
+    setTabwaterWorkMode(tabwaterWorkMode === 'offline' ? 'online' : 'offline');
+}
+
+async function downloadOfflineBundle(silent = false) {
+    const staffId = sessionStorage.getItem('staff_id') || localStorage.getItem('staff_id');
+    const orgId = sessionStorage.getItem('staff_org_id') || localStorage.getItem('staff_org_id');
+    if (!staffId || !orgId) {
+        if (!silent) alert('ไม่พบข้อมูลเจ้าหน้าที่หรือองค์กร');
+        return false;
+    }
+
+    const btn = document.getElementById('btnDownloadOfflineBundle');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ กำลังโหลดข้อมูล...';
+    }
+
+    try {
+        const res = await fetch(`${API_BASE_URL}/staff/tabwater/offline-bundle`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'ngrok-skip-browser-warning': 'true'
+            },
+            body: JSON.stringify({ staff_id: staffId, org_id_fk: orgId })
+        });
+        const resData = await res.json();
+        if (!res.ok || resData.code !== 200 || !resData.data) {
+            if (!silent) alert(resData.message || 'โหลดข้อมูล Offline ไม่สำเร็จ');
+            return false;
+        }
+
+        // คงค่าที่เคยจดค้างอยู่ในคิวไว้ทับบน Bundle ใหม่เพื่อไม่ให้สถานะที่ยังไม่ได้ซิงก์หาย
+        const bundle = resData.data;
+        const queue = getOfflineQueue();
+        if (queue.length > 0 && bundle.members_by_subzone) {
+            queue.forEach(q => {
+                for (const szId of Object.keys(bundle.members_by_subzone)) {
+                    const member = (bundle.members_by_subzone[szId] || []).find(m => Number(m.invoice_currrent_inv_period?.id) === Number(q.invoice_id));
+                    if (member && member.invoice_currrent_inv_period) {
+                        member.invoice_currrent_inv_period.status = 'invoice';
+                        member.invoice_currrent_inv_period.currentmeter = q.current_reading;
+                        member.invoice_currrent_inv_period.meter_recorded_at = q.recorded_at;
+                        member.last_meter_recording = q.current_reading;
+                    }
+                }
+            });
+            recomputeBundleSubzoneCounts(bundle);
+        }
+
+        saveOfflineBundle(bundle);
+        currentBillingMeta = bundle;
+        updateOfflineUiBadges();
+        if (!silent) showSuccessToast('📥 โหลดข้อมูล Offline พร้อมใช้งานแล้ว!');
+        if (currentScreenGlobal === 'tabwaterRecordScreen') {
+            await loadWaterRecordDashboard();
+        }
+        return true;
+    } catch (e) {
+        console.error('Download offline bundle error:', e);
+        if (!silent) alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อโหลดข้อมูล Offline ได้');
+        return false;
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    }
+}
+
+async function syncOfflineQueue(isAuto = false) {
+    if (isSyncingOfflineQueue) return;
+    const queue = getOfflineQueue();
+    if (queue.length === 0) {
+        if (!isAuto) showSuccessToast('ไม่มีข้อมูลค้างอัปโหลด');
+        return;
+    }
+    if (navigator.onLine === false) {
+        if (!isAuto) alert('ขณะนี้ยังไม่มีอินเทอร์เน็ต กรุณาลองใหม่เมื่อมีสัญญาณ');
+        return;
+    }
+
+    isSyncingOfflineQueue = true;
+    try {
+        if (!isAuto && typeof Swal !== 'undefined') {
+            Swal.fire({
+                title: `กำลังอัปโหลด ${queue.length} รายการ...`,
+                allowOutsideClick: false,
+                didOpen: () => Swal.showLoading()
+            });
+        }
+
+        const res = await fetch(`${API_BASE_URL}/staff/tabwater/sync-offline`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                'ngrok-skip-browser-warning': 'true'
+            },
+            body: JSON.stringify({ records: queue })
+        });
+        const resData = await res.json();
+        if (!res.ok || resData.code !== 200) {
+            if (!isAuto) {
+                if (typeof Swal !== 'undefined') Swal.close();
+                alert(resData.message || 'อัปโหลดข้อมูลไม่สำเร็จ');
+            }
+            return;
+        }
+
+        const syncedSet = new Set((resData.synced || []).map(Number));
+        const failedIds = new Set((resData.failed || []).map(f => Number(f.invoice_id)));
+        const remaining = queue.filter(item => !syncedSet.has(Number(item.invoice_id)) && !failedIds.has(Number(item.invoice_id)));
+        saveOfflineQueue(remaining);
+        updateOfflineUiBadges();
+
+        if (getOfflineBundle()) {
+            await downloadOfflineBundle(true);
+        }
+        if (currentScreenGlobal === 'tabwaterRecordScreen') {
+            await loadWaterRecordDashboard();
+        } else if (currentScreenGlobal === 'tabwaterRecordMemberSubzoneLists') {
+            await loadWaterMembersList();
+        }
+
+        if (typeof Swal !== 'undefined' && !isAuto) Swal.close();
+        if (resData.failed && resData.failed.length > 0 && !isAuto) {
+            const reasons = resData.failed.map(f => `#${f.invoice_id}: ${f.reason}`).join('\n');
+            alert(`อัปโหลดสำเร็จ ${resData.synced?.length || 0} รายการ\nไม่สำเร็จ:\n${reasons}`);
+        } else {
+            showSuccessToast(`☁️ อัปโหลดสำเร็จ ${resData.synced?.length || 0} รายการ`);
+        }
+    } catch (e) {
+        console.error('Sync offline queue error:', e);
+        if (!isAuto) {
+            if (typeof Swal !== 'undefined') Swal.close();
+            alert('ไม่สามารถติดต่อเซิร์ฟเวอร์ได้');
+        }
+    } finally {
+        isSyncingOfflineQueue = false;
+    }
+}
+
+function buildPromptPayPayloadLocal(promptPayId, amount) {
+    const digits = String(promptPayId || '').replace(/\D+/g, '');
+    let proxyType = '';
+    let proxyId = digits;
+    if (digits.length === 10 && digits.startsWith('0')) {
+        proxyType = '01';
+        proxyId = '0066' + digits.slice(1);
+    } else if (digits.length === 13) {
+        proxyType = '02';
+    } else if (digits.length === 15) {
+        proxyType = '03';
+    } else {
+        return '';
+    }
+    if (!(amount > 0)) return '';
+
+    const tlv = (tag, val) => `${tag}${String(val.length).padStart(2, '0')}${val}`;
+    const merchantAccount = tlv('00', 'A000000677010111') + tlv(proxyType, proxyId);
+    const payload = tlv('00', '01')
+        + tlv('01', '12')
+        + tlv('29', merchantAccount)
+        + tlv('52', '0000')
+        + tlv('53', '764')
+        + tlv('54', Number(amount).toFixed(2))
+        + tlv('58', 'TH')
+        + tlv('59', 'PROMPTPAY')
+        + tlv('60', 'BANGKOK')
+        + tlv('62', tlv('05', 'ANNUALTRASH'))
+        + '6304';
+
+    let crc = 0xFFFF;
+    for (let i = 0; i < payload.length; i++) {
+        crc ^= payload.charCodeAt(i) << 8;
+        for (let bit = 0; bit < 8; bit++) {
+            crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) : (crc << 1);
+            crc &= 0xFFFF;
+        }
+    }
+    return payload + crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+function resolveQrRefValueLocal(source, ctx, fallback = '0') {
+    let raw = fallback;
+    switch (source) {
+        case 'meter_id': raw = ctx.meter_id ?? fallback; break;
+        case 'meternumber': raw = ctx.meternumber || ctx.meter_id || fallback; break;
+        case 'user_id': raw = ctx.user_id ?? fallback; break;
+        case 'id_card': raw = String(ctx.id_card || '').replace(/\D+/g, '') || fallback; break;
+        case 'invoice_id': raw = ctx.invoice_id ?? fallback; break;
+        case 'acc_trans_id_fk': raw = ctx.acc_trans_id_fk ?? ctx.invoice_id ?? fallback; break;
+        case 'inv_no': raw = String(ctx.inv_no || '').replace(/\W+/g, '') || ctx.invoice_id || fallback; break;
+        case 'inv_period_id': raw = ctx.inv_period_id ?? fallback; break;
+        case 'org_code': raw = ctx.org_code || fallback; break;
+        default: raw = ctx.invoice_id ?? ctx.meter_id ?? fallback;
+    }
+    const trimmed = String(raw ?? '').trim();
+    return trimmed !== '' ? trimmed : fallback;
+}
+
+function buildLocalQrData(qrConfig, meterId, invoiceId, netPaid, context = {}) {
+    if (!qrConfig || !qrConfig.type || qrConfig.type === 'none' || !(netPaid > 0)) {
+        return { enabled: false };
+    }
+    if (qrConfig.type === 'static_image' && qrConfig.image_url) {
+        return { enabled: true, type: 'static_image', mode: 'image', image_url: qrConfig.image_url, label: qrConfig.label || '' };
+    }
+    if (qrConfig.type === 'promptpay' && qrConfig.id) {
+        const payload = buildPromptPayPayloadLocal(qrConfig.id, netPaid);
+        return payload
+            ? { enabled: true, type: 'promptpay', mode: 'payload', payload, label: qrConfig.label || '' }
+            : { enabled: false };
+    }
+    if (qrConfig.type === 'bill_payment' && qrConfig.id) {
+        const billerId = String(qrConfig.id).replace(/\D+/g, '');
+        if (!billerId) return { enabled: false };
+        const mPad = String(meterId || '0').padStart(18, '0');
+        const iPad = String(invoiceId || '0').padStart(18, '0');
+        const satang = String(Math.round(netPaid * 100));
+        return { enabled: true, type: 'bill_payment', mode: 'payload', payload: `|${billerId}\r\n${mPad}\r\n${iPad}\r\n${satang}`, label: qrConfig.label || '' };
+    }
+    if (qrConfig.type === 'bank_format') {
+        const rawId = String(qrConfig.id || '').trim();
+        const billerId = rawId.replace(/\D+/g, '') || rawId;
+        const padWidth = Math.max(0, Math.min(32, parseInt(qrConfig.ref_pad ?? 18, 10) || 0));
+        const mergedCtx = {
+            meter_id: meterId,
+            invoice_id: invoiceId,
+            org_code: qrConfig.org_code || '',
+            ...context
+        };
+        const rawR1 = resolveQrRefValueLocal(qrConfig.ref1_source || 'meter_id', mergedCtx, '0');
+        const rawR2 = resolveQrRefValueLocal(qrConfig.ref2_source || 'invoice_id', mergedCtx, '0');
+        const ref1 = padWidth > 0 ? rawR1.padStart(padWidth, '0') : rawR1;
+        const ref2 = padWidth > 0 ? rawR2.padStart(padWidth, '0') : rawR2;
+        const satang = String(Math.round(netPaid * 100));
+        const amountDec = Number(netPaid).toFixed(2);
+        const amountPad10 = satang.padStart(10, '0');
+        const tpl = (qrConfig.format && String(qrConfig.format).trim() !== '')
+            ? String(qrConfig.format)
+            : '|{biller_id}\r\n{ref1}\r\n{ref2}\r\n{amount_satang}';
+        const payload = tpl
+            .replace(/\\r\\n/g, '\r\n')
+            .replace(/\\n/g, '\n')
+            .replace(/\{biller_id\}/g, billerId)
+            .replace(/\{ref1\}/g, ref1)
+            .replace(/\{ref2\}/g, ref2)
+            .replace(/\{ref1_raw\}/g, rawR1)
+            .replace(/\{ref2_raw\}/g, rawR2)
+            .replace(/\{amount_satang\}/g, satang)
+            .replace(/\{amount\}/g, amountDec)
+            .replace(/\{amount_pad10\}/g, amountPad10)
+            .replace(/\{org_code\}/g, mergedCtx.org_code || '');
+        if (payload !== '') {
+            return { enabled: true, type: 'bank_format', mode: 'payload', payload, label: qrConfig.label || '' };
+        }
+    }
+    return { enabled: false };
+}
+
+function calculateWaterBillLocal(member, meta, currentReading, recordedAtIso) {
+    const inv = member.invoice_currrent_inv_period;
+    const lastMeter = parseInt(inv.lastmeter ?? member.last_meter_recording ?? 0, 10) || 0;
+    const waterUsed = Math.max(0, parseInt(currentReading, 10) - lastMeter);
+
+    const rateConfig = meta?.rate_configs?.[String(member.metertype_id)] || null;
+    let waterCharge = 0;
+    let reserveMeter = 0;
+    let vatPercent = 0;
+
+    if (rateConfig) {
+        const minCharge = parseFloat(rateConfig.min_usage_charge || 0);
+        vatPercent = parseFloat(rateConfig.vat || 0);
+
+        if (parseInt(rateConfig.charge_min_only_zero_use || 0, 10) === 1) {
+            reserveMeter = waterUsed === 0 ? minCharge : 0;
+        } else {
+            reserveMeter = minCharge;
+        }
+
+        if (parseInt(rateConfig.pricing_type_id, 10) === 1) {
+            waterCharge = waterUsed * parseFloat(rateConfig.fixed_rate_per_unit || 0);
+        } else {
+            const calcType = parseInt(rateConfig.tier_calculation_type || 1, 10);
+            const tiers = rateConfig.tiers || [];
+            if (calcType === 2) {
+                const matched = tiers.find(t => t.min_units <= waterUsed && (t.max_units === null || t.max_units >= waterUsed));
+                const rate = matched ? parseFloat(matched.rate_per_unit || 0) : (tiers[0] ? parseFloat(tiers[0].rate_per_unit || 0) : 0);
+                waterCharge = waterUsed * rate;
+            } else {
+                let remaining = waterUsed;
+                for (const t of tiers) {
+                    if (remaining <= 0) break;
+                    const minU = parseInt(t.min_units, 10);
+                    const maxU = t.max_units !== null ? parseInt(t.max_units, 10) : Number.MAX_SAFE_INTEGER;
+                    const cap = minU === 0 ? (maxU - minU) : (maxU - minU + 1);
+                    const usedInTier = Math.min(remaining, cap);
+                    waterCharge += usedInTier * parseFloat(t.rate_per_unit || 0);
+                    remaining -= usedInTier;
+                }
+            }
+        }
+    }
+
+    const subtotal = waterCharge + reserveMeter;
+    const vatAmount = Math.round(((subtotal * vatPercent) / 100) * 100) / 100;
+    const totalPaid = Math.round((subtotal + vatAmount) * 100) / 100;
+
+    const owes = Array.isArray(member.owes) ? member.owes : [];
+    const owePaidSum = owes.reduce((s, o) => s + parseFloat(o.totalpaid || 0), 0);
+    const netPaid = Math.round((totalPaid + owePaidSum) * 100) / 100;
+
+    const recDateObj = recordedAtIso ? new Date(recordedAtIso) : new Date();
+    let expireDate = null;
+    const expireDays = parseInt(meta?.expire_days || 0, 10);
+    if (expireDays > 0) {
+        const d = new Date(recDateObj.getTime());
+        d.setDate(d.getDate() + expireDays);
+        expireDate = d.toISOString();
+    } else if (meta?.invoice_period?.enddate) {
+        expireDate = meta.invoice_period.enddate;
+    } else {
+        const d = new Date(recDateObj.getTime());
+        d.setDate(d.getDate() + 15);
+        expireDate = d.toISOString();
+    }
+
+    const user = member.user || {};
+    const userName = `${user.prefix || ''}${user.firstname || ''} ${user.lastname || ''}`.trim() || '-';
+    const meterId = member.meter_id || member.id;
+    const qrData = buildLocalQrData(meta?.qr_config, meterId, inv.id, netPaid, {
+        meter_id: meterId,
+        meternumber: member.meternumber || '',
+        user_id: user.id || '',
+        id_card: user.id_card || '',
+        invoice_id: inv.id,
+        acc_trans_id_fk: inv.acc_trans_id_fk || inv.id,
+        inv_no: inv.inv_no || inv.full_inv_no || String(inv.id),
+        inv_period_id: inv.inv_period_id_fk || meta?.invoice_period?.id || ''
+    });
+
+    return {
+        user: {
+            name: userName,
+            address: member.meter_address || '',
+            zone: member.undertake_zone?.zone_name || '',
+            subname: member.submeter_name || ''
+        },
+        owes,
+        org: meta?.org || {},
+        qr: qrData,
+        owe_paid_sum: owePaidSum,
+        invoice_id: inv.id,
+        inv_no: inv.inv_no || inv.full_inv_no || String(inv.id),
+        inv_period_name: meta?.invoice_period?.inv_p_name || '-',
+        recorded_at: recDateObj.toISOString(),
+        expire_date: expireDate,
+        meternumber: member.meternumber || '-',
+        meter_id: meterId,
+        lastmeter: lastMeter,
+        currentmeter: parseInt(currentReading, 10),
+        water_used: waterUsed,
+        paid: waterCharge,
+        reserve_meter: reserveMeter,
+        vat: vatAmount,
+        totalpaid: totalPaid,
+        status: 'invoice',
+        net_paid: netPaid
+    };
+}
+
+function renderSubzoneCards(subzones, invPeriodName) {
+    currentSubzonesData = subzones || [];
+    if (invPeriodName) {
+        $('.inv_period').html('รอบบิลที่ ' + invPeriodName);
+    }
+
+    let text = '';
+    if (currentSubzonesData.length === 0) {
+        text = `<div class="col-12 text-center text-muted py-4">ไม่พบข้อมูลเขตรับผิดชอบ (Subzone)</div>`;
+    } else {
+        currentSubzonesData.forEach((element, i) => {
+            const zoneName = element.subzone?.zone?.zone_name || 'ไม่ระบุโซน';
+            const subzoneName = element.subzone?.subzone_name || 'ไม่ระบุสาย';
+
+            text += `
+                <div class="col-12">
+                    <div class="soft-card p-0 overflow-hidden mb-2 border-0 shadow-sm">
+                        <div class="bg-primary text-white p-3 d-flex justify-content-between align-items-center">
+                            <div>
+                                <h6 class="mb-0 fw-bold text-white">${zoneName}</h6>
+                                <small class="text-white-50">${subzoneName}</small>
+                            </div>
+                            <span class="badge bg-white text-primary rounded-pill px-3 py-1 fw-bold">
+                                ทั้งหมด ${element.members || 0} ราย
+                            </span>
+                        </div>
+                        <div class="p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                                <span class="small text-muted">ชำระค่าน้ำประปาแล้ว</span>
+                                <span class="badge bg-success rounded-pill">${element.members_status_paid || 0} คน</span>
+                            </div>
+
+                            <div class="row g-2 align-items-center mb-2">
+                                <div class="col-7">
+                                    <small class="d-block text-muted">บันทึกเลขมิเตอร์แล้ว</small>
+                                    <span class="badge bg-success">${element.members_status_invoice || 0} คน</span>
+                                </div>
+                                <div class="col-5">
+                                    <button type="button" data-subzone_id="${element.subzone_id}" data-undertaker_subzone_index="${i}"
+                                        class="btn btn-sm btn-outline-success rounded-pill w-100 fw-bold goto_edit_subzone_selected_btn ${element.members_status_invoice === 0 ? 'd-none' : ''}">
+                                        ✏️ แก้ไขข้อมูล
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="row g-2 align-items-center">
+                                <div class="col-7">
+                                    <small class="d-block text-muted">ยังไม่บันทึกเลขมิเตอร์</small>
+                                    <span class="badge bg-warning text-dark">${element.members_status_init || 0} คน</span>
+                                </div>
+                                <div class="col-5">
+                                    <button type="button" data-subzone_id="${element.subzone_id}" data-undertaker_subzone_index="${i}"
+                                        class="btn btn-sm btn-primary rounded-pill text-white w-100 fw-bold goto_members_subzone_selected_btn ${element.members_status_init === 0 ? 'd-none' : ''}">
+                                        📝 จดมิเตอร์
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+    }
+    $('#subzone').html(text);
+    updateOfflineUiBadges();
+}
+
 async function loadWaterRecordDashboard() {
     const staffId = sessionStorage.getItem('staff_id') || localStorage.getItem('staff_id');
     const orgId = sessionStorage.getItem('staff_org_id') || localStorage.getItem('staff_org_id');
@@ -607,6 +1292,21 @@ async function loadWaterRecordDashboard() {
 
     if (staffName) {
         $('.twman_name').html(staffName);
+    }
+
+    updateOfflineUiBadges();
+
+    // หากตั้งเป็นโหมด Offline หรือไม่มีเน็ต ให้ดึงจาก Offline Bundle ในเครื่องทันที
+    const offlineBundle = getOfflineBundle();
+    if (tabwaterWorkMode === 'offline' || navigator.onLine === false) {
+        if (offlineBundle && Array.isArray(offlineBundle.undertaker_subzone)) {
+            currentBillingMeta = offlineBundle;
+            recomputeBundleSubzoneCounts(offlineBundle);
+            renderSubzoneCards(offlineBundle.undertaker_subzone, offlineBundle.invoice_period?.inv_p_name);
+            return;
+        }
+        $('#subzone').html(`<div class="col-12 text-center text-danger py-4">ยังไม่ได้โหลดข้อมูล Offline และไม่มีสัญญาณอินเทอร์เน็ต</div>`);
+        return;
     }
 
     $('#subzone').html(`
@@ -637,79 +1337,28 @@ async function loadWaterRecordDashboard() {
             return;
         }
 
-        currentSubzonesData = resData.data.undertaker_subzone || [];
-
-        if (resData.data.invoice_period && resData.data.invoice_period.inv_p_name) {
-            $('.inv_period').html('รอบบิลที่ ' + resData.data.invoice_period.inv_p_name);
-        }
-
-        let text = '';
-        if (currentSubzonesData.length === 0) {
-            text = `<div class="col-12 text-center text-muted py-4">ไม่พบข้อมูลเขตรับผิดชอบ (Subzone)</div>`;
-        } else {
-            currentSubzonesData.forEach((element, i) => {
-                const zoneName = element.subzone?.zone?.zone_name || 'ไม่ระบุโซน';
-                const subzoneName = element.subzone?.subzone_name || 'ไม่ระบุสาย';
-
-                text += `
-                    <div class="col-12">
-                        <div class="soft-card p-0 overflow-hidden mb-2 border-0 shadow-sm">
-                            <div class="bg-primary text-white p-3 d-flex justify-content-between align-items-center">
-                                <div>
-                                    <h6 class="mb-0 fw-bold text-white">${zoneName}</h6>
-                                    <small class="text-white-50">${subzoneName}</small>
-                                </div>
-                                <span class="badge bg-white text-primary rounded-pill px-3 py-1 fw-bold">
-                                    ทั้งหมด ${element.members || 0} ราย
-                                </span>
-                            </div>
-                            <div class="p-3">
-                                <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
-                                    <span class="small text-muted">ชำระค่าน้ำประปาแล้ว</span>
-                                    <span class="badge bg-success rounded-pill">${element.members_status_paid || 0} คน</span>
-                                </div>
-
-                                <div class="row g-2 align-items-center mb-2">
-                                    <div class="col-7">
-                                        <small class="d-block text-muted">บันทึกเลขมิเตอร์แล้ว</small>
-                                        <span class="badge bg-success">${element.members_status_invoice || 0} คน</span>
-                                    </div>
-                                    <div class="col-5">
-                                        <button type="button" data-subzone_id="${element.subzone_id}" data-undertaker_subzone_index="${i}"
-                                            class="btn btn-sm btn-outline-success rounded-pill w-100 fw-bold goto_edit_subzone_selected_btn ${element.members_status_invoice === 0 ? 'd-none' : ''}">
-                                            ✏️ แก้ไขข้อมูล
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div class="row g-2 align-items-center">
-                                    <div class="col-7">
-                                        <small class="d-block text-muted">ยังไม่บันทึกเลขมิเตอร์</small>
-                                        <span class="badge bg-warning text-dark">${element.members_status_init || 0} คน</span>
-                                    </div>
-                                    <div class="col-5">
-                                        <button type="button" data-subzone_id="${element.subzone_id}" data-undertaker_subzone_index="${i}"
-                                            class="btn btn-sm btn-primary rounded-pill text-white w-100 fw-bold goto_members_subzone_selected_btn ${element.members_status_init === 0 ? 'd-none' : ''}">
-                                            📝 จดมิเตอร์
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            });
-        }
-        $('#subzone').html(text);
+        renderSubzoneCards(resData.data.undertaker_subzone || [], resData.data.invoice_period?.inv_p_name);
     } catch (error) {
         console.error('API Error:', error);
-        $('#subzone').html(`<div class="col-12 text-center text-danger py-4">เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์</div>`);
+        if (offlineBundle && Array.isArray(offlineBundle.undertaker_subzone)) {
+            currentBillingMeta = offlineBundle;
+            recomputeBundleSubzoneCounts(offlineBundle);
+            renderSubzoneCards(offlineBundle.undertaker_subzone, offlineBundle.invoice_period?.inv_p_name);
+            showSuccessToast('⚠️ ไม่มีเน็ต — แสดงข้อมูลจาก Offline แทน');
+        } else {
+            $('#subzone').html(`<div class="col-12 text-center text-danger py-4">เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์</div>`);
+        }
     }
 }
 
 $(document).on('click', '.goto_members_subzone_selected_btn, .goto_edit_subzone_selected_btn', function () {
     const subzone_id_selected = $(this).data('subzone_id');
     const index = $(this).data('undertaker_subzone_index');
+    const isEditMode = $(this).hasClass('goto_edit_subzone_selected_btn');
+    const statusFilter = isEditMode ? 'invoice' : 'init';
+
+    sessionStorage.setItem('water_list_status_filter', statusFilter);
+    localStorage.setItem('water_list_status_filter', statusFilter);
 
     sessionStorage.setItem('subzone_id_selected', JSON.stringify(subzone_id_selected));
     sessionStorage.setItem('subzone_index_selected', index);
@@ -725,15 +1374,88 @@ $(document).on('click', '.goto_members_subzone_selected_btn, .goto_edit_subzone_
     navigateTo('tabwaterRecordMemberSubzoneLists');
 });
 
+function applyWaterListModeTheme(statusFilter) {
+    const isEdit = statusFilter === 'invoice';
+    const header = document.getElementById('waterMembersHeader');
+    const headerTitle = document.getElementById('waterMembersHeaderTitle');
+    const badge = document.getElementById('progressBadge');
+    const banner = document.getElementById('waterModeBanner');
+    const modalHeader = document.getElementById('recordMeterModalHeader');
+    const modalTitle = document.getElementById('recordMeterModalTitle');
+
+    if (header) {
+        header.classList.remove('bg-primary', 'bg-warning');
+        header.style.backgroundColor = isEdit ? '#d97706' : '';
+        if (!isEdit) header.classList.add('bg-primary');
+    }
+    if (headerTitle) {
+        headerTitle.textContent = isEdit ? '✏️ แก้ไขเลขมิเตอร์ (จดแล้ว)' : '📝 จดมิเตอร์น้ำ (รอบปัจจุบัน)';
+    }
+    if (badge) {
+        badge.classList.remove('text-primary', 'text-warning');
+        badge.style.color = isEdit ? '#b45309' : '';
+        if (!isEdit) badge.classList.add('text-primary');
+    }
+    if (banner) {
+        if (isEdit) {
+            banner.style.background = '#fff7ed';
+            banner.style.color = '#9a3412';
+            banner.style.borderLeft = '5px solid #d97706';
+            banner.innerHTML = '<span>✏️ โหมดแก้ไขข้อมูล — แสดงเฉพาะรายการที่จดแล้วและยังไม่ชำระ (status: invoice)</span>';
+        } else {
+            banner.style.background = '#e7f1ff';
+            banner.style.color = '#084298';
+            banner.style.borderLeft = '5px solid #0d6efd';
+            banner.innerHTML = '<span>📝 โหมดจดมิเตอร์ใหม่ — แสดงเฉพาะรายการที่ยังไม่จด (status: init)</span>';
+        }
+    }
+    if (modalHeader) {
+        modalHeader.classList.remove('bg-primary');
+        modalHeader.style.backgroundColor = isEdit ? '#d97706' : '';
+        if (!isEdit) modalHeader.classList.add('bg-primary');
+    }
+    if (modalTitle) {
+        modalTitle.textContent = isEdit ? '✏️ แก้ไขเลขมิเตอร์น้ำ (บิลที่จดแล้ว)' : '📝 บันทึกเลขมิเตอร์น้ำ';
+    }
+}
+
 async function loadWaterMembersList() {
     const container = document.getElementById('membersListContainer');
     const subzoneSelectedRaw = sessionStorage.getItem('subzone_selected') || localStorage.getItem('subzone_selected');
     if (!subzoneSelectedRaw) return;
 
     const subzoneSelected = JSON.parse(subzoneSelectedRaw);
+    const statusFilter = sessionStorage.getItem('water_list_status_filter') || localStorage.getItem('water_list_status_filter') || 'init';
+    applyWaterListModeTheme(statusFilter);
+    updateOfflineUiBadges();
 
     if (document.getElementById('currentSubzoneTitle')) {
         document.getElementById('currentSubzoneTitle').innerText = `สาย: ${subzoneSelected.subzone?.subzone_name || ''}`;
+    }
+
+    const renderListAndIndex = (members) => {
+        (members || []).forEach(m => {
+            if (m.invoice_currrent_inv_period?.id) {
+                currentMembersMap[String(m.invoice_currrent_inv_period.id)] = m;
+            }
+        });
+        renderMembersCardList(members);
+        if (document.getElementById('progressBadge')) {
+            document.getElementById('progressBadge').innerText = `${(members || []).length} ราย`;
+        }
+    };
+
+    const offlineBundle = getOfflineBundle();
+    if (tabwaterWorkMode === 'offline' || navigator.onLine === false) {
+        if (offlineBundle && offlineBundle.members_by_subzone) {
+            currentBillingMeta = offlineBundle;
+            const list = (offlineBundle.members_by_subzone[String(subzoneSelected.subzone_id)] || [])
+                .filter(m => m.invoice_currrent_inv_period?.status === statusFilter);
+            renderListAndIndex(list);
+            return;
+        }
+        if (container) container.innerHTML = `<div class="text-center text-danger py-4">ไม่พบข้อมูล Offline ในเครื่อง กรุณาเชื่อมต่อเน็ตแล้วกดโหลดข้อมูล Offline ก่อน</div>`;
+        return;
     }
 
     if (container) {
@@ -748,23 +1470,32 @@ async function loadWaterMembersList() {
                 'Accept': 'application/json',
                 'ngrok-skip-browser-warning': 'true'
             },
-            body: JSON.stringify({ subzone_id: subzoneSelected.subzone_id })
+            body: JSON.stringify({
+                subzone_id: subzoneSelected.subzone_id,
+                status: statusFilter
+            })
         });
 
         const resData = await response.json();
         if (resData.code === 200) {
-            renderMembersCardList(resData.data);
-            const totalMembers = subzoneSelected.members || resData.data.length;
-            const recordedCount = Math.max(0, totalMembers - resData.data.length);
-            if (document.getElementById('progressBadge')) {
-                document.getElementById('progressBadge').innerText = `${recordedCount} / ${totalMembers}`;
+            if (resData.meta) {
+                currentBillingMeta = resData.meta;
             }
+            renderListAndIndex(resData.data);
         } else {
             if (container) container.innerHTML = `<div class="text-center text-danger py-4">${resData.message}</div>`;
         }
     } catch (error) {
         console.error('Error loading members:', error);
-        if (container) container.innerHTML = `<div class="text-center text-danger py-4">ไม่สามารถดึงข้อมูลสมาชิกได้</div>`;
+        if (offlineBundle && offlineBundle.members_by_subzone) {
+            currentBillingMeta = offlineBundle;
+            const list = (offlineBundle.members_by_subzone[String(subzoneSelected.subzone_id)] || [])
+                .filter(m => m.invoice_currrent_inv_period?.status === statusFilter);
+            renderListAndIndex(list);
+            showSuccessToast('⚠️ ไม่มีเน็ต — ใช้ข้อมูล Offline ชั่วคราว');
+        } else if (container) {
+            container.innerHTML = `<div class="text-center text-danger py-4">ไม่สามารถดึงข้อมูลสมาชิกได้</div>`;
+        }
     }
 }
 
@@ -783,17 +1514,19 @@ function renderMembersCardList(members) {
         const user = item.user || {};
         const userName = `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'ไม่ระบุชื่อ';
         const address = item.meter_address || 'ไม่ระบุบ้านเลขที่';
-        const lastMeter = item.last_meter_recording || 0;
-
         const currentInvoice = (item.invoice_currrent_inv_period && Object.keys(item.invoice_currrent_inv_period).length > 0)
             ? item.invoice_currrent_inv_period
             : null;
 
         const invoiceId = currentInvoice ? currentInvoice.id : null;
         const isMeterRecorded = currentInvoice && currentInvoice.status !== 'init';
+        const lastMeter = currentInvoice && currentInvoice.lastmeter !== null && currentInvoice.lastmeter !== undefined
+            ? currentInvoice.lastmeter
+            : (item.last_meter_recording || 0);
+        const currentReading = isMeterRecorded ? (currentInvoice.currentmeter ?? '') : '';
 
         const statusBadge = isMeterRecorded
-            ? `<span class="badge bg-success rounded-pill">จดแล้ว (${currentInvoice.currentmeter})</span>`
+            ? `<span class="badge rounded-pill" style="background:#d97706;">จดแล้ว (${currentInvoice.currentmeter})</span>`
             : `<span class="badge bg-warning text-dark rounded-pill">ยังไม่จด</span>`;
 
         const safeUserName = userName.replace(/'/g, "\\'");
@@ -814,8 +1547,8 @@ function renderMembersCardList(members) {
                         <small class="text-muted">รหัสมิเตอร์: <strong class="text-dark">${item.meternumber || '-'}</strong></small>
                     </div>
 
-                    <button type="button" onclick="openRecordMeterModal(${item.id}, '${safeUserName}', ${lastMeter}, ${invoiceId})"
-                            class="btn ${isMeterRecorded ? 'btn-outline-secondary' : 'btn-primary'} w-100 rounded-pill fw-bold">
+                    <button type="button" onclick="openRecordMeterModal(${item.id}, '${safeUserName}', ${lastMeter}, ${invoiceId}, '${currentReading}')"
+                            class="btn ${isMeterRecorded ? 'btn-warning text-white' : 'btn-primary'} w-100 rounded-pill fw-bold">
                         ${isMeterRecorded ? '✏️ แก้ไขเลขมิเตอร์' : '📝 บันทึกเลขมิเตอร์'}
                     </button>
                 </div>
@@ -868,18 +1601,124 @@ function closeQrScannerTabwaterModal() {
     }
 }
 
+let meterInputMode = (typeof localStorage !== 'undefined' && localStorage.getItem('meter_input_mode')) || 'atm';
+let atmMeterBuffer = '';
+let atmMeterUntouched = false;
+const ATM_SENTINEL = '_';
+const HIGH_WATER_USAGE_THRESHOLD = 200;
+
+function evaluateMeterUsageAnomaly(lastMeterVal, currentMeterVal) {
+    const rawDiff = currentMeterVal - lastMeterVal;
+    const usage = rawDiff < 0 ? 0 : rawDiff;
+
+    let anomalyType = 'ok';
+    let message = '';
+    if (currentMeterVal < lastMeterVal) {
+        anomalyType = 'under';
+        message = `⚠️ เลขครั้งนี้ (${currentMeterVal.toLocaleString()}) น้อยกว่าครั้งก่อน (${lastMeterVal.toLocaleString()}) โปรดตรวจสอบก่อนบันทึก`;
+    } else if (rawDiff >= HIGH_WATER_USAGE_THRESHOLD) {
+        anomalyType = 'spike';
+        message = `⚠️ ใช้น้ำสูงผิดปกติ +${rawDiff.toLocaleString()} ลบ.ม. (ครั้งก่อน ${lastMeterVal.toLocaleString()} → ครั้งนี้ ${currentMeterVal.toLocaleString()}) เช็กว่ากรอกผิดหลักหรือไม่`;
+    }
+
+    return { usage, rawDiff, anomalyType, message };
+}
+
 function calculateWaterUsage() {
     const lastMeterVal = parseFloat(document.getElementById('modalLastMeterInput')?.value) || 0;
     const currentMeterVal = parseFloat(document.getElementById('modalCurrentMeterInput')?.value) || 0;
-
-    let usage = currentMeterVal - lastMeterVal;
-    if (usage < 0) usage = 0;
+    const { usage, anomalyType, message } = evaluateMeterUsageAnomaly(lastMeterVal, currentMeterVal);
 
     const usageEl = document.getElementById('modalWaterUsageText');
     if (usageEl) {
-        usageEl.innerText = usage.toFixed(0);
+        usageEl.innerText = usage.toLocaleString('en-US', { maximumFractionDigits: 0 });
     }
+
+    const usageBox = document.getElementById('modalUsageAlertBox');
+    const warnEl = document.getElementById('modalMeterWarning');
+    if (usageBox) {
+        usageBox.classList.remove('alert-info', 'alert-warning', 'alert-danger');
+        usageBox.classList.add(
+            anomalyType === 'under' ? 'alert-danger' : (anomalyType === 'spike' ? 'alert-warning' : 'alert-info')
+        );
+    }
+    if (warnEl) {
+        if (anomalyType !== 'ok') {
+            warnEl.className = `alert ${anomalyType === 'under' ? 'alert-danger' : 'alert-warning'} py-2 px-3 rounded-3 mb-3 small fw-bold text-start`;
+            warnEl.textContent = message;
+        } else {
+            warnEl.classList.add('d-none');
+            warnEl.textContent = '';
+        }
+    }
+
     return usage;
+}
+
+function renderMeterDigitsFromNumber(numOrStr, isUntouchedPrefill = false) {
+    const clean = String(numOrStr ?? '').replace(/[^0-9]/g, '');
+    const padded = (clean || '0').padStart(4, '0').slice(-4);
+    const numVal = parseInt(padded, 10) || 0;
+
+    let firstNonZeroIdx = padded.search(/[1-9]/);
+    if (firstNonZeroIdx === -1) firstNonZeroIdx = 3;
+
+    ['digit1', 'digit2', 'digit3', 'digit4'].forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.value = padded[idx] || '0';
+        const isLeadingZero = idx < firstNonZeroIdx;
+        el.classList.toggle('text-muted', isUntouchedPrefill || isLeadingZero);
+        el.classList.toggle('bg-light', isUntouchedPrefill || isLeadingZero);
+        el.classList.toggle('text-dark', !isUntouchedPrefill && !isLeadingZero);
+    });
+
+    const mainInput = document.getElementById('modalCurrentMeterInput');
+    if (mainInput) mainInput.value = numVal;
+    calculateWaterUsage();
+}
+
+function syncHiddenAtmCatcher() {
+    const hidden = document.getElementById('hiddenMeterInput');
+    if (!hidden) return;
+    hidden.value = ATM_SENTINEL + atmMeterBuffer;
+    try {
+        const endPos = hidden.value.length;
+        hidden.setSelectionRange(endPos, endPos);
+    } catch (_) {}
+}
+
+function applyMeterInputModeUI() {
+    const btn = document.getElementById('btnToggleMeterInputMode');
+    const hint = document.getElementById('meterInputHintText');
+    const hidden = document.getElementById('hiddenMeterInput');
+
+    if (meterInputMode === 'atm') {
+        if (btn) {
+            btn.textContent = '⌨️ พิมพ์ชิดขวา (ATM)';
+            btn.classList.remove('btn-outline-secondary');
+            btn.classList.add('btn-outline-primary');
+        }
+        if (hint) {
+            hint.textContent = 'พิมพ์ตัวเลขต่อเนื่องได้เลย ระบบจัดชิดขวาอัตโนมัติ (เช่น 872 → 0872, 1015 → 1015)';
+        }
+        if (hidden) {
+            hidden.style.display = 'block';
+            syncHiddenAtmCatcher();
+        }
+    } else {
+        if (btn) {
+            btn.textContent = '👆 แตะแก้ทีละหลัก';
+            btn.classList.remove('btn-outline-primary');
+            btn.classList.add('btn-outline-secondary');
+        }
+        if (hint) {
+            hint.textContent = 'เริ่มที่หลักของครั้งก่อน (แตะหลักซ้ายเพื่อข้ามหลัก 99 → 100 ได้ทันที)';
+        }
+        if (hidden) {
+            hidden.style.display = 'none';
+        }
+    }
 }
 
 function triggerMeterCamera() {
@@ -1004,30 +1843,47 @@ function updateMeterDigitsAndCalculate() {
     calculateWaterUsage();
 }
 
-function openRecordMeterModal(meterId, userName, lastMeter, invoiceId) {
+function openRecordMeterModal(meterId, userName, lastMeter, invoiceId, existingCurrentMeter = '') {
     window.selectedMeterId = meterId;
     window.selectedInvoiceId = invoiceId;
 
+    const lastMeterInt = Math.max(0, parseInt(lastMeter, 10) || 0);
     if (document.getElementById('modalMeterUserName')) {
         document.getElementById('modalMeterUserName').innerText = userName;
     }
     if (document.getElementById('modalLastMeterInput')) {
-        document.getElementById('modalLastMeterInput').value = lastMeter;
+        document.getElementById('modalLastMeterInput').value = lastMeterInt;
     }
-    ['digit1', 'digit2', 'digit3', 'digit4'].forEach(id => {
-        const input = document.getElementById(id);
-        if (input) input.value = '0';
-    });
-    if (document.getElementById('modalCurrentMeterInput')) {
-        document.getElementById('modalCurrentMeterInput').value = 0;
-    }
-    if (document.getElementById('modalWaterUsageText')) {
-        document.getElementById('modalWaterUsageText').innerText = '0';
-    }
+
+    const hasExisting = existingCurrentMeter !== '' && existingCurrentMeter !== null && existingCurrentMeter !== undefined;
+    const initialInt = hasExisting ? Math.max(0, parseInt(existingCurrentMeter, 10) || 0) : lastMeterInt;
+
+    atmMeterUntouched = !hasExisting;
+    atmMeterBuffer = initialInt > 0 ? String(initialInt).slice(-4) : '';
+    renderMeterDigitsFromNumber(initialInt, atmMeterUntouched);
+    applyMeterInputModeUI();
 
     const recordModalEl = document.getElementById('recordMeterModal');
     if (recordModalEl) {
         const modal = bootstrap.Modal.getOrCreateInstance(recordModalEl);
+        const focusTargetOnShow = () => {
+            if (meterInputMode === 'atm') {
+                const hidden = document.getElementById('hiddenMeterInput');
+                if (hidden) {
+                    syncHiddenAtmCatcher();
+                    hidden.focus();
+                }
+            } else {
+                const sigLen = String(lastMeterInt).length;
+                const startIdx = Math.max(0, 4 - sigLen);
+                const digits = document.querySelectorAll('.meter-digit-input');
+                if (digits[startIdx]) {
+                    digits[startIdx].focus();
+                    digits[startIdx].select();
+                }
+            }
+        };
+        recordModalEl.addEventListener('shown.bs.modal', focusTargetOnShow, { once: true });
         modal.show();
     }
 }
@@ -1038,64 +1894,161 @@ async function saveMeterRecord(isPrint = false) {
     const lastMeter = document.getElementById('modalLastMeterInput')?.value;
 
     if (!invoiceId) {
+        if (typeof Swal !== 'undefined') Swal.close();
         alert('ไม่พบข้อมูลใบแจ้งหนี้รอบปัจจุบัน');
         return;
     }
     if (currentMeter === '' || currentMeter === null) {
+        if (typeof Swal !== 'undefined') Swal.close();
         alert('กรุณากรอกเลขมิเตอร์ครั้งนี้');
         return;
     }
-    if (parseInt(currentMeter, 10) < parseInt(lastMeter || 0, 10)) {
-        if (!confirm('เลขมิเตอร์ครั้งนี้น้อยกว่าครั้งก่อน คุณแน่ใจหรือไม่ที่จะบันทึก?')) {
+
+    const currentReading = parseInt(currentMeter, 10) || 0;
+    const lastMeterInt = parseInt(lastMeter || 0, 10) || 0;
+    const check = evaluateMeterUsageAnomaly(lastMeterInt, currentReading);
+
+    if (check.anomalyType === 'under') {
+        if (!confirm(`⚠️ เลขมิเตอร์ครั้งนี้ (${currentReading.toLocaleString()}) น้อยกว่าครั้งก่อน (${lastMeterInt.toLocaleString()})\nคุณแน่ใจหรือไม่ที่จะบันทึก?`)) {
+            if (typeof Swal !== 'undefined') Swal.close();
+            return;
+        }
+    } else if (check.anomalyType === 'spike') {
+        if (!confirm(`⚠️ ปริมาณน้ำที่ใช้สูงผิดปกติ (+${check.rawDiff.toLocaleString()} ลบ.ม.)\nเลขครั้งก่อน: ${lastMeterInt.toLocaleString()} → เลขครั้งนี้: ${currentReading.toLocaleString()}\n\nโปรดตรวจสอบว่าไม่ได้กรอกเกินหลัก ยืนยันที่จะบันทึกหรือไม่?`)) {
+            if (typeof Swal !== 'undefined') Swal.close();
             return;
         }
     }
+    const recorderId = sessionStorage.getItem('staff_id') || localStorage.getItem('staff_id') || null;
+    const recordedAtIso = new Date().toISOString();
+    const cachedMember = currentMembersMap[String(invoiceId)] || null;
+    const billingMeta = currentBillingMeta || getOfflineBundle();
 
     const btnSaveOnly = document.getElementById('btn-save-only');
     if (btnSaveOnly) btnSaveOnly.disabled = true;
 
+    const closeModalAndCleanup = async () => {
+        const recordModalEl = document.getElementById('recordMeterModal');
+        if (recordModalEl) {
+            const modal = bootstrap.Modal.getInstance(recordModalEl);
+            if (modal) modal.hide();
+        }
+        $('#card-reciept').html('');
+        if (typeof Swal !== 'undefined') Swal.close();
+        await loadWaterMembersList();
+    };
+
     try {
-        const response = await fetch(`${API_BASE_URL}/staff/tabwater/meter-records`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || ''
-            },
-            body: JSON.stringify({
-                invoice_id: invoiceId,
-                current_reading: parseInt(currentMeter, 10)
-            })
-        });
+        // 🟠 1. โหมด Offline (หรือไม่มีเน็ต): คำนวณ + ปริ้นทันที 0ms และเก็บเข้าคิวรออัปโหลด
+        if (tabwaterWorkMode === 'offline' || navigator.onLine === false) {
+            if (!cachedMember || !billingMeta?.rate_configs) {
+                if (typeof Swal !== 'undefined') Swal.close();
+                alert('ไม่มีข้อมูลสำหรับคำนวณ Offline กรุณาเชื่อมต่อเน็ตเพื่อโหลดข้อมูลก่อน');
+                return;
+            }
 
-        const resData = await response.json();
-
-        if (response.ok && (resData.code === 200 || resData.success)) {
-            generateWaterBillHTML(resData.data);
-
-            await new Promise(resolve => setTimeout(resolve, 200));
+            const localBill = calculateWaterBillLocal(cachedMember, billingMeta, currentReading, recordedAtIso);
+            enqueueOfflineRecord({
+                invoice_id: Number(invoiceId),
+                meter_id: cachedMember.meter_id || cachedMember.id,
+                current_reading: currentReading,
+                recorder_id: recorderId ? Number(recorderId) : null,
+                recorded_at: recordedAtIso
+            });
 
             if (isPrint && typeof printReceipt === 'function') {
+                generateWaterBillHTML(localBill);
+                await new Promise(resolve => setTimeout(resolve, 40));
                 await printReceipt();
             }
 
-            const recordModalEl = document.getElementById('recordMeterModal');
-            if (recordModalEl) {
-                const modal = bootstrap.Modal.getInstance(recordModalEl);
-                if (modal) modal.hide();
-            }
+            await closeModalAndCleanup();
+            showSuccessToast(`🟠 บันทึก Offline สำเร็จ (รอส่ง ${getOfflineQueue().length} รายการ)`);
+            return;
+        }
 
-            $('#card-reciept').html('');
-            Swal.close();
-            await loadWaterMembersList();
+        // 🟢 2. โหมด Online แบบ Zero-Gap: ถ้ารู้เรทค่าน้ำในเครื่องแล้ว ให้เริ่มปริ้นทันทีพร้อมยิงส่ง Server ขนานกัน (ไม่รอ Gap เน็ต)
+        const canOptimisticPrint = isPrint && cachedMember && billingMeta?.rate_configs && typeof printReceipt === 'function';
+
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutTimer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+
+        const serverSavePromise = fetch(`${API_BASE_URL}/staff/tabwater/meter-records`, {
+            method: 'POST',
+            signal: controller?.signal,
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                'ngrok-skip-browser-warning': 'true'
+            },
+            body: JSON.stringify({
+                invoice_id: invoiceId,
+                current_reading: currentReading,
+                recorder_id: recorderId ? Number(recorderId) : null,
+                recorded_at: recordedAtIso
+            })
+        }).finally(() => {
+            if (timeoutTimer) clearTimeout(timeoutTimer);
+        });
+
+        let alreadyPrinted = false;
+        let printPromise = Promise.resolve(true);
+
+        if (canOptimisticPrint) {
+            const localBill = calculateWaterBillLocal(cachedMember, billingMeta, currentReading, recordedAtIso);
+            generateWaterBillHTML(localBill);
+            await new Promise(resolve => setTimeout(resolve, 40));
+            alreadyPrinted = true;
+            printPromise = printReceipt();
+        }
+
+        let response = null;
+        let resData = null;
+        let networkFailed = false;
+
+        try {
+            response = await serverSavePromise;
+            resData = await response.json();
+        } catch (fetchErr) {
+            console.warn('Online save failed/timed out, falling back to offline queue:', fetchErr);
+            networkFailed = true;
+        }
+
+        await printPromise;
+
+        if (!networkFailed && response?.ok && (resData?.code === 200 || resData?.success)) {
+            if (!alreadyPrinted && isPrint && typeof printReceipt === 'function') {
+                generateWaterBillHTML(resData.data);
+                await new Promise(resolve => setTimeout(resolve, 60));
+                await printReceipt();
+            }
+            // อัปเดต local bundle ด้วยถ้ามีเก็บไว้
+            if (cachedMember && cachedMember.invoice_currrent_inv_period) {
+                cachedMember.invoice_currrent_inv_period.status = 'invoice';
+                cachedMember.invoice_currrent_inv_period.currentmeter = currentReading;
+            }
+            await closeModalAndCleanup();
+            showSuccessToast('✅ บันทึกข้อมูลเรียบร้อย');
+        } else if (networkFailed && cachedMember) {
+            // สัญญาณเน็ตขาดระหว่างบันทึก -> เก็บเข้าคิวให้อัตโนมัติ (ไม่เสียข้อมูลที่ปริ้นไปแล้ว!)
+            enqueueOfflineRecord({
+                invoice_id: Number(invoiceId),
+                meter_id: cachedMember.meter_id || cachedMember.id,
+                current_reading: currentReading,
+                recorder_id: recorderId ? Number(recorderId) : null,
+                recorded_at: recordedAtIso
+            });
+            await closeModalAndCleanup();
+            showSuccessToast('⚠️ สัญญาณขัดข้อง — เก็บเข้าคิวรออัปโหลดให้อัตโนมัติแล้ว');
         } else {
-            Swal.close();
-            alert(resData.message || 'เกิดข้อผิดพลาดในการบันทึกข้อมูล');
+            if (typeof Swal !== 'undefined') Swal.close();
+            alert(resData?.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
         }
     } catch (err) {
         console.error('Save Meter Record Error:', err);
-        Swal.close();
-        alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+        if (typeof Swal !== 'undefined') Swal.close();
+        alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล');
     } finally {
         if (btnSaveOnly) btnSaveOnly.disabled = false;
     }
@@ -1103,9 +2056,24 @@ async function saveMeterRecord(isPrint = false) {
 
 function generateWaterBillHTML(data) {
     if (!data) return;
-    const recordDate = formatThaiDate(new Date(), 'short');
+    const recordDate = formatThaiDate(data.recorded_at || new Date());
     const expireDate = formatThaiDate(data.expire_date || new Date(Date.now() + 15 * 24 * 60 * 60 * 1000));
-    const org_img = window.ASSET_URL ? window.ASSET_URL + `logo/${data.org?.logo_img || 'ko_envsogo.png'}` : '/logo/hs_logo.png';
+    const logoFile = data.org?.logo_img ? String(data.org.logo_img).trim() : '';
+    const org_img = logoFile
+        ? (logoFile.startsWith('http') ? logoFile : `${window.ASSET_URL || '/'}logo/${logoFile}`)
+        : '';
+
+    const orgAddressParts = [
+        data.org?.address || '',
+        data.org?.zone || '',
+        data.org?.tambon ? `ต.${data.org.tambon}` : '',
+        data.org?.district ? `อ.${data.org.district}` : '',
+        data.org?.province ? `จ.${data.org.province}` : '',
+        data.org?.zipcode || ''
+    ].filter(Boolean).join(' ');
+
+    const netPaidVal = parseFloat(String(data.net_paid ?? 0).replace(/,/g, '')) || 0;
+    const totalPaidVal = parseFloat(String(data.totalpaid ?? 0).replace(/,/g, '')) || 0;
 
     let oweHtml = '';
     if (data.owes && data.owes.length > 0) {
@@ -1115,41 +2083,55 @@ function generateWaterBillHTML(data) {
             <ul style="padding-left:15px; margin:2px 0;font-size: 1.7rem">`;
 
         data.owes.forEach(item => {
-            oweHtml += `<li>${item.invoice_period} <span style="float:right;">${parseFloat(item.totalpaid).toFixed(2)} <sup>บาท</sup></span></li>`;
+            oweHtml += `<li>${item.invoice_period} <span style="float:right;">${parseFloat(item.totalpaid || 0).toFixed(2)} <sup>บาท</sup></span></li>`;
         });
         oweHtml += `</ul>`;
     }
 
-    const zero18 = '000000000000000000';
-    const invIdStr = String(data.invoice_id || '0');
-    const meterIdStr = String(data.meter_id || '0');
-    const paddedInvId = zero18.slice(0, 18 - invIdStr.length) + invIdStr;
-    const paddedMeterId = zero18.slice(0, 18 - meterIdStr.length) + meterIdStr;
-    const qrPayload = `|099400035262000\n${paddedMeterId}\n${paddedInvId}\n${String(data.net_paid || 0).replace('.', '')}`;
+    const qrConfig = data.qr && data.qr.enabled ? data.qr : null;
+    let qrSectionHtml = '';
+    if (qrConfig) {
+        const qrContentHtml = qrConfig.mode === 'image' && qrConfig.image_url
+            ? `<div id="qrcode" class="d-flex justify-content-center my-1"><img src="${qrConfig.image_url}" alt="Payment QR" style="width:210px;height:210px;object-fit:contain;"></div>`
+            : `<div id="qrcode" class="d-flex justify-content-center my-1"></div>`;
+        const qrLabelHtml = qrConfig.label
+            ? `<div class="style-small mt-1">${qrConfig.label}</div>`
+            : '';
+        qrSectionHtml = `
+            <div class="text-center my-2">
+                <div class="style-subheader">สแกนเพื่อชำระเงิน</div>
+                <div class="fw-bold style-subheader">จำนวน ${netPaidVal.toFixed(2)} บาท</div>
+                ${qrContentHtml}
+                ${qrLabelHtml}
+            </div>
+        `;
+    }
 
     $('#card-reciept').css({ height: 'auto', width: '384px', paddingBottom: '12px' });
     $('#card-reciept').html(`
         <style>
             #card-reciept { font-family: "Kanit", sans-serif; }
-            .style-title { font-size: 2.5rem; font-weight: bold; }
+            .style-title { font-size: 2.3rem; font-weight: bold; }
             .style-header { font-size: 1.8rem; font-weight: bold; }
             .style-subhead { font-size: 1.7rem; font-weight: bold; }
             .style-body { font-size: 1.7rem; }
             .style-small { font-size: 1.3rem; }
-            .logo { width: 200px; height: 200px; }
+            .logo { width: 140px; height: 140px; object-fit: contain; }
             #qrcode { padding: 10px; background: #ffffff; display: inline-block; }
             #qrcode img, #qrcode canvas { display: block; margin: 0 auto; image-rendering: pixelated; }
         </style>
         <div class="receipt-container">
             <div class="text-center mb-1">
-                <img src="${org_img}" class="img-fluid mb-1 logo" alt="Logo">
+                ${org_img ? `<img src="${org_img}" class="img-fluid mb-1 logo" alt="Logo">` : ''}
                 <div class="style-title">${data.org?.name || ''}</div>
-                <div class="style-small">${data.org?.address || ''} ${data.org?.zone || ''} ต.${data.org?.tambon || ''} อ.${data.org?.district || ''} จ.${data.org?.province || ''}</div>
-                <div class="style-small">โทร. ${data.org?.phone || '-'}</div>
+                ${data.org?.dept_name ? `<div class="style-body fw-bold">${data.org.dept_name}</div>` : ''}
+                ${orgAddressParts ? `<div class="style-small">${orgAddressParts}</div>` : ''}
+                ${data.org?.phone ? `<div class="style-small">โทร. ${data.org.phone}</div>` : ''}
             </div>
             <div class="text-center my-1">
                 <div class="style-header">ใบแจ้งหนี้ / ใบชำระค่าน้ำประปา</div>
-                <div class="style-body">รอบบิล: ${data.inv_period_name || '-'} | เลขที่: ${data.invoice_id || '-'}</div>
+                <div class="style-body">รอบบิล: ${data.inv_period_name || '-'}</div>
+                <div class="style-small">เลขที่: ${data.inv_no || data.invoice_id || '-'}</div>
             </div>
             <div class="border-top border-dark border-1 my-1"></div>
             <div class="style-body mb-1">
@@ -1205,20 +2187,16 @@ function generateWaterBillHTML(data) {
                 </div>
                 <div class="d-flex justify-content-between fw-bold style-subhead pt-1">
                     <span>รวมเป็นเงิน:</span>
-                    <span>${parseFloat(data.totalpaid || 0).toFixed(2)}<sup>บาท</sup></span>
+                    <span>${totalPaidVal.toFixed(2)}<sup>บาท</sup></span>
                 </div>
             </div>
             ${oweHtml}
             <div class="border-top border-dark border-2 my-1"></div>
             <div class="d-flex justify-content-between align-items-center fw-bold style-header my-1">
                 <span>รวมเงินทั้งสิ้น:</span>
-                <span>${parseFloat(data.net_paid || 0).toFixed(2)} <sup>บาท</sup></span>
+                <span>${netPaidVal.toFixed(2)} <sup>บาท</sup></span>
             </div>
-            <div class="text-center my-2">
-                <div class="style-subheader">สแกนเพื่อชำระเงิน</div>
-                <div class="fw-bold style-subheader">จำนวน ${parseFloat(data.net_paid || 0).toFixed(2)} บาท</div>
-                <div id="qrcode" class="d-flex justify-content-center my-1"></div>
-            </div>
+            ${qrSectionHtml}
             <div class="text-center p-1 border border-dark rounded my-1 style-body">
                 <div class="fw-bold">กำหนดชำระภายใน:</div>
                 ${expireDate}
@@ -1226,9 +2204,9 @@ function generateWaterBillHTML(data) {
         </div>
     `);
 
-    if (typeof QRCode !== 'undefined' && document.getElementById('qrcode')) {
+    if (qrConfig && qrConfig.mode === 'payload' && qrConfig.payload && typeof QRCode !== 'undefined' && document.getElementById('qrcode')) {
         new QRCode(document.getElementById('qrcode'), {
-            text: qrPayload,
+            text: qrConfig.payload,
             width: 210,
             height: 210,
             colorDark: '#000000',
@@ -1659,7 +2637,7 @@ async function submitFinalPurchase(print_bill) {
         return;
     }
 
-    if (print_bill === 1 && !printCharacteristic) {
+    if (print_bill === 1 && printerMode !== 'rawbt' && !printCharacteristic && !nativeBtConnected) {
         BluethoothConnectedModal('recycle');
         return;
     }
@@ -1849,7 +2827,68 @@ function updateStatus(message, type = 'info') {
     }
 }
 
+async function connectNativeBluetoothSerial(forceSelect = false) {
+    updateStatus('กำลังค้นหาเครื่องพิมพ์ Bluetooth (Native)...', 'info');
+    try {
+        const devices = await new Promise((resolve, reject) => {
+            window.bluetoothSerial.list(resolve, reject);
+        });
+        if (!devices || devices.length === 0) {
+            updateStatus('ไม่พบเครื่องพิมพ์ที่จับคู่ไว้ (กรุณาจับคู่ M58-II ในตั้งค่า Bluetooth มือถือก่อน)', 'error');
+            return false;
+        }
+
+        const savedMac = localStorage.getItem(LAST_USED_NATIVE_BT_KEY);
+        let targetDevice = (!forceSelect && savedMac)
+            ? devices.find(d => (d.address || d.id) === savedMac)
+            : null;
+
+        if (!targetDevice) {
+            const inputOptions = {};
+            devices.forEach(d => {
+                const mac = d.address || d.id;
+                inputOptions[mac] = `${d.name || 'Bluetooth Device'} (${mac})`;
+            });
+
+            const { value: selectedMac } = await Swal.fire({
+                title: 'เลือกเครื่องพิมพ์ใบเสร็จ (70mm/s)',
+                input: 'select',
+                inputOptions,
+                inputValue: savedMac || Object.keys(inputOptions)[0],
+                showCancelButton: true,
+                confirmButtonText: 'เชื่อมต่อ',
+                cancelButtonText: 'ยกเลิก'
+            });
+            if (!selectedMac) return false;
+            targetDevice = devices.find(d => (d.address || d.id) === selectedMac);
+        }
+
+        const mac = targetDevice.address || targetDevice.id;
+        await new Promise((resolve, reject) => {
+            window.bluetoothSerial.connect(mac, resolve, reject);
+        });
+
+        localStorage.setItem(LAST_USED_NATIVE_BT_KEY, mac);
+        nativeBtConnected = true;
+        isBluethoothConnected = true;
+        printer_name = `${targetDevice.name || 'Thermal Printer'} (Native 70mm/s)`;
+        updateStatus(`เชื่อมต่อ ${printer_name} สำเร็จ`, 'success');
+        updateGlobalPrinterStatus();
+        return true;
+    } catch (error) {
+        nativeBtConnected = false;
+        isBluethoothConnected = false;
+        updateStatus(`เชื่อมต่อ Native Bluetooth ไม่สำเร็จ: ${error?.message || error}`, 'error');
+        updateGlobalPrinterStatus();
+        return false;
+    }
+}
+
 async function connectToPrinter() {
+    if (hasNativeBluetoothSerial()) {
+        return await connectNativeBluetoothSerial(true);
+    }
+
     updateStatus('กำลังค้นหาเครื่องพิมพ์...', 'info');
 
     if (!navigator.bluetooth) {
@@ -1870,8 +2909,8 @@ async function connectToPrinter() {
 
         if (!selectedDevice) {
             selectedDevice = await navigator.bluetooth.requestDevice({
-                filters: [{ services: [PRINTER_SERVICE_UUID] }],
-                optionalServices: [PRINTER_SERVICE_UUID]
+                acceptAllDevices: true,
+                optionalServices: COMMON_PRINTER_SERVICES
             });
             localStorage.setItem(LAST_USED_DEVICE_ID_KEY, selectedDevice.id);
         }
@@ -1880,12 +2919,51 @@ async function connectToPrinter() {
         bluetoothDevice.addEventListener('gattserverdisconnected', onDisconnected);
 
         const server = await bluetoothDevice.gatt.connect();
-        const service = await server.getPrimaryService(PRINTER_SERVICE_UUID);
-        printCharacteristic = await service.getCharacteristic(PRINTER_CHARACTERISTIC_UUID);
+
+        // ค้นหา Service และ Characteristic ที่เขียนข้อมูลได้อัตโนมัติ (รองรับ M58-II และเครื่องพิมพ์ BLE ทุกรุ่น)
+        const KNOWN_WRITE_CHARS = [
+            '00002af1-0000-1000-8000-00805f9b34fb',
+            '0000ff02-0000-1000-8000-00805f9b34fb',
+            '0000ffe1-0000-1000-8000-00805f9b34fb',
+            '0000ae01-0000-1000-8000-00805f9b34fb',
+            '49535343-8841-43f4-a8d4-ecbe34729bb3',
+            'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'
+        ];
+        let writableChar = null;
+        let fallbackChar = null;
+        const services = await server.getPrimaryServices();
+        for (const svc of services) {
+            // ข้าม Service ระบบพื้นฐาน (Generic Access / Attribute / Device Info)
+            if (svc.uuid.startsWith('00001800') || svc.uuid.startsWith('00001801') || svc.uuid.startsWith('0000180a')) {
+                continue;
+            }
+            try {
+                const chars = await svc.getCharacteristics();
+                for (const ch of chars) {
+                    console.log('[BLE Printer] Service:', svc.uuid, 'Char:', ch.uuid, 'Props:', ch.properties);
+                    if (ch.properties.writeWithoutResponse || ch.properties.write) {
+                        if (KNOWN_WRITE_CHARS.includes(ch.uuid.toLowerCase())) {
+                            writableChar = ch;
+                            break;
+                        }
+                        if (!fallbackChar) fallbackChar = ch;
+                    }
+                }
+                if (writableChar) break;
+            } catch (ce) {}
+        }
+        if (!writableChar) writableChar = fallbackChar;
+
+        if (!writableChar) {
+            throw new Error('ไม่พบช่องทางส่งข้อมูล BLE (หากเครื่องพิมพ์เป็น Bluetooth Classic ล้วน ต้องใช้แอป RawBT)');
+        }
+        printCharacteristic = writableChar;
+        const shortUuid = printCharacteristic.uuid.slice(4, 8);
+        console.log('[BLE Printer] Selected Characteristic:', printCharacteristic.uuid);
 
         isBluethoothConnected = true;
         printer_name = bluetoothDevice.name || 'Thermal Printer';
-        updateStatus(`เชื่อมต่อ ${printer_name} สำเร็จ`, 'success');
+        updateStatus(`เชื่อมต่อ ${printer_name} สำเร็จ (${shortUuid})`, 'success');
         updateGlobalPrinterStatus();
     } catch (error) {
         updateStatus(`เชื่อมต่อไม่สำเร็จ: ${error.message}`, 'error');
@@ -1940,11 +3018,46 @@ function getMonochromeBitmapData(ctx, width, height) {
     };
 }
 
-async function writeBleChunk(characteristic, chunk) {
-    if (typeof characteristic.writeValueWithoutResponse === 'function') {
-        await characteristic.writeValueWithoutResponse(chunk);
+let bleMaxChunkSize = /Windows/i.test(navigator.userAgent) ? 20 : 100;
+
+async function writeBleRaw(characteristic, chunk) {
+    if (characteristic.properties && characteristic.properties.writeWithoutResponse && typeof characteristic.writeValueWithoutResponse === 'function') {
+        try {
+            await characteristic.writeValueWithoutResponse(chunk);
+            return;
+        } catch (e) {
+            if (characteristic.properties.write && typeof characteristic.writeValueWithResponse === 'function') {
+                await characteristic.writeValueWithResponse(chunk);
+                return;
+            }
+            throw e;
+        }
+    }
+    if (typeof characteristic.writeValueWithResponse === 'function') {
+        await characteristic.writeValueWithResponse(chunk);
     } else {
         await characteristic.writeValue(chunk);
+    }
+}
+
+async function writeBleChunk(characteristic, data) {
+    if (data.length <= bleMaxChunkSize) {
+        try {
+            await writeBleRaw(characteristic, data);
+            return;
+        } catch (e) {
+            if (bleMaxChunkSize > 20 && data.length > 20) {
+                bleMaxChunkSize = 20;
+            } else {
+                throw e;
+            }
+        }
+    }
+    const delayMs = bleMaxChunkSize <= 20 ? 13 : 9;
+    for (let offset = 0; offset < data.length; offset += bleMaxChunkSize) {
+        const sub = data.subarray(offset, offset + bleMaxChunkSize);
+        await writeBleRaw(characteristic, sub);
+        await new Promise(r => setTimeout(r, delayMs));
     }
 }
 
@@ -1962,8 +3075,70 @@ async function waitForImagesInElement(container, timeoutMs = 1200) {
     }));
 }
 
+function setPrinterMode(mode) {
+    const modeCard = document.getElementById('printerModeSelectorCard');
+    if (hasNativeBluetoothSerial()) {
+        if (modeCard) modeCard.style.display = 'none';
+        const connectBtn = document.getElementById('connectButton');
+        if (connectBtn) connectBtn.style.display = '';
+        isBluethoothConnected = !!nativeBtConnected;
+        updateGlobalPrinterStatus();
+        return;
+    }
+    if (modeCard) modeCard.style.display = '';
+
+    printerMode = mode === 'rawbt' ? 'rawbt' : 'ble';
+    localStorage.setItem(PRINTER_MODE_KEY, printerMode);
+
+    const btnBle = document.getElementById('btnModeBle');
+    const btnRawbt = document.getElementById('btnModeRawbt');
+    const hint = document.getElementById('rawbtHint');
+    const connectBtn = document.getElementById('connectButton');
+
+    if (btnBle && btnRawbt) {
+        if (printerMode === 'rawbt') {
+            btnBle.classList.remove('btn-primary', 'text-white');
+            btnBle.classList.add('btn-outline-primary');
+            btnRawbt.classList.remove('btn-outline-success');
+            btnRawbt.classList.add('btn-success', 'text-white');
+        } else {
+            btnRawbt.classList.remove('btn-success', 'text-white');
+            btnRawbt.classList.add('btn-outline-success');
+            btnBle.classList.remove('btn-outline-primary');
+            btnBle.classList.add('btn-primary', 'text-white');
+        }
+    }
+    if (hint) hint.style.display = printerMode === 'rawbt' ? 'block' : 'none';
+    if (connectBtn) connectBtn.style.display = printerMode === 'rawbt' ? 'none' : '';
+
+    if (printerMode === 'rawbt') {
+        isBluethoothConnected = true;
+        printer_name = 'RawBT (70mm/s)';
+        updateStatus('โหมด RawBT พร้อมใช้งาน (70mm/s)', 'success');
+    } else {
+        isBluethoothConnected = !!printCharacteristic;
+        if (!printCharacteristic) {
+            printer_name = '';
+            updateStatus('ยังไม่ได้เชื่อมต่ออุปกรณ์', 'error');
+        }
+    }
+    updateGlobalPrinterStatus();
+}
+
+function uint8ArrayToBase64(bytes) {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+}
+
 async function printReceipt() {
-    if (!printCharacteristic) {
+    if (hasNativeBluetoothSerial() && !nativeBtConnected) {
+        const reconnected = await connectNativeBluetoothSerial(false);
+        if (!reconnected) return false;
+    } else if (!hasNativeBluetoothSerial() && printerMode !== 'rawbt' && !printCharacteristic) {
         updateStatus('กรุณาเชื่อมต่อเครื่องพิมพ์ก่อนสั่งพิมพ์', 'error');
         return false;
     }
@@ -2034,6 +3209,90 @@ async function printReceipt() {
             targetHeight
         );
 
+        // 🚀 โหมด Capacitor Native Bluetooth Classic (SPP 70mm/s — เต็มสปีด 1-2 วินาที/ใบ ไม่ต้องใช้แอปอื่น)
+        if (hasNativeBluetoothSerial()) {
+            const initCmd = new Uint8Array([0x1B, 0x40]);
+            const header = new Uint8Array([
+                0x1D, 0x76, 0x30, 0x00,
+                bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
+                printerHeight & 0xFF, (printerHeight >> 8) & 0xFF
+            ]);
+            const feedCmd = new Uint8Array([0x0A, 0x0A, 0x0A]);
+            const fullEscPos = new Uint8Array(initCmd.length + header.length + bitmap.length + feedCmd.length);
+            let pos = 0;
+            fullEscPos.set(initCmd, pos); pos += initCmd.length;
+            fullEscPos.set(header, pos); pos += header.length;
+            fullEscPos.set(bitmap, pos); pos += bitmap.length;
+            fullEscPos.set(feedCmd, pos);
+
+            await new Promise((resolve, reject) => {
+                window.bluetoothSerial.write(fullEscPos.buffer, resolve, reject);
+            });
+            updateStatus('พิมพ์เสร็จสิ้น (Native 70mm/s)', 'success');
+            return true;
+        }
+
+        // ⚡ โหมด RawBT (Android Bluetooth Classic 70mm/s): ส่งคำสั่ง ESC/POS ทั้งก้อนผ่าน RawBT
+        if (printerMode === 'rawbt') {
+            const initCmd = new Uint8Array([0x1B, 0x40]);
+            const header = new Uint8Array([
+                0x1D, 0x76, 0x30, 0x00,
+                bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
+                printerHeight & 0xFF, (printerHeight >> 8) & 0xFF
+            ]);
+            const feedCmd = new Uint8Array([0x0A, 0x0A, 0x0A]);
+            const fullEscPos = new Uint8Array(initCmd.length + header.length + bitmap.length + feedCmd.length);
+            let pos = 0;
+            fullEscPos.set(initCmd, pos); pos += initCmd.length;
+            fullEscPos.set(header, pos); pos += header.length;
+            fullEscPos.set(bitmap, pos); pos += bitmap.length;
+            fullEscPos.set(feedCmd, pos);
+
+            const b64 = uint8ArrayToBase64(fullEscPos);
+
+            // 1. ลองส่งผ่าน RawBT Local WebSocket (ws://localhost:40213) ก่อน (ไม่ติดลิมิตความยาว URL และไม่โดน Chrome บล็อกหลัง fetch)
+            const sentViaWs = await new Promise(resolve => {
+                let done = false;
+                const finish = (ok) => { if (!done) { done = true; resolve(ok); } };
+                const timer = setTimeout(() => finish(false), 500);
+                try {
+                    const ws = new WebSocket('ws://localhost:40213/');
+                    ws.onopen = () => {
+                        ws.send(fullEscPos);
+                        setTimeout(() => { try { ws.close(); } catch (e) {} clearTimeout(timer); finish(true); }, 150);
+                    };
+                    ws.onerror = () => { clearTimeout(timer); finish(false); };
+                } catch (e) {
+                    clearTimeout(timer);
+                    finish(false);
+                }
+            });
+
+            if (!sentViaWs) {
+                // 2. Fallback: แสดงปุ่มกดพิมพ์ผ่าน Android Intent โดยตรง (เพื่อผ่านเงื่อนไข User Gesture ของ Chrome Android 100%)
+                const intentUrl = `intent:base64,${b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;`;
+                if (typeof Swal !== 'undefined') {
+                    await Swal.fire({
+                        title: 'พร้อมพิมพ์ใบเสร็จ (RawBT)',
+                        html: `
+                            <p class="small text-muted mb-3">กดปุ่มด้านล่างเพื่อส่งพิมพ์ด่วน 70mm/s</p>
+                            <a href="${intentUrl}" onclick="Swal.close()" class="btn btn-success btn-lg w-100 rounded-pill fw-bold shadow-sm">
+                                ⚡ กดพิมพ์ใบเสร็จตอนนี้
+                            </a>
+                        `,
+                        showConfirmButton: false,
+                        showCancelButton: true,
+                        cancelButtonText: 'ปิด'
+                    });
+                } else {
+                    window.location.href = intentUrl;
+                }
+            }
+
+            updateStatus('ส่งข้อมูลไปยัง RawBT สำเร็จ', 'success');
+            return true;
+        }
+
         // 1. รีเซ็ตสถานะบัฟเฟอร์คำสั่งของเครื่องพิมพ์ (ESC @) ป้องกันไบต์ค้างจากรอบก่อน
         await writeBleChunk(printCharacteristic, new Uint8Array([0x1B, 0x40]));
         await new Promise(r => setTimeout(r, 15));
@@ -2059,7 +3318,7 @@ async function printReceipt() {
             // ถ้าแถบนี้เป็นพื้นที่ว่างสีขาวล้วน ให้ส่งคำสั่งเลื่อนกระดาษ ESC J n (เพียง 3 ไบต์ แทนการส่งรูป 1,152 ไบต์)
             if (nonZeroCount === 0) {
                 await writeBleChunk(printCharacteristic, new Uint8Array([0x1B, 0x4A, rowsInBand]));
-                await new Promise(r => setTimeout(r, 8));
+                await new Promise(r => setTimeout(r, 10));
                 continue;
             }
 
@@ -2074,15 +3333,11 @@ async function printReceipt() {
             bandPayload.set(bandHeader, 0);
             bandPayload.set(bandData, bandHeader.length);
 
-            for (let i = 0; i < bandPayload.length; i += CHUNK_SIZE) {
-                const chunk = bandPayload.subarray(i, i + CHUNK_SIZE);
-                await writeBleChunk(printCharacteristic, chunk);
-                await new Promise(r => setTimeout(r, 7));
-            }
+            await writeBleChunk(printCharacteristic, bandPayload);
 
-            // หน่วงเวลาสั้นๆ ท้ายแถบตามความหนาแน่นของจุดดำ เพื่อให้หัวพิมพ์ความร้อนเผาจุดทันโดยบัฟเฟอร์ไม่ล้น
+            // หน่วงเวลาสั้นๆ ท้ายแถบตามความหนาแน่นของจุดดำ
             const density = nonZeroCount / bandData.length;
-            const bandPauseMs = density > 0.35 ? 20 : 10;
+            const bandPauseMs = density > 0.25 ? 35 : 14;
             await new Promise(r => setTimeout(r, bandPauseMs));
         }
 
@@ -2104,7 +3359,7 @@ async function printReceipt() {
 }
 
 function BluethoothConnectedModal(from) {
-    if (!printCharacteristic) {
+    if (printerMode !== 'rawbt' && !printCharacteristic && !nativeBtConnected) {
         if (from === 'recycle') {
             closePurchaseModal();
         }
@@ -2144,6 +3399,71 @@ function BluethoothConnectedModal(from) {
 document.addEventListener('DOMContentLoaded', () => {
     // 1. ตรวจสอบ Session ทันทีเมื่อเปิดแอป
     checkExistingSession();
+    setPrinterMode(printerMode);
+
+    // 1.1 ตรวจจับเมื่อเปิดแอป/เบราว์เซอร์กลับมาจากเบื้องหลัง (ป้องกัน WebView ค้างหน้าเดิมนานเกินเวลา)
+    let isHandlingAppResume = false;
+    const handleAppResumeLifecycle = async () => {
+        if (isHandlingAppResume || document.visibilityState === 'hidden') return;
+        isHandlingAppResume = true;
+        try {
+            const staffToken = sessionStorage.getItem('staff_token');
+            const staffUserId = sessionStorage.getItem('staff_user_id');
+            if (!staffToken || !staffUserId) {
+                if (currentScreenGlobal && currentScreenGlobal !== 'loginScreen') {
+                    await handleForceLogout('กรุณาเข้าสู่ระบบใหม่', false);
+                }
+                return;
+            }
+
+            const loginDate = sessionStorage.getItem('staff_login_date');
+            const lastActivity = parseInt(sessionStorage.getItem('staff_last_activity') || '0', 10);
+            const todayStr = new Date().toISOString().slice(0, 10);
+            const idleMs = lastActivity > 0 ? (Date.now() - lastActivity) : 0;
+
+            // ข้ามวัน หรือไม่ใช้งานเกิน 120 นาที -> บังคับออกจากระบบ & รีโหลดใหม่
+            if ((loginDate && loginDate !== todayStr) || idleMs > SESSION_MAX_IDLE_MS) {
+                await handleForceLogout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่', false);
+                return;
+            }
+
+            // พับแอปทิ้งไว้นาน (>= 15 นาที) ขณะออนไลน์ -> รีเฟรชหน้าใหม่เพื่อเริ่มจากหน้าหลักพร้อมข้อมูลล่าสุด
+            if (idleMs >= APP_RESUME_RESET_HOME_MS && tabwaterWorkMode !== 'offline' && navigator.onLine !== false) {
+                sessionStorage.setItem('staff_last_activity', String(Date.now()));
+                sessionStorage.setItem('current_screen', 'mainScreen');
+                window.location.replace(window.location.pathname || '/acc');
+                return;
+            }
+
+            // อัปเดตเวลาใช้งาน และรีเฟรชข้อมูลหน้าเดิมเบาๆ หากไม่มี Modal เปิดค้างไว้
+            sessionStorage.setItem('staff_last_activity', String(Date.now()));
+            if (navigator.onLine !== false && !document.querySelector('.modal.show')) {
+                if (currentScreenGlobal === 'tabwaterRecordMemberSubzoneLists' && typeof loadWaterMembersList === 'function') {
+                    loadWaterMembersList();
+                } else if (currentScreenGlobal === 'tabwaterRecordScreen' && typeof loadWaterRecordDashboard === 'function') {
+                    loadWaterRecordDashboard();
+                }
+            }
+        } finally {
+            isHandlingAppResume = false;
+        }
+    };
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            handleAppResumeLifecycle();
+        }
+    });
+
+    // จัดการ bfcache (กด Back หรือเปิด Tab เก่าจาก Cache) -> รีโหลดใหม่ทันที
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            window.location.reload();
+        }
+    });
+
+    // รองรับ Capacitor Android `resume` event
+    document.addEventListener('resume', handleAppResumeLifecycle);
 
     // 2. ผูกฟอร์ม Login
     const loginForm = document.getElementById('loginForm');
@@ -2174,7 +3494,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // 5. ช่องกรอกเลขมิเตอร์ 4 หลัก
+    // 5. ช่องกรอกเลขมิเตอร์ 4 หลัก (รองรับทั้งโหมดพิมพ์ชิดขวา ATM และโหมดแตะแก้ทีละหลัก)
     const digits = document.querySelectorAll('.meter-digit-input');
     digits.forEach((digit, index) => {
         digit.addEventListener('focus', function () {
@@ -2183,6 +3503,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         digit.addEventListener('input', function () {
             this.value = this.value.replace(/[^0-9]/g, '');
+            atmMeterUntouched = false;
             if (this.value.length >= 1) {
                 this.value = this.value.slice(-1);
                 if (index < digits.length - 1) {
@@ -2193,19 +3514,106 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
             updateMeterDigitsAndCalculate();
+            renderMeterDigitsFromNumber(document.getElementById('modalCurrentMeterInput')?.value || '0', false);
         });
 
         digit.addEventListener('keydown', function (e) {
             if (e.key === 'Backspace') {
+                atmMeterUntouched = false;
                 if (!this.value && index > 0) {
                     digits[index - 1].focus();
                     digits[index - 1].select();
                 } else {
-                    this.value = '';
+                    this.value = '0';
                     updateMeterDigitsAndCalculate();
+                    if (index > 0) {
+                        setTimeout(() => {
+                            digits[index - 1].focus();
+                            digits[index - 1].select();
+                        }, 10);
+                    }
                 }
+            } else if (e.key === 'ArrowLeft' && index > 0) {
+                e.preventDefault();
+                digits[index - 1].focus();
+                digits[index - 1].select();
+            } else if (e.key === 'ArrowRight' && index < digits.length - 1) {
+                e.preventDefault();
+                digits[index + 1].focus();
+                digits[index + 1].select();
             }
         });
+    });
+
+    // โหมด ATM: ดักคีย์บอร์ดทั้ง Desktop & Android Gboard ด้วย sentinel '_'
+    const hiddenMeterInput = document.getElementById('hiddenMeterInput');
+    if (hiddenMeterInput) {
+        hiddenMeterInput.addEventListener('focus', () => syncHiddenAtmCatcher());
+        hiddenMeterInput.addEventListener('click', () => syncHiddenAtmCatcher());
+
+        hiddenMeterInput.addEventListener('input', function () {
+            const raw = this.value || '';
+            const expected = ATM_SENTINEL + atmMeterBuffer;
+
+            if (!raw.startsWith(ATM_SENTINEL)) {
+                // ผู้ใช้กด Backspace ตอน buffer ว่าง (หรือระบบลบ sentinel)
+                atmMeterBuffer = atmMeterUntouched ? '' : atmMeterBuffer.slice(0, -1);
+                atmMeterUntouched = false;
+            } else if (raw.length < expected.length) {
+                // กด Backspace ลบหลักท้าย
+                atmMeterBuffer = raw.slice(1).replace(/[^0-9]/g, '');
+                atmMeterUntouched = false;
+            } else {
+                // พิมพ์ตัวเลขเพิ่ม: ถ้ายังไม่ได้แตะเลย ให้เริ่มพิมพ์ใหม่ตั้งแต่หลักแรกที่กด
+                const typedAfter = raw.slice(expected.length).replace(/[^0-9]/g, '');
+                const allDigits = raw.slice(1).replace(/[^0-9]/g, '');
+                if (atmMeterUntouched && typedAfter.length > 0) {
+                    atmMeterBuffer = typedAfter.slice(-4);
+                    atmMeterUntouched = false;
+                } else if (typedAfter.length > 0) {
+                    atmMeterBuffer = (atmMeterBuffer + typedAfter).slice(-4);
+                    atmMeterUntouched = false;
+                } else {
+                    atmMeterBuffer = allDigits.slice(-4);
+                    atmMeterUntouched = false;
+                }
+            }
+
+            renderMeterDigitsFromNumber(atmMeterBuffer || '0', false);
+            syncHiddenAtmCatcher();
+        });
+    }
+
+    document.getElementById('btnToggleMeterInputMode')?.addEventListener('click', () => {
+        meterInputMode = meterInputMode === 'atm' ? 'spot' : 'atm';
+        try { localStorage.setItem('meter_input_mode', meterInputMode); } catch (_) {}
+        const currentVal = parseInt(document.getElementById('modalCurrentMeterInput')?.value || '0', 10) || 0;
+        atmMeterBuffer = currentVal > 0 ? String(currentVal).slice(-4) : '';
+        applyMeterInputModeUI();
+
+        if (meterInputMode === 'atm') {
+            document.getElementById('hiddenMeterInput')?.focus();
+        } else {
+            const lastInt = Math.max(0, parseInt(document.getElementById('modalLastMeterInput')?.value || '0', 10) || 0);
+            const focusIdx = Math.max(0, 4 - String(lastInt).length);
+            digits[focusIdx]?.focus();
+            digits[focusIdx]?.select();
+        }
+    });
+
+    document.getElementById('btnClearMeterDigits')?.addEventListener('click', () => {
+        atmMeterBuffer = '';
+        atmMeterUntouched = false;
+        renderMeterDigitsFromNumber('0', false);
+        if (meterInputMode === 'atm') {
+            syncHiddenAtmCatcher();
+            document.getElementById('hiddenMeterInput')?.focus();
+        } else {
+            const lastInt = Math.max(0, parseInt(document.getElementById('modalLastMeterInput')?.value || '0', 10) || 0);
+            const focusIdx = Math.max(0, 4 - String(lastInt).length);
+            digits[focusIdx]?.focus();
+            digits[focusIdx]?.select();
+        }
     });
 
     // 6. ปุ่มบันทึกเลขมิเตอร์น้ำ
@@ -2215,7 +3623,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('btn-save-and-print')?.addEventListener('click', () => {
         BluethoothConnectedModal('tabwater');
-        if (printCharacteristic) {
+        if (printCharacteristic || nativeBtConnected || printerMode === 'rawbt') {
             saveMeterRecord(true);
         }
     });
@@ -2294,4 +3702,725 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('connectButton')?.addEventListener('click', connectToPrinter);
     document.getElementById('global_printer_status')?.addEventListener('click', connectToPrinter);
     document.getElementById('globalPrinterStatus')?.addEventListener('click', connectToPrinter);
+
+    // 11. ตรวจสอบสถานะเน็ตและซิงก์ข้อมูล Offline อัตโนมัติเมื่อเน็ตกลับมา
+    updateOfflineUiBadges();
+    window.addEventListener('online', () => {
+        updateOfflineUiBadges();
+        const pending = getOfflineQueue();
+        if (pending.length > 0 && tabwaterWorkMode === 'online') {
+            syncOfflineQueue(true);
+        }
+    });
+    window.addEventListener('offline', () => {
+        updateOfflineUiBadges();
+    });
 });
+
+// =========================================================================
+//  🙏 6. Welfare Fund Field Collection & Member Prepaid Module (กองทุนฌาปนกิจ)
+// =========================================================================
+
+let wfZonesLoaded = false;
+let wfMembersCache = [];
+
+function getWelfareAuthHeaders() {
+    const token = sessionStorage.getItem('staff_token') || localStorage.getItem('staff_token') || '';
+    return {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Staff-Token': token,
+        'ngrok-skip-browser-warning': 'true'
+    };
+}
+
+function getWelfareOrgId() {
+    return localStorage.getItem('staff_org_id') || sessionStorage.getItem('staff_org_id') || '1';
+}
+
+function getWelfareStaffToken() {
+    return sessionStorage.getItem('staff_token') || localStorage.getItem('staff_token') || '';
+}
+
+function wfEsc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[s]));
+}
+
+async function loadWelfareDashboard() {
+    const orgId = getWelfareOrgId();
+    try {
+        const res = await fetch(`${API_BASE_URL}/staff/welfare/summary`, {
+            method: 'POST',
+            headers: getWelfareAuthHeaders(),
+            body: JSON.stringify({ org_id: orgId, staff_token: getWelfareStaffToken() })
+        });
+        const json = await res.json();
+        if (json.code === 200 && json.data) {
+            const d = json.data;
+            const cEl = document.getElementById('wfSummaryPendingCount');
+            const aEl = document.getElementById('wfSummaryPendingAmt');
+            const tEl = document.getElementById('wfSummaryTodayCollected');
+            if (cEl) cEl.innerText = d.pending_count ?? 0;
+            if (aEl) aEl.innerText = Number(d.pending_receivables || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            if (tEl) tEl.innerText = Number(d.today_collected || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            if (!wfZonesLoaded && Array.isArray(d.zones)) {
+                const zSel = document.getElementById('wfZoneFilter');
+                if (zSel) {
+                    zSel.innerHTML = '<option value="">ทุกโซน</option>';
+                    d.zones.forEach(z => {
+                        const opt = document.createElement('option');
+                        opt.value = z.id;
+                        opt.innerText = z.zone_name || `โซน ${z.id}`;
+                        zSel.appendChild(opt);
+                    });
+                    wfZonesLoaded = true;
+                }
+            }
+        }
+    } catch (e) {
+        console.error('loadWelfareDashboard error:', e);
+    }
+    loadWelfareCollections();
+}
+
+function switchWelfareTab(tabName) {
+    const map = {
+        pending: { btn: 'wfTabBtnPending', pane: 'wfPanePending', loader: loadWelfareCollections },
+        members: { btn: 'wfTabBtnMembers', pane: 'wfPaneMembers', loader: loadWelfareMembers },
+        claims:  { btn: 'wfTabBtnClaims',  pane: 'wfPaneClaims',  loader: loadWelfareClaims }
+    };
+    Object.entries(map).forEach(([k, cfg]) => {
+        const btn = document.getElementById(cfg.btn);
+        const pane = document.getElementById(cfg.pane);
+        const active = k === tabName;
+        if (btn) {
+            btn.style.background = active ? '#0d6efd' : 'transparent';
+            btn.style.color = active ? '#fff' : '#333';
+        }
+        if (pane) {
+            pane.classList.toggle('is-hidden', !active);
+        }
+    });
+    map[tabName]?.loader?.();
+}
+
+async function loadWelfareCollections() {
+    const container = document.getElementById('wfCollectionsList');
+    const countEl = document.getElementById('wfListCount');
+    if (!container) return;
+
+    const orgId = getWelfareOrgId();
+    const zoneId = document.getElementById('wfZoneFilter')?.value || '';
+    const search = document.getElementById('wfCollectionSearch')?.value || '';
+
+    try {
+        const res = await fetch(`${API_BASE_URL}/staff/welfare/collections`, {
+            method: 'POST',
+            headers: getWelfareAuthHeaders(),
+            body: JSON.stringify({ org_id: orgId, status: 'pending', zone_id: zoneId, search, staff_token: getWelfareStaffToken() })
+        });
+        const json = await res.json();
+        const items = json.code === 200 && Array.isArray(json.data) ? json.data : [];
+        if (countEl) countEl.innerText = items.length;
+
+        if (items.length === 0) {
+            container.innerHTML = `<div class="text-center text-muted py-4 small">✅ ไม่พบรายการค้างจัดเก็บค่าสมทบ</div>`;
+            return;
+        }
+
+        container.innerHTML = items.map(item => `
+            <div class="soft-card p-3 mb-2 border-start border-warning border-4">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                        <div class="fw-bold text-dark" style="font-size: 14px;">${wfEsc(item.member_name)}</div>
+                        <small class="text-muted d-block" style="font-size: 12px;">📞 ${wfEsc(item.phone)} | ${wfEsc(item.zone_name)}</small>
+                        <small class="text-secondary d-block" style="font-size: 11px;">เคส: ${wfEsc(item.deceased_name)}</small>
+                    </div>
+                    <div class="text-end">
+                        <span class="badge bg-danger rounded-pill px-2 py-1" style="font-size: 13px;">฿ ${Number(item.amount).toFixed(2)}</span>
+                        <div class="mt-1">
+                            <span class="badge ${item.membership_type === 'contribution_only' ? 'bg-info-subtle text-info' : 'bg-secondary-subtle text-dark'}" style="font-size: 10px;">
+                                ${item.membership_type === 'contribution_only' ? 'สมาชิกทั่วไป' : 'กระเป๋าขยะไม่พอ'}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="text-muted mb-2" style="font-size: 11px;">${wfEsc(item.note)}</div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-success btn-sm rounded-pill flex-fill fw-bold"
+                        onclick="collectWelfareContribution(${item.id}, 'cash', ${Number(item.amount)}, '${wfEsc(item.member_name)}')">
+                        💵 รับเงินสด
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm rounded-pill flex-fill fw-bold"
+                        onclick="collectWelfareContribution(${item.id}, 'transfer', ${Number(item.amount)}, '${wfEsc(item.member_name)}')">
+                        🏦 โอนเงิน
+                    </button>
+                </div>
+            </div>
+        `).join('');
+    } catch (e) {
+        container.innerHTML = `<div class="text-center text-danger py-3 small">โหลดข้อมูลไม่สำเร็จ</div>`;
+    }
+}
+
+async function collectWelfareContribution(contribId, method, amount, memberName) {
+    const label = method === 'transfer' ? 'โอนเงินเข้าบัญชี' : 'เงินสด';
+    const { isConfirmed, value: note } = await Swal.fire({
+        title: `ยืนยันรับชำระ (${label})`,
+        html: `<div class="small text-muted mb-2">${wfEsc(memberName)}</div><div class="fs-4 fw-bold text-success mb-2">฿ ${amount.toFixed(2)}</div>`,
+        input: 'text',
+        inputPlaceholder: 'หมายเหตุ (ถ้ามี)...',
+        showCancelButton: true,
+        confirmButtonText: '✅ บันทึกรับเงิน',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#198754'
+    });
+    if (!isConfirmed) return;
+
+    try {
+        Swal.fire({ title: 'กำลังบันทึก...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        const res = await fetch(`${API_BASE_URL}/staff/welfare/collections/${contribId}/collect`, {
+            method: 'POST',
+            headers: getWelfareAuthHeaders(),
+            body: JSON.stringify({
+                org_id: getWelfareOrgId(),
+                payment_method: method,
+                note: note || '',
+                staff_token: getWelfareStaffToken()
+            })
+        });
+        const json = await res.json();
+        Swal.close();
+        if (json.code === 200) {
+            const autoPrint = document.getElementById('wfAutoPrintSwitch')?.checked;
+            if (autoPrint && json.data?.receipt) {
+                await printWelfareThermalReceipt(json.data.receipt);
+            }
+            await Swal.fire({ icon: 'success', title: 'รับชำระสำเร็จ', text: `เลขที่ใบเสร็จ: ${json.data?.receipt_no || ''}`, timer: 1600, showConfirmButton: false });
+            loadWelfareDashboard();
+        } else {
+            Swal.fire('เกิดข้อผิดพลาด', json.message || 'ไม่สามารถบันทึกได้', 'error');
+        }
+    } catch (e) {
+        Swal.close();
+        Swal.fire('เชื่อมต่อไม่สำเร็จ', 'กรุณาตรวจสอบอินเทอร์เน็ต', 'error');
+    }
+}
+
+async function loadWelfareMembers() {
+    const container = document.getElementById('wfMembersList');
+    if (!container) return;
+    const orgId = getWelfareOrgId();
+    const search = document.getElementById('wfMemberSearch')?.value || '';
+
+    try {
+        const res = await fetch(`${API_BASE_URL}/staff/welfare/members`, {
+            method: 'POST',
+            headers: getWelfareAuthHeaders(),
+            body: JSON.stringify({ org_id: orgId, search, staff_token: getWelfareStaffToken() })
+        });
+        const json = await res.json();
+        const items = json.code === 200 && Array.isArray(json.data) ? json.data : [];
+        wfMembersCache = items;
+
+        if (items.length === 0) {
+            container.innerHTML = `<div class="text-center text-muted py-4 small">ไม่พบรายชื่อสมาชิกกองทุน</div>`;
+            return;
+        }
+
+        container.innerHTML = items.map(m => `
+            <div class="soft-card p-3 mb-2">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="fw-bold text-dark" style="font-size: 14px;">${wfEsc(m.name)}</div>
+                        <small class="text-muted d-block" style="font-size: 12px;">📞 ${wfEsc(m.phone)} | ${wfEsc(m.zone_name)}</small>
+                    </div>
+                    <span class="badge ${m.membership_type === 'contribution_only' ? 'bg-info-subtle text-info' : 'bg-success-subtle text-success'} rounded-pill" style="font-size: 11px;">
+                        ${m.membership_type === 'contribution_only' ? 'สมทบทั่วไป' : 'ธนาคารขยะ'}
+                    </span>
+                </div>
+                <div class="d-flex justify-content-between mt-2 pt-2 border-top small" style="font-size: 12px;">
+                    <div>ฝากล่วงหน้า: <strong class="text-success">฿${Number(m.prepaid_balance).toFixed(2)}</strong></div>
+                    <div>กระเป๋าขยะ: <strong class="text-primary">฿${Number(m.wallet_balance).toFixed(2)}</strong></div>
+                    <div>ค้าง: <strong class="${m.pending_total > 0 ? 'text-danger' : 'text-muted'}">฿${Number(m.pending_total).toFixed(2)}</strong></div>
+                </div>
+                <div class="d-grid mt-2">
+                    <button type="button" class="btn btn-outline-success btn-sm rounded-pill fw-bold" onclick="openWelfareDepositModal(${m.user_id})">
+                        🪙 รับฝากเงินล่วงหน้า / โอนจากกระเป๋าขยะ
+                    </button>
+                </div>
+            </div>
+        `).join('');
+    } catch (e) {
+        container.innerHTML = `<div class="text-center text-danger py-3 small">โหลดรายชื่อสมาชิกไม่สำเร็จ</div>`;
+    }
+}
+
+async function openWelfareDepositModal(userId) {
+    const member = wfMembersCache.find(x => Number(x.user_id) === Number(userId));
+    if (!member) return;
+
+    const { value: formValues } = await Swal.fire({
+        title: `ฝากเงินเข้ากองทุน: ${wfEsc(member.name)}`,
+        html: `
+            <div class="text-start small">
+                <div class="p-2 bg-light rounded mb-2">
+                    <div>ฝากล่วงหน้าปัจจุบัน: <strong>฿${Number(member.prepaid_balance).toFixed(2)}</strong></div>
+                    <div>ยอดค้างชำระรายเคส: <strong class="text-danger">฿${Number(member.pending_total).toFixed(2)}</strong></div>
+                    <div>โอนได้จากกระเป๋าขยะ: <strong class="text-primary">฿${Number(member.usable_for_transfer).toFixed(2)}</strong></div>
+                </div>
+                <label class="fw-bold mb-1">ช่องทางเงินที่รับฝาก</label>
+                <select id="swalWfSource" class="form-select mb-2">
+                    <option value="cash">💵 เงินสด (รับจากสมาชิก)</option>
+                    <option value="bank_transfer">🏦 โอนเข้าบัญชีกองทุน</option>
+                    ${member.usable_for_transfer > 0 ? '<option value="wallet_transfer">♻️ โอนจากกระเป๋าธนาคารขยะ</option>' : ''}
+                </select>
+                <label class="fw-bold mb-1">จำนวนเงิน (บาท)</label>
+                <input id="swalWfAmount" type="number" step="0.01" class="form-control mb-2" value="${member.pending_total > 0 ? member.pending_total : 200}">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="swalWfAutoSettle" checked>
+                    <label class="form-check-label" for="swalWfAutoSettle">ตัดชำระยอดค้างจ่ายรายเคสอัตโนมัติ</label>
+                </div>
+            </div>
+        `,
+        focusConfirm: false,
+        showCancelButton: true,
+        confirmButtonText: '💾 บันทึกรับฝากเงิน',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: () => {
+            const amount = parseFloat(document.getElementById('swalWfAmount').value || '0');
+            if (!amount || amount <= 0) {
+                Swal.showValidationMessage('กรุณาระบุจำนวนเงินที่มากกว่า 0');
+                return false;
+            }
+            return {
+                source_type: document.getElementById('swalWfSource').value,
+                amount,
+                auto_settle_pending: document.getElementById('swalWfAutoSettle').checked
+            };
+        }
+    });
+    if (!formValues) return;
+
+    try {
+        Swal.fire({ title: 'กำลังบันทึก...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        const res = await fetch(`${API_BASE_URL}/staff/welfare/members/${userId}/deposit`, {
+            method: 'POST',
+            headers: getWelfareAuthHeaders(),
+            body: JSON.stringify({
+                org_id: getWelfareOrgId(),
+                staff_token: getWelfareStaffToken(),
+                ...formValues
+            })
+        });
+        const json = await res.json();
+        Swal.close();
+        if (json.code === 200) {
+            const autoPrint = document.getElementById('wfAutoPrintSwitch')?.checked;
+            if (autoPrint && json.data?.receipt) {
+                await printWelfareThermalReceipt(json.data.receipt);
+            }
+            await Swal.fire('สำเร็จ', `${json.message} (${json.data?.receipt_no || ''})`, 'success');
+            loadWelfareMembers();
+            loadWelfareDashboard();
+        } else {
+            Swal.fire('เกิดข้อผิดพลาด', json.message || 'ไม่สามารถบันทึกได้', 'error');
+        }
+    } catch (e) {
+        Swal.close();
+        Swal.fire('เชื่อมต่อไม่สำเร็จ', 'กรุณาตรวจสอบอินเทอร์เน็ต', 'error');
+    }
+}
+
+async function loadWelfareClaims() {
+    const container = document.getElementById('wfClaimsList');
+    if (!container) return;
+    try {
+        const res = await fetch(`${API_BASE_URL}/staff/welfare/payouts`, {
+            method: 'POST',
+            headers: getWelfareAuthHeaders(),
+            body: JSON.stringify({ org_id: getWelfareOrgId(), staff_token: getWelfareStaffToken() })
+        });
+        const json = await res.json();
+        const items = json.code === 200 && Array.isArray(json.data) ? json.data : [];
+        if (items.length === 0) {
+            container.innerHTML = `<div class="text-center text-muted py-4 small">ยังไม่มีรายการแจ้งขอเบิกสวัสดิการ</div>`;
+            return;
+        }
+        container.innerHTML = items.map(p => {
+            const badge = p.status === 'paid'
+                ? '<span class="badge bg-success">จ่ายเงินแล้ว</span>'
+                : (p.status === 'rejected'
+                    ? '<span class="badge bg-danger">ไม่อนุมัติ</span>'
+                    : (p.status === 'returned'
+                        ? '<span class="badge bg-warning text-dark">ตีกลับแก้ไข</span>'
+                        : `<span class="badge bg-warning text-dark">รออนุมัติ (${wfEsc(p.current_step || '-')})</span>`));
+            return `
+                <div class="soft-card p-3 mb-2">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="fw-bold text-dark" style="font-size: 14px;">${wfEsc(p.deceased_name)}</div>
+                            <small class="text-muted d-block" style="font-size: 12px;">สมาชิก: ${wfEsc(p.member_name)}</small>
+                            <small class="text-muted d-block" style="font-size: 11px;">ผู้รับเงิน: ${wfEsc(p.beneficiary_name)} | ${wfEsc(p.created_at)}</small>
+                        </div>
+                        <div class="text-end">
+                            <div class="fw-bold text-danger">฿ ${Number(p.amount).toFixed(2)}</div>
+                            ${badge}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    } catch (e) {
+        container.innerHTML = `<div class="text-center text-danger py-3 small">โหลดรายการคำร้องไม่สำเร็จ</div>`;
+    }
+}
+
+async function openWelfareClaimModal() {
+    if (wfMembersCache.length === 0) {
+        await loadWelfareMembers();
+    }
+    const optionsHtml = wfMembersCache.map(m =>
+        `<option value="${m.user_id}">${wfEsc(m.name)} (${wfEsc(m.phone)})</option>`
+    ).join('');
+
+    const { value: formData } = await Swal.fire({
+        title: 'แจ้งเสียชีวิต / ขอเบิกสวัสดิการ',
+        html: `
+            <div class="text-start small">
+                <label class="fw-bold mb-1">สมาชิกเจ้าของสิทธิ์</label>
+                <select id="claimUserId" class="form-select mb-2">${optionsHtml}</select>
+                <label class="fw-bold mb-1">ชื่อผู้เสียชีวิต</label>
+                <input id="claimDeceased" type="text" class="form-control mb-2" placeholder="ระบุชื่อ-นามสกุลผู้เสียชีวิต">
+                <label class="fw-bold mb-1">ชื่อทายาทผู้รับเงิน</label>
+                <input id="claimBeneficiary" type="text" class="form-control mb-2" placeholder="ระบุชื่อทายาทผู้รับเงิน">
+                <label class="fw-bold mb-1">ช่องทางรับเงิน</label>
+                <select id="claimChannel" class="form-select mb-2">
+                    <option value="cash">เงินสด</option>
+                    <option value="bank_transfer">โอนเข้าบัญชีธนาคาร</option>
+                </select>
+                <label class="fw-bold mb-1">หมายเหตุ</label>
+                <input id="claimNote" type="text" class="form-control" placeholder="ข้อมูลเพิ่มเติม...">
+            </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: '📤 ส่งคำร้องเข้าสายอนุมัติ',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: () => {
+            const deceased_name = document.getElementById('claimDeceased').value.trim();
+            const beneficiary_name = document.getElementById('claimBeneficiary').value.trim();
+            if (!deceased_name || !beneficiary_name) {
+                Swal.showValidationMessage('กรุณากรอกชื่อผู้เสียชีวิตและชื่อทายาทผู้รับเงิน');
+                return false;
+            }
+            return {
+                user_id: document.getElementById('claimUserId').value,
+                deceased_name,
+                beneficiary_name,
+                payout_channel: document.getElementById('claimChannel').value,
+                note: document.getElementById('claimNote').value.trim()
+            };
+        }
+    });
+    if (!formData) return;
+
+    try {
+        Swal.fire({ title: 'กำลังส่งคำร้อง...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        const res = await fetch(`${API_BASE_URL}/staff/welfare/payouts/request`, {
+            method: 'POST',
+            headers: getWelfareAuthHeaders(),
+            body: JSON.stringify({ org_id: getWelfareOrgId(), staff_token: getWelfareStaffToken(), ...formData })
+        });
+        const json = await res.json();
+        Swal.close();
+        if (json.code === 200) {
+            await Swal.fire('ส่งคำร้องสำเร็จ', json.message, 'success');
+            loadWelfareClaims();
+        } else {
+            Swal.fire('ไม่สามารถยื่นเรื่องได้', json.message || '', 'error');
+        }
+    } catch (e) {
+        Swal.close();
+        Swal.fire('เชื่อมต่อไม่สำเร็จ', 'กรุณาตรวจสอบอินเทอร์เน็ต', 'error');
+    }
+}
+
+async function printWelfareThermalReceipt(receipt) {
+    if (typeof printReceipt !== 'function') return;
+    if (!isBluethoothConnected && !printCharacteristic) return;
+
+    $('#card-reciept').css({ height: 'auto', width: '384px', paddingBottom: '16px' });
+    $('#card-reciept').html(`
+        <style>
+            #card-reciept { font-family: "Kanit", sans-serif; color: #000; }
+            .wf-rcp-title { font-size: 1.9rem; font-weight: bold; }
+            .wf-rcp-sub { font-size: 1.5rem; font-weight: bold; }
+            .wf-rcp-row { font-size: 1.45rem; }
+            .wf-rcp-amt { font-size: 2.1rem; font-weight: bold; }
+        </style>
+        <div class="p-2">
+            <div class="text-center mb-2">
+                <div class="wf-rcp-title">${wfEsc(receipt.org_name || 'กองทุนฌาปนกิจชุมชน')}</div>
+                <div class="wf-rcp-sub">${wfEsc(receipt.receipt_type || 'ใบเสร็จรับเงิน')}</div>
+                <div class="wf-rcp-row">เลขที่: ${wfEsc(receipt.receipt_no || '-')}</div>
+                <div class="wf-rcp-row">วันที่: ${wfEsc(receipt.paid_at || '-')}</div>
+            </div>
+            <div class="border-top border-dark my-2"></div>
+            <div class="wf-rcp-row mb-1">สมาชิก: <strong>${wfEsc(receipt.member_name)}</strong></div>
+            <div class="wf-rcp-row mb-1">โทร: ${wfEsc(receipt.phone || '-')}</div>
+            <div class="wf-rcp-row mb-1">ที่อยู่: ${wfEsc(receipt.address || '-')}</div>
+            ${receipt.deceased_name ? `<div class="wf-rcp-row mb-1">เคส: ${wfEsc(receipt.deceased_name)}</div>` : ''}
+            <div class="wf-rcp-row mb-1">ชำระโดย: ${wfEsc(receipt.payment_method || '-')}</div>
+            <div class="border-top border-dark my-2"></div>
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="wf-rcp-sub">รวมรับเงิน</span>
+                <span class="wf-rcp-amt">${Number(receipt.amount || 0).toFixed(2)} บ.</span>
+            </div>
+            ${receipt.prepaid_balance !== undefined ? `<div class="wf-rcp-row mt-1">ยอดฝากล่วงหน้าคงเหลือ: ${Number(receipt.prepaid_balance).toFixed(2)} บ.</div>` : ''}
+            <div class="border-top border-dark my-2"></div>
+            <div class="text-center wf-rcp-row">ผู้รับเงิน: ${wfEsc(receipt.collector_name || 'เจ้าหน้าที่')}</div>
+            <div class="text-center wf-rcp-row mt-1">ขอบคุณที่ร่วมสร้างสวัสดิการชุมชน</div>
+        </div>
+    `);
+    await printReceipt();
+    $('#card-reciept').html('');
+}
+
+// ==========================================
+// ✂️ ระบบตัด / ต่อมิเตอร์ (Web Mobile /acc)
+// ==========================================
+let mobCutRequireWorkflow = false;
+let mobCutStaffOptions = [];
+
+function buildMobStaffPickerHtml(preselectedIds) {
+    const currentUserId = Number(sessionStorage.getItem('staff_user_id') || 0);
+    const selectedSet = new Set((preselectedIds && preselectedIds.length ? preselectedIds : [currentUserId]).map(Number));
+    if (!mobCutStaffOptions.length) return '';
+    return `
+        <div class="mt-2">
+            <label class="form-label small fw-bold d-block mb-1">👥 ทีมเจ้าหน้าที่ผู้รับผิดชอบ (เลือกได้มากกว่า 1 คน)</label>
+            <div class="border rounded-3 p-2 bg-light" style="max-height:135px;overflow-y:auto;">
+                ${mobCutStaffOptions.map(st => `
+                    <div class="form-check">
+                        <input class="form-check-input swal-cut-staff-chk" type="checkbox" value="${st.id}" id="mobCutSt_${st.id}" ${selectedSet.has(Number(st.id)) ? 'checked' : ''}>
+                        <label class="form-check-label small" for="mobCutSt_${st.id}">${wfEsc(st.name)}</label>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+}
+
+function getSelectedMobStaffIds() {
+    const ids = [];
+    document.querySelectorAll('.swal-cut-staff-chk:checked').forEach(el => {
+        const v = Number(el.value);
+        if (v > 0) ids.push(v);
+    });
+    return ids;
+}
+
+function switchMobCutTab(tab) {
+    if (tab === 'tickets') {
+        $('#btnMobTabImmediate').removeClass('active');
+        $('#btnMobTabTickets').addClass('active');
+        $('#mobCutImmediatePane').addClass('d-none');
+        $('#mobCutTicketsPane').removeClass('d-none');
+    } else {
+        $('#btnMobTabTickets').removeClass('active');
+        $('#btnMobTabImmediate').addClass('active');
+        $('#mobCutTicketsPane').addClass('d-none');
+        $('#mobCutImmediatePane').removeClass('d-none');
+    }
+}
+
+async function loadTabwaterCutmeters() {
+    const token = sessionStorage.getItem('staff_token');
+    const orgId = sessionStorage.getItem('staff_org_id');
+    const search = ($('#mobCutSearchInput').val() || '').trim();
+
+    try {
+        const res = await fetch(`${API_BASE_URL}/staff/tabwater/cutmeters`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-Staff-Token': token || ''
+            },
+            body: JSON.stringify({ org_id: orgId, staff_token: token, search: search })
+        });
+        const json = await res.json();
+        if (json.code !== 200 || !json.data) return;
+
+        mobCutRequireWorkflow = !!json.data.require_workflow;
+        mobCutStaffOptions = json.data.staff_options || [];
+        $('#mobCutmeterPolicyBanner').html(
+            mobCutRequireWorkflow
+                ? `📋 <strong>โหมดองค์กร:</strong> ต้องขออนุมัติตาม Workflow (${wfEsc(json.data.workflow_name || 'อัตโนมัติ')}) ก่อนตัด/ต่อ`
+                : `⚡ <strong>โหมดองค์กร:</strong> เจ้าหน้าที่ตัดมิเตอร์หน้างานได้ทันที (บันทึกลง tw_cutmeter)`
+        );
+
+        const meters = json.data.active_meters || [];
+        $('#mobActiveMetersList').html(meters.length ? meters.map(m => `
+            <div class="card border-0 shadow-sm rounded-3">
+                <div class="card-body p-3 d-flex justify-content-between align-items-center gap-2">
+                    <div>
+                        <div class="fw-bold text-dark">${wfEsc(m.owner_name)}</div>
+                        <div class="small text-primary">มิเตอร์: <code>${wfEsc(m.meternumber)}</code> | เลขล่าสุด: ${m.last_reading}</div>
+                        <div class="text-muted" style="font-size:11px;">${wfEsc(m.address)} (${wfEsc(m.zone)}) ${m.owe_count > 0 ? `• <span class="text-danger fw-bold">ค้าง ${m.owe_count} รอบ</span>` : ''}</div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-danger rounded-pill px-3 fw-bold flex-shrink-0"
+                        onclick="promptMobileImmediateCut(${m.meter_id}, '${wfEsc(m.meternumber)}', ${m.last_reading})">
+                        ✂️ ตัดเลย
+                    </button>
+                </div>
+            </div>
+        `).join('') : '<div class="text-center text-muted small py-4">ไม่พบมิเตอร์ที่ active</div>');
+
+        const tickets = json.data.tickets || [];
+        $('#mobCutTicketsList').html(tickets.length ? tickets.map(t => `
+            <div class="card border-0 shadow-sm rounded-3">
+                <div class="card-body p-3">
+                    <div class="d-flex justify-content-between align-items-start mb-1">
+                        <div>
+                            <span class="fw-bold text-primary">${wfEsc(t.doc_no)}</span>
+                            <span class="badge bg-dark ms-1" style="font-size:10px;">${wfEsc(t.status_label)}</span>
+                        </div>
+                        <a href="${wfEsc(t.approval_url)}" target="_blank" class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;">📄 เอกสาร/อนุมัติ</a>
+                    </div>
+                    <div class="fw-bold small">${wfEsc(t.owner_name)} (<code>${wfEsc(t.meternumber)}</code>)</div>
+                    <div class="text-muted mb-1" style="font-size:11px;">เหตุผล: ${wfEsc(t.reason)}</div>
+                    ${(t.cut_team_names && t.cut_team_names.length) ? `<div class="mb-2"><span class="badge bg-light text-dark border" style="font-size:10px;">👥 ทีมตัด: ${wfEsc(t.cut_team_names.join(', '))}</span></div>` : ''}
+                    ${(t.reconnect_team_names && t.reconnect_team_names.length) ? `<div class="mb-2"><span class="badge bg-success bg-opacity-10 text-success border" style="font-size:10px;">🔧 ทีมต่อ: ${wfEsc(t.reconnect_team_names.join(', '))}</span></div>` : ''}
+                    <div class="d-flex gap-2">
+                        ${(t.status === 'approved' || t.status === 'pending') ? `
+                            <button type="button" class="btn btn-sm btn-danger rounded-pill flex-grow-1" onclick='executeMobileCutTicket(${t.id}, ${t.cut_meter_reading}, ${JSON.stringify(t.cut_staff_ids || [])})'>✂️ บันทึกตัดจริงหน้างาน</button>
+                        ` : ''}
+                        ${(t.status === 'cutmeter' || t.status === 'install') ? `
+                            <button type="button" class="btn btn-sm btn-success rounded-pill flex-grow-1" onclick="reconnectMobileCutTicket(${t.id}, ${t.cut_meter_reading})">🔄 ต่อมิเตอร์กลับคืน</button>
+                        ` : ''}
+                    </div>
+                </div>
+            </div>
+        `).join('') : '<div class="text-center text-muted small py-4">ยังไม่มีรายการตัด/ต่อมิเตอร์</div>');
+    } catch (e) {
+        console.error('loadTabwaterCutmeters error', e);
+    }
+}
+
+async function promptMobileImmediateCut(meterId, meterNumber, lastReading) {
+    const res = await Swal.fire({
+        title: `ตัดมิเตอร์ ${meterNumber}`,
+        html: `
+            <div class="text-start">
+                <label class="form-label small fw-bold">เหตุผลการตัดมิเตอร์</label>
+                <input id="swalCutReason" class="form-control mb-2" value="สั่งตัดมิเตอร์หน้างาน">
+                <label class="form-label small fw-bold">เลขหน้าปัดมิเตอร์ขณะตัด</label>
+                <input id="swalCutReading" type="number" step="0.01" class="form-control" value="${lastReading}">
+                ${buildMobStaffPickerHtml()}
+            </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: mobCutRequireWorkflow ? 'ส่งขออนุมัติ (Workflow)' : 'ยืนยันตัดมิเตอร์ทันที',
+        confirmButtonColor: '#dc2626',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: () => ({
+            reason: document.getElementById('swalCutReason').value.trim() || 'สั่งตัดมิเตอร์ทันที',
+            reading: document.getElementById('swalCutReading').value,
+            staff_ids: getSelectedMobStaffIds()
+        })
+    });
+    if (!res.isConfirmed) return;
+
+    const token = sessionStorage.getItem('staff_token');
+    const resp = await fetch(`${API_BASE_URL}/staff/tabwater/cutmeters/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Staff-Token': token || '' },
+        body: JSON.stringify({
+            meter_id: meterId,
+            request_type: 'immediate',
+            reason: res.value.reason,
+            cut_meter_reading: res.value.reading,
+            staff_ids: res.value.staff_ids,
+            execute_now: !mobCutRequireWorkflow
+        })
+    });
+    const json = await resp.json();
+    await Swal.fire(json.code === 200 ? 'สำเร็จ' : 'แจ้งเตือน', json.message, json.code === 200 ? 'success' : 'error');
+    if (json.code === 200) loadTabwaterCutmeters();
+}
+
+async function executeMobileCutTicket(id, defaultReading, existingStaffIds) {
+    const res = await Swal.fire({
+        title: 'บันทึกตัดมิเตอร์จริงหน้างาน',
+        html: `
+            <div class="text-start">
+                <label class="form-label small fw-bold">เลขมิเตอร์ขณะตัดจริง</label>
+                <input id="swalExecCutReading" type="number" step="0.01" class="form-control" value="${defaultReading}">
+                ${buildMobStaffPickerHtml(existingStaffIds)}
+            </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: 'บันทึกตัดมิเตอร์',
+        confirmButtonColor: '#dc2626',
+        preConfirm: () => ({
+            reading: document.getElementById('swalExecCutReading').value,
+            staff_ids: getSelectedMobStaffIds()
+        })
+    });
+    if (!res.isConfirmed) return;
+
+    const token = sessionStorage.getItem('staff_token');
+    const resp = await fetch(`${API_BASE_URL}/staff/tabwater/cutmeters/${id}/execute-cut`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Staff-Token': token || '' },
+        body: JSON.stringify({
+            cut_meter_reading: res.value.reading,
+            staff_ids: res.value.staff_ids
+        })
+    });
+    const json = await resp.json();
+    await Swal.fire(json.code === 200 ? 'สำเร็จ' : 'ผิดพลาด', json.message, json.code === 200 ? 'success' : 'error');
+    loadTabwaterCutmeters();
+}
+
+async function reconnectMobileCutTicket(id, defaultReading) {
+    const res = await Swal.fire({
+        title: 'ต่อมิเตอร์เดิมกลับมาใช้งาน',
+        html: `
+            <div class="text-start">
+                <label class="form-label small fw-bold">เลขตั้งต้นตอนต่อกลับ (หรือ 0 ถ้าเปลี่ยนเรือนใหม่)</label>
+                <input id="swalRcReading" type="number" step="0.01" class="form-control mb-2" value="${defaultReading}">
+                <label class="form-label small fw-bold">รหัสโรงงานใหม่ (ถ้าเปลี่ยนมิเตอร์)</label>
+                <input id="swalRcFactory" class="form-control" placeholder="เว้นว่างถ้าใช้เรือนเดิม">
+                ${buildMobStaffPickerHtml()}
+            </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: 'ยืนยันต่อมิเตอร์',
+        confirmButtonColor: '#16a34a',
+        preConfirm: () => ({
+            reading: document.getElementById('swalRcReading').value,
+            factory: document.getElementById('swalRcFactory').value.trim(),
+            staff_ids: getSelectedMobStaffIds()
+        })
+    });
+    if (!res.isConfirmed) return;
+
+    const token = sessionStorage.getItem('staff_token');
+    const resp = await fetch(`${API_BASE_URL}/staff/tabwater/cutmeters/${id}/reconnect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Staff-Token': token || '' },
+        body: JSON.stringify({
+            installed_meter_reading: res.value.reading,
+            new_factory_no: res.value.factory,
+            staff_ids: res.value.staff_ids
+        })
+    });
+    const json = await resp.json();
+    await Swal.fire(json.code === 200 ? 'สำเร็จ' : 'ผิดพลาด', json.message, json.code === 200 ? 'success' : 'error');
+    loadTabwaterCutmeters();
+}

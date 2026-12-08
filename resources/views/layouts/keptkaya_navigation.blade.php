@@ -8,14 +8,14 @@
     .navbar-vertical .navbar-nav .nav .nav-link .badge { margin-left: auto; }
 </style>
 <ul class="navbar-nav">
-    <li class="nav-item">
+    {{-- <li class="nav-item">
         <a class="nav-link active mb-2 bg-warning" href="{{ route('accessmenu') }}">
             <div class="icon icon-shape icon-sm bg-white shadow text-center border-radius-md me-2 d-flex align-items-center justify-content-center">
                 <i class="fas fa-th-large"></i>
             </div>
             <span class="nav-link-text ms-1">กลับไปหน้าเมนูหลัก</span>
         </a>
-    </li>
+    </li> --}}
 
     <li class="nav-item">
         <a class="nav-link @yield('nav-dashboard')" href="{{ route('keptkayas.dashboard') }}">
@@ -154,6 +154,12 @@
         </a>
         <div class="collapse" id="kpSettingMenu">
             <ul class="nav ms-4 ps-3">
+                <li class="nav-item">
+                    <a class="nav-link" href="{{ route('keptkayas.kiosks.dashboard') }}">
+                        <span class="sidenav-mini-icon"> K </span>
+                        <span class="sidenav-normal">จัดการตู้ Kiosk & เซ็นเซอร์</span>
+                    </a>
+                </li>
                 <li class="nav-item">
                     <a class="nav-link" href="{{ route('keptkayas.kiosk.unknown.review') }}">
                         <span class="sidenav-mini-icon"> U </span>

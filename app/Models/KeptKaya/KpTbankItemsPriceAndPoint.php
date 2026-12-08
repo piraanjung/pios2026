@@ -57,16 +57,26 @@ class KpTbankItemsPriceAndPoint extends Model
         parent::boot();
 
         static::saving(function ($priceConfig) {
-            // ตรวจสอบว่าถ้าสถานะเป็น active ให้ปิดราคาเก่า "ที่อยู่ในหน่วยเดียวกัน" เท่านั้น
-            if ($priceConfig->status == 'active') { // สมมติใช้ field status แทน is_active ตาม fillable
-                self::where('kp_items_idfk', $priceConfig->kp_items_idfk)
-                    ->where('kp_units_idfk', $priceConfig->kp_units_idfk) // 👈 เพิ่มเงื่อนไขหน่วยนับ
+            if (empty($priceConfig->type)) {
+                $priceConfig->type = 'tbank';
+            }
+
+            // ปิดเฉพาะราคาเก่าที่อยู่ "ช่องทางเดียวกัน (type: tbank|tbox)", "หน่วยนับเดียวกัน", และ "องค์กรเดียวกัน"
+            if ($priceConfig->status == 'active') {
+                $q = self::where('kp_items_idfk', $priceConfig->kp_items_idfk)
+                    ->where('kp_units_idfk', $priceConfig->kp_units_idfk)
+                    ->where('type', $priceConfig->type)
                     ->where('status', 'active')
-                    ->where('id', '!=', $priceConfig->id)
-                    ->update([
-                        'status' => 'inactive',
-                        'end_date' => Carbon::now()
-                    ]);
+                    ->where('id', '!=', $priceConfig->id);
+
+                if (!empty($priceConfig->org_id_fk)) {
+                    $q->where('org_id_fk', $priceConfig->org_id_fk);
+                }
+
+                $q->update([
+                    'status'   => 'inactive',
+                    'end_date' => Carbon::now(),
+                ]);
             }
         });
     }

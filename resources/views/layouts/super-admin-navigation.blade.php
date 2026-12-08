@@ -5,7 +5,7 @@
 
 <div class="sidenav-header">
     <i class="fas fa-times p-3 cursor-pointer text-secondary opacity-5 position-absolute end-0 top-0 d-none d-xl-none" aria-hidden="true" id="iconSidenav"></i>
-    <a class="navbar-brand m-0" href="{{ route('admin.dashboard') }}">
+    <a class="navbar-brand m-0" href="{{ route('accessmenu') }}">
         <img src="{{ asset('logo/ko_envsogo.png')}}" class="navbar-brand-img h-100" alt="main_logo">
         <span class="ms-1 font-weight-bold">POIS::Admin</span>
     </a>
@@ -19,14 +19,24 @@
         {{-- ================================================= --}}
         {{-- 1. เมนูหลักและแดชบอร์ด (General)                   --}}
         {{-- ================================================= --}}
+        @role('Super Admin')
         <li class="nav-item">
+            <a class="nav-link {{ $is('superadmin.dashboard') ? 'active' : '' }}" href="{{ route('superadmin.dashboard') }}">
+                <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
+                    <i class="fas fa-globe text-primary text-sm"></i>
+                </div>
+                <span class="nav-link-text ms-1">Super Admin Command</span>
+            </a>
+        </li>
+        @endrole
+        {{-- <li class="nav-item">
             <a class="nav-link {{ $is('admin.dashboard') ? 'active' : '' }}" href="{{ route('admin.dashboard') }}">
                 <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                     <i class="fas fa-tachometer-alt text-dark text-sm"></i>
                 </div>
                 <span class="nav-link-text ms-1">Dashboard ผู้บริหาร</span>
             </a>
-        </li>
+        </li> --}}
         <li class="nav-item">
             <a class="nav-link {{ $is('accessmenu') ? 'active' : '' }}" href="{{ route('accessmenu') }}">
                 <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
@@ -84,6 +94,14 @@
                         <i class="fas fa-user-shield text-dark text-sm"></i>
                     </div>
                     <span class="nav-link-text ms-1">Org SuperAdmins</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {{ $is('admin.tours.*') ? 'active' : '' }}" href="{{ route('admin.tours.index') }}">
+                    <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
+                        <i class="fas fa-route text-info text-sm"></i>
+                    </div>
+                    <span class="nav-link-text ms-1">จัดการสอนใช้งาน (Coachmark)</span>
                 </a>
             </li>
         @endif
@@ -313,6 +331,15 @@
                 </a>
             </li>
         @endif
+
+        <li class="nav-item mt-2">
+            <a class="nav-link" href="{{ route('manual.index') }}" target="_blank" rel="noopener">
+                <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
+                    <i class="fas fa-book-open text-info text-sm"></i>
+                </div>
+                <span class="nav-link-text ms-1">คู่มือการใช้งานระบบ</span>
+            </a>
+        </li>
 
     </ul>
 </div>

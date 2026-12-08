@@ -10,7 +10,7 @@
                     <h5 class="mb-0 fw-bold"><i class="fas fa-file-invoice-dollar me-2"></i>ยื่นคำร้องขอรับเงินสวัสดิการฌาปนกิจ</h5>
                 </div>
                 <div class="card-body p-4">
-                    <form action="{{ route('member.welfare.store') }}" method="POST" enctype="multipart/form-data">
+                    <form action="{{ route('admin.welfare.member.store') }}" method="POST" enctype="multipart/form-data">
                         @csrf
                         
                         @if(session('error'))
@@ -38,7 +38,7 @@
                         </div>
 
                         <div class="d-flex justify-content-between align-items-center">
-                            <a href="{{ route('member.welfare.eligibility') }}" class="text-decoration-none small text-muted">
+                            <a href="{{ route('admin.welfare.member.eligibility') }}" class="text-decoration-none small text-muted">
                                 <i class="fas fa-arrow-left me-1"></i> กลับหน้าตรวจสอบสิทธิ์
                             </a>
                             <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm">

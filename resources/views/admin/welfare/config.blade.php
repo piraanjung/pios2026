@@ -46,7 +46,7 @@
                                     </div>
                                 </div>
                                 <div class="row">
-                                    <div class="col-md-6 mb-3">
+                                    <div class="col-md-4 mb-3">
                                         <label class="form-label fw-bold small">สายการอนุมัติ (Approval Workflow)</label>
                                         <select name="workflow_id" class="form-select border-0 bg-white" required>
                                             <option value="">-- เลือกสายการอนุมัติ --</option>
@@ -57,14 +57,19 @@
                                             @endforeach
                                         </select>
                                     </div>
-                                    <div class="col-md-6 mb-3">
-                                        <label class="form-label fw-bold small">เงินคงเหลือขั้นต่ำในบัญชี (บาท)</label>
+                                    <div class="col-md-4 mb-3">
+                                        <label class="form-label fw-bold small">เงินคงเหลือขั้นต่ำในบัญชีธนาคารขยะ (บาท)</label>
                                         <input type="number" name="min_wallet_balance"
                                             class="form-control border-0 bg-white fw-bold text-warning"
                                             value="{{ $config->min_wallet_balance ?? 300 }}" step="0.01" required>
-                                        <small class="text-muted"
-                                            style="font-size: 0.75rem;">ยอดเงินสำรองที่ห้ามหักต่ำกว่านี้
-                                            สมาชิกต้องเติมเงินเพิ่มถ้ายอดไม่ถึง</small>
+                                        <small class="text-muted" style="font-size: 0.75rem;">ยอดสำรองที่ห้ามหักอัตโนมัติต่ำกว่านี้</small>
+                                    </div>
+                                    <div class="col-md-4 mb-3">
+                                        <label class="form-label fw-bold small">สัดส่วนกำไรขายขยะเข้ากองทุน (%)</label>
+                                        <input type="number" name="bulk_sale_profit_share_percent"
+                                            class="form-control border-0 bg-white fw-bold text-primary"
+                                            value="{{ $config->bulk_sale_profit_share_percent ?? 100 }}" min="0" max="100" step="0.01" required>
+                                        <small class="text-muted" style="font-size: 0.75rem;">สัดส่วนกำไรส่วนต่างจากขายขยะล๊อตใหญ่ที่จัดสรรเข้ากองทุน</small>
                                     </div>
                                 </div>
                             </div>

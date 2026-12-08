@@ -32,7 +32,7 @@ class WithdrawController extends Controller
     $orgId = $currentUser->org_id_fk ?? 1;
 
     // เช็กสิทธิ์ว่าคนที่กำลังใช้งานเป็นเจ้าหน้าที่หรือไม่
-    $isStaff = $currentUser->hasRole(['Admin', 'Super Admin', 'Staff']);
+    $isStaff = $currentUser->hasRole(['Admin', 'Super Admin', 'Staff', 'Recycle Bank Staff']);
 
     // กำหนด targetUserId:
     // - ถ้าส่ง userIdParam มา ให้ใช้ userIdParam
@@ -48,22 +48,29 @@ class WithdrawController extends Controller
     $members = [];
     if ($isStaff) {
         $members = \App\Models\User::where('org_id_fk', $orgId)
-            ->whereHas('roles', fn($q) => $q->where('name', 'User'))
+            ->where(function ($q) use ($orgId) {
+                $q->whereHas('kpRecycleBankMembers', fn ($m) => $m->where('org_id_fk', $orgId)->where('status', 'active'))
+                    ->orWhereHas('recycleBankAccount', fn ($a) => $a->where('status', 'active'));
+            })
             ->get();
     }
 
     // ดึงข้อมูลบัญชีและตรวจสอบเงื่อนไขย้อนหลัง (ถ้ามี targetUserId)
     $account = null;
+    $wallet = null;
     $withdrawableAmount = 0;
     $hasRecentWasteSale = false;
 
     if ($targetUserId) {
-        $account = KpBankAccount::where('user_id', $targetUserId)->first();
+        $walletService = app(\App\Services\RecycleWalletService::class);
+        $wallet = $walletService->getWalletSummary((int) $targetUserId, (int) $orgId);
+        $account = $wallet['account'] ?? $wallet['member'];
+
         if ($account) {
             $minReserve = (float) KpSetting::getValue($orgId, 'min_reserve', 300);
             $maxInactiveCycles = (int) KpSetting::getValue($orgId, 'max_inactive_cycles', 3);
 
-            $withdrawableAmount = max(0, (float) $account->balance - $minReserve);
+            $withdrawableAmount = max(0, (float) $wallet['available_balance'] - $minReserve);
 
             $monthsAgo = now()->subMonths($maxInactiveCycles)->startOfMonth();
             $hasRecentWasteSale = KpPurchaseTransaction::where('user_id', $targetUserId)
@@ -86,6 +93,7 @@ class WithdrawController extends Controller
         'members',
         'targetUserId',
         'account',
+        'wallet',
         'withdrawableAmount',
         'minReserve',
         'minWithdraw',
@@ -99,18 +107,22 @@ class WithdrawController extends Controller
 
     public function storeRequest(Request $request)
     {
-        $userId = $request->target_user_id;
-        $user = Auth::user();
-        $orgId = $user->org_id_fk ?? 1;
+        $userId = (int) $request->target_user_id;
+        $actor = Auth::user();
+        $orgId = (int) ($actor->org_id_fk ?? 1);
+        $walletService = app(\App\Services\RecycleWalletService::class);
 
-        $account = KpBankAccount::where('user_id', $userId)->firstOrFail();
+        $wallet = $walletService->getWalletSummary($userId, $orgId);
+        if (!$wallet['account'] && !$wallet['member']) {
+            return back()->with('error', 'ไม่พบข้อมูลบัญชีธนาคารขยะของสมาชิกรายนี้');
+        }
 
         // ดึงค่า Dynamic Settings สำหรับ Validate
         $minReserve = (float) KpSetting::getValue($orgId, 'min_reserve', 300);
         $minWithdraw = (float) KpSetting::getValue($orgId, 'min_withdraw', 20);
         $maxInactiveCycles = (int) KpSetting::getValue($orgId, 'max_inactive_cycles', 3);
 
-        $maxWithdrawable = max(0, (float) $account->balance - $minReserve);
+        $maxWithdrawable = max(0, (float) $wallet['available_balance'] - $minReserve);
 
         $request->validate([
             'amount' => [
@@ -124,7 +136,7 @@ class WithdrawController extends Controller
             'proxy_id_card' => 'required_if:is_proxy,on|nullable|string|max:20',
             'proxy_relationship' => 'nullable|string|max:100',
         ], [
-            'amount.max' => "ยอดเงินที่ขอถอนเกินจำนวนที่ถอนได้จริง (ต้องเหลือเงินติดบัญชีอย่างน้อย " . number_format($minReserve, 2) . " บาท)",
+            'amount.max' => "ยอดเงินที่ขอถอนเกินจำนวนที่ถอนได้จริง (ต้องเหลือเงินสำรอง " . number_format($minReserve, 2) . " บาท และหักยอดรออนุมัติแล้ว)",
             'amount.min' => "ยอดถอนขั้นต่ำคือ " . number_format($minWithdraw, 2) . " บาท",
             'proxy_name.required_if' => 'กรุณาระบุชื่อ-นามสกุล ของผู้รับเงินแทน',
             'proxy_id_card.required_if' => 'กรุณาระบุเลขบัตรประชาชนของผู้รับเงินแทน',
@@ -143,25 +155,42 @@ class WithdrawController extends Controller
         $amount = (float) $request->amount;
         $payoutDate = $this->getNextPayoutDate($orgId)->toDateString();
 
-        return DB::transaction(function () use ($request, $userId, $amount, $payoutDate, $orgId) {
-            $verificationCode = rand(100000, 999999);
+        try {
+            $withdraw = DB::transaction(function () use ($request, $userId, $amount, $minReserve, $payoutDate, $orgId, $walletService) {
+                $verificationCode = (string) rand(100000, 999999);
 
-            $withdraw = KpMoneyRequest::create([
-                'org_id_fk'         => $orgId,
-                'user_id'           => $userId,
-                'amount'            => $amount,
-                'verification_code' => $verificationCode,
-                'status'            => 'pending',
-                'hold_status'       => 'held', // อายัดยอดเงินไว้ชั่วคราว
-                'is_proxy'          => $request->has('is_proxy') ? 1 : 0,
-                'proxy_name'        => $request->proxy_name,
-                'proxy_id_card'     => $request->proxy_id_card,
-                'proxy_relationship'=> $request->proxy_relationship,
-                'payout_date'       => $payoutDate,
-                'admin_id'          => Auth::id()
-            ]);
+                $withdraw = KpMoneyRequest::create([
+                    'org_id_fk'         => $orgId,
+                    'user_id'           => $userId,
+                    'amount'            => $amount,
+                    'verification_code' => $verificationCode,
+                    'status'            => 'pending',
+                    'hold_status'       => 'held',
+                    'is_proxy'          => $request->has('is_proxy') ? 1 : 0,
+                    'proxy_name'        => $request->proxy_name,
+                    'proxy_id_card'     => $request->proxy_id_card,
+                    'proxy_relationship'=> $request->proxy_relationship,
+                    'payout_date'       => $payoutDate,
+                    'admin_id'          => Auth::id(),
+                ]);
+
+                $walletService->holdForWithdraw(
+                    $userId,
+                    $orgId,
+                    $amount,
+                    $minReserve,
+                    (int) $withdraw->id,
+                    (int) Auth::id(),
+                    "อายัดเงินตามคำขอถอนเงินสด #{$withdraw->id}"
+                );
+
+                return $withdraw;
+            });
+
             return redirect()->route('keptkayas.withdraw.success', $withdraw->id);
-        });
+        } catch (\Throwable $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
     }
 
     public function showSuccess($id)

@@ -14,6 +14,9 @@
             <span class="badge bg-gradient-{{ $moduleInfo['theme'] }} text-white px-3 py-2 text-xs border-radius-md shadow-sm">
                 {{ $moduleInfo['badge'] }}
             </span>
+            <a href="{{ route('smart_utility.' . $module) }}" class="btn btn-xs btn-dark mb-0 shadow-sm">
+                <i class="fas fa-globe-asia me-1 text-info"></i> กลับโหมด 3D (Google Earth ฟรี)
+            </a>
             <a href="{{ route('smart_utility.reports') }}" class="btn btn-xs btn-outline-secondary mb-0">
                 <i class="fas fa-chart-pie me-1"></i> ดูรายงานสรุป
             </a>
@@ -1564,6 +1567,25 @@
         if (linePoints.length > 0 && drawingPreviewLine) {
             const lastPoint = linePoints[linePoints.length - 1];
             drawingPreviewLine.setLatLngs([lastPoint, currentTargetCoord]);
+
+            const segMeters = L.latLng(lastPoint).distanceTo(L.latLng(currentTargetCoord));
+            let baseMeters = 0;
+            for (let i = 0; i < linePoints.length - 1; i++) {
+                baseMeters += L.latLng(linePoints[i]).distanceTo(L.latLng(linePoints[i + 1]));
+            }
+            const totalMeters = baseMeters + segMeters;
+            const labelHtml = `<b>${totalMeters.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m</b><br><span style="font-size:10px;opacity:0.9;">ช่วงนี้ +${segMeters.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m</span>`;
+            if (!drawingPreviewLine.getTooltip()) {
+                drawingPreviewLine.bindTooltip(labelHtml, {
+                    permanent: true,
+                    direction: 'right',
+                    offset: [14, 0],
+                    className: 'pipe-label-tooltip'
+                });
+            } else {
+                drawingPreviewLine.setTooltipContent(labelHtml);
+            }
+            drawingPreviewLine.openTooltip(L.latLng(currentTargetCoord));
         }
     }
 

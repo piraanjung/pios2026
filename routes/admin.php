@@ -51,21 +51,20 @@ Route::middleware(['auth', 'role:Admin'])->prefix('admin')->name('admin.')->grou
 
 Route::middleware(['auth', 'role:Admin|Super Admin'])->prefix('admin')->name('admin.')->group(function () {
 
-
-
     Route::get('/welfare/dashboard', [WelfareController::class, 'getWelfareSummary'])->name('welfare.dashboard');
-    //  จัดการรายการรอจัดเก็บเงินสมทบ (Collections)
+    Route::post('/welfare/fund/operation', [WelfareController::class, 'storeFundOperation'])->name('welfare.fund.operation');
+    Route::post('/welfare/members/prepaid', [WelfareController::class, 'storeMemberPrepaid'])->name('welfare.members.prepaid');
+
+    // จัดการรายการรอจัดเก็บเงินสมทบ (Collections)
     Route::get('/welfare/collections', [WelfareController::class, 'collectionIndex'])->name('welfare.collections.index');
     Route::post('/welfare/collections/{id}/store', [WelfareController::class, 'storeCollection'])->name('welfare.collections.store');
     // ตั้งค่าเกณฑ์และนโยบายสวัสดิการ (ใช้ WelfareConfigController)
     Route::get('/welfare/config', [WelfareConfigController::class, 'editConfig'])->name('welfare.config');
     Route::match(['post', 'put'], '/welfare/config/update', [WelfareConfigController::class, 'updateConfig'])->name('welfare.config.update');
 
-    // Payout & Workflow Actions (ใช้ WelfareController)
+    // Payout Request Create / Eligibility
     Route::post('/welfare/payout', [WelfareController::class, 'storePayout'])->name('welfare.payout.store');
-    Route::post('/welfare/payout/{id}/approve', [WelfareController::class, 'approveStep'])->name('welfare.payout.approve');
-    Route::get('/welfare/payout/{id}/voucher', [WelfareController::class, 'downloadVoucher'])->name('welfare.payout.voucher');
-    Route::get('/welfare/payout/{id}/approval-pdf', [WelfareController::class, 'downloadApprovalNote'])->name('welfare.approval.pdf');
+    Route::post('/welfare/payout/{id}/resubmit', [WelfareController::class, 'resubmitPayout'])->name('welfare.payout.resubmit');
     Route::get('/welfare/check-eligibility/{userId}', [WelfareController::class, 'checkEligibility'])->name('welfare.check_eligibility');
 
     Route::prefix('/welfare/members')->name('welfare.members.')->group(function () {
@@ -81,6 +80,14 @@ Route::middleware(['auth', 'role:Admin|Super Admin'])->prefix('admin')->name('ad
         Route::post('/store', [UserWelfareController::class, 'store'])->name('store');
         Route::get('/tracking', [UserWelfareController::class, 'tracking'])->name('tracking');
     });
+});
+
+// สายการอนุมัติคำร้องเบิกจ่ายกองทุนฌาปนกิจ (เปิดให้ผู้มีสิทธิ์ใน Workflow ทุก Role เข้าพิจารณาได้ตามสิทธิ์จริงใน DB)
+Route::middleware(['auth'])->prefix('admin/welfare')->name('admin.welfare.')->group(function () {
+    Route::get('/payout/{id}/approval-page', [WelfareController::class, 'showApprovalPage'])->name('payout.approval_page');
+    Route::post('/payout/{id}/approve', [WelfareController::class, 'approveStep'])->name('payout.approve');
+    Route::get('/payout/{id}/voucher', [WelfareController::class, 'downloadVoucher'])->name('payout.voucher');
+    Route::get('/payout/{id}/approval-pdf', [WelfareController::class, 'downloadApprovalNote'])->name('approval.pdf');
 });
 
 

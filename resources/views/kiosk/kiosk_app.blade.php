@@ -58,6 +58,8 @@
         .chip-online { background: #dcfce7; color: #166534; }
         .chip-offline { background: #fee2e2; color: #991b1b; }
         .chip-warn { background: #fef3c7; color: #92400e; }
+        .chip-off { background: #e2e8f0; color: #475569; }
+        .chip-led-on { background: #fef08a; color: #854d0e; }
 
         .kiosk-card {
             background: var(--card-bg);
@@ -70,7 +72,8 @@
             position: relative;
             width: 100%;
             max-width: 480px;
-            aspect-ratio: 4/3;
+            aspect-ratio: 3 / 4;
+            min-height: 480px;
             margin: 0 auto;
             background: #0f172a;
             border-radius: 16px;
@@ -87,6 +90,8 @@
             inset: 0;
             width: 100%;
             height: 100%;
+            padding: 12% 6% 4% 6%;
+            box-sizing: border-box;
             object-fit: contain;
             background: #000000;
             display: none;
@@ -217,14 +222,20 @@
                 <span id="tm-badge" class="status-chip chip-warn">
                     <i class="bi bi-cpu"></i> AI Models: กำลังตรวจสอบ...
                 </span>
-                <span id="bat-badge" class="status-chip chip-online">
-                    <i class="bi bi-battery-half"></i> แบตมือถือ: <span id="lbl-bat">--%</span>
+                <span id="bat-badge" class="status-chip chip-online" title="อ่านจากแบตเตอรี่ของอุปกรณ์/เบราว์เซอร์ที่เปิดหน้าเว็บ (Web Battery API)">
+                    <i class="bi bi-battery-half"></i> แบตอุปกรณ์ (Browser): <span id="lbl-bat">--%</span>
                 </span>
-                <span id="bin-badge" class="status-chip chip-online">
-                    <i class="bi bi-trash3"></i> ถังขวด: ปกติ
+                <span id="bin-badge" class="status-chip chip-warn" title="Ultrasonic วัดระดับถังเก็บขวดเต็ม (ขา D3/D0)">
+                    <i class="bi bi-trash3"></i> Ultrasonic ถังเก็บขวด: รอเชื่อมต่อ
+                </span>
+                <span id="chute-badge" class="status-chip chip-warn" title="Ultrasonic วัดระยะวัตถุในช่องหย่อนขวด (ขา D5/D6)">
+                    <i class="bi bi-broadcast"></i> Ultrasonic ช่องหย่อน: รอเชื่อมต่อ
+                </span>
+                <span id="led-badge" class="status-chip chip-off" title="สถานะ Relay หลอดไฟ LED ส่องสว่างช่องถ่ายรูป (ขา D7)">
+                    <i class="bi bi-lightbulb"></i> หลอดไฟ LED: ปิดอยู่
                 </span>
                 <span id="servo-badge" class="status-chip chip-online">
-                    <i class="bi bi-gear"></i> Servo: 0° (พร้อม)
+                    <i class="bi bi-gear"></i> Servo (คำสั่ง): 0° (รอตรวจสอบ)
                 </span>
                 <button id="btn-admin-lock" class="btn btn-sm btn-outline-dark rounded-pill" onclick="toggleAdminMode()">
                     <i class="bi bi-lock-fill"></i> Admin: ล็อกอยู่
@@ -308,6 +319,9 @@
                 </div>
 
                 <!-- สรุปยอดสะสมในรอบนี้ -->
+                <div class="d-flex justify-content-end mb-2">
+                    <span id="kiosk-reward-mode-badge" class="badge bg-info-subtle text-dark border">นโยบายตู้: เงิน + แต้ม</span>
+                </div>
                 <div class="row g-2 mb-3 text-center">
                     <div class="col-4">
                         <div class="p-2 rounded-3 bg-light border">
@@ -452,22 +466,24 @@
                     <div class="col-md-6">
                         <label class="form-label fw-semibold">โหมดเชื่อมต่อ WebSocket (ไม่ต้อง Fix IP)</label>
                         <select id="cfg-ws-mode" class="form-select" onchange="onWsModeChange(this.value)">
-                            <option value="ap">1. โหมด NodeMCU SoftAP (ws://192.168.4.1:81) - แนะนำเมื่อติดตั้งหลายพื้นที่</option>
-                            <option value="mdns">2. โหมด mDNS / Hostname (ws://kiosk.local:81)</option>
-                            <option value="custom">3. กำหนด IP / URL เอง</option>
+                            <option value="lan">1. โหมด 4G Router LAN Static IP (ws://192.168.1.50:81) - แนะนำ</option>
+                            <option value="ap">2. โหมด NodeMCU SoftAP (ws://192.168.4.1:81)</option>
+                            <option value="mdns">3. โหมด mDNS / Hostname (ws://kiosk.local:81)</option>
+                            <option value="custom">4. กำหนด IP / URL เอง</option>
                         </select>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label fw-semibold">WebSocket URL ของ NodeMCU ESP8266</label>
                         <div class="input-group">
-                            <input type="text" id="cfg-ws-url" class="form-control" value="ws://192.168.4.1:81">
+                            <input type="text" id="cfg-ws-url" class="form-control" value="ws://192.168.1.50:81">
                             <button class="btn btn-primary" type="button" onclick="connectNodeMcuWebSocket()">เชื่อมต่อใหม่</button>
                         </div>
                     </div>
 
                     <div class="col-md-4">
                         <label class="form-label fw-semibold">รหัสตู้ Kiosk ID</label>
-                        <input type="text" id="cfg-kiosk-id" class="form-control" value="KIOSK-001">
+                        <input type="text" id="cfg-kiosk-id" list="kiosk-list-options" class="form-control" value="KIOSK-001">
+                        <datalist id="kiosk-list-options"></datalist>
                     </div>
                     <div class="col-md-8">
                         <label class="form-label fw-semibold">ตั้งค่ากรอบ Zone Area Ref (% เทียบกับจอภาพ: ซ้าย, บน, กว้าง, สูง)</label>
@@ -486,20 +502,26 @@
                         <h6 class="fw-bold text-primary">📤 ทดสอบส่งคำสั่งจาก Smartphone -> NodeMCU</h6>
                         <div class="d-flex flex-wrap gap-2">
                             <button class="btn btn-sm btn-outline-primary" onclick="sendWsCommand({cmd:'START_SESSION'})">START_SESSION (เปิดฝาบน 60° + LED)</button>
+                            <button class="btn btn-sm btn-outline-warning" onclick="sendWsCommand({cmd:'LED_ON'})">LED_ON (ทดสอบเปิดไฟ LED)</button>
+                            <button class="btn btn-sm btn-outline-dark" onclick="sendWsCommand({cmd:'LED_OFF'})">LED_OFF (ทดสอบปิดไฟ LED)</button>
                             <button class="btn btn-sm btn-outline-success" onclick="sendWsCommand({cmd:'PROCESS_DONE'})">PROCESS_DONE (เปิดฝาล่าง 70° ทิ้งขวด)</button>
                             <button class="btn btn-sm btn-outline-warning" onclick="sendWsCommand({cmd:'CHARGE_ON'})">CHARGE_ON (ชาร์จแบต < 20%)</button>
                             <button class="btn btn-sm btn-outline-secondary" onclick="sendWsCommand({cmd:'CHARGE_OFF'})">CHARGE_OFF (ตัดชาร์จ >= 90%)</button>
-                            <button class="btn btn-sm btn-outline-danger" onclick="sendWsCommand({cmd:'END_SESSION'})">END_SESSION (จบงาน/ประหยัดไฟ)</button>
+                            <button class="btn btn-sm btn-outline-danger" onclick="sendWsCommand({cmd:'END_SESSION'})">END_SESSION (จบงาน/วัดระดับถัง/ประหยัดไฟ)</button>
+                            <button class="btn btn-sm btn-outline-info" onclick="sendWsCommand({cmd:'CHECK_BIN_LEVEL'})">CHECK_BIN_LEVEL (วัดระดับถัง Ultrasonic)</button>
                         </div>
                     </div>
 
                     <div class="col-md-6">
                         <h6 class="fw-bold text-success">📥 จำลองสัญญาณจาก NodeMCU -> Smartphone</h6>
                         <div class="d-flex flex-wrap gap-2">
-                            <button class="btn btn-sm btn-success" onclick="handleNodeMcuMessage({event:'NODEMCU_READY', top_servo:60, bottom_servo:0, bin_full:false})">จำลอง: NodeMCU พร้อมทำงาน</button>
+                            <button class="btn btn-sm btn-success" onclick="handleNodeMcuMessage({event:'NODEMCU_READY', top_servo:60, bottom_servo:0, bin_full:false, bin_distance_cm:62, bin_fill_percent:15, bin_sensor_ok:true, chute_sensor_ok:true, chute_jammed:false, chute_distance_cm:28.5, ultrasonic_active:true, led_on:true, servo_limit_enabled:false, top_limit_triggered:true, bottom_limit_triggered:true})">จำลอง: NodeMCU พร้อมทำงาน</button>
                             <button class="btn btn-sm btn-warning" onclick="simulateUltrasonicObjectDetected()">จำลอง: Ultrasonic < 13cm (พบวัตถุ)</button>
-                            <button class="btn btn-sm btn-danger" onclick="handleNodeMcuMessage({event:'SENSOR_STATUS', bin_full:true, servo_home:true})">จำลอง: ถังเก็บขวดเต็ม</button>
-                            <button class="btn btn-sm btn-danger" onclick="handleNodeMcuMessage({event:'SENSOR_STATUS', bin_full:false, servo_home:false})">จำลอง: Servo ไม่อยู่องศาเริ่มต้น</button>
+                            <button class="btn btn-sm btn-danger" onclick="handleNodeMcuMessage({event:'CHUTE_JAMMED', distance_cm:8.2, chute_distance_cm:8.2, chute_sensor_ok:true, chute_sensor_simulated:false, chute_jammed:true, bin_full:false, bin_sensor_ok:true, servo_home:false, top_servo:0, bottom_servo:70, led_on:true})">จำลอง: ขวดติดค้างช่องหย่อน (CHUTE_JAMMED)</button>
+                            <button class="btn btn-sm btn-danger" onclick="handleNodeMcuMessage({event:'BIN_FULL_MID_SESSION', bin_full:true, bin_distance_cm:12.0, bin_fill_percent:100, bin_sensor_ok:true, bin_sensor_simulated:false, chute_sensor_ok:true, chute_jammed:false, servo_home:true, top_servo:0, bottom_servo:0, led_on:true})">จำลอง: ถังเต็มระหว่างหย่อน (BIN_FULL_MID_SESSION)</button>
+                            <button class="btn btn-sm btn-danger" onclick="handleNodeMcuMessage({event:'SLEEP_ACK', bin_full:true, bin_distance_cm:11.5, bin_fill_percent:100, bin_sensor_ok:true, chute_sensor_ok:true, chute_distance_cm:28.5, ultrasonic_active:false, led_on:false, servo_home:true})">จำลอง: ถังเก็บขวดเต็ม (Ultrasonic)</button>
+                            <button class="btn btn-sm btn-danger" onclick="handleNodeMcuMessage({event:'SENSOR_STATUS', bin_full:false, bin_sensor_ok:false, chute_sensor_ok:false, chute_distance_cm:-1, led_on:false, servo_home:false, servo_limit_enabled:false, top_servo:45, bottom_servo:0})">จำลอง: เซ็นเซอร์ขัดข้อง/Servo ค้าง</button>
+                            <button class="btn btn-sm btn-outline-danger" onclick="handleNodeMcuMessage({event:'SENSOR_STATUS', bin_full:false, bin_sensor_ok:true, chute_sensor_ok:true, chute_distance_cm:28.5, led_on:false, servo_home:false, servo_limit_enabled:true, top_limit_triggered:false, bottom_limit_triggered:true, top_servo:0, bottom_servo:0})">จำลอง: Limit Switch ฝาบนไม่แตะ 0°</button>
                             <button class="btn btn-sm btn-dark" onclick="forceLoadTeachableMachineModels(true)">บังคับอัปเดต AI Models ลง LocalStorage</button>
                             <button class="btn btn-sm btn-outline-dark" data-bs-dismiss="modal" onclick="enterScreenPowerSaveMode()">🌙 ทดสอบลดความสว่างหน้าจอ 20% (5 นาที)</button>
                         </div>
@@ -551,24 +573,45 @@ let wsReconnectTimer = null;
 let currentMember = null;
 let sessionItems = []; // รายการขวดและ unknown ที่หย่อนในรอบปัจจุบัน
 let isProcessingObject = false;
+let pendingDropGroupKey = null; // ติดตามรายการล่าสุดระหว่างรอคำสั่ง PROCESS_DONE ยืนยันว่าตกลงถังสำเร็จ
+let midSessionAbortInProgress = false;
 let idleTimer = null;
-const IDLE_LIMIT_MS = 5 * 60 * 1000; // 5 นาที ลดความสว่างหน้าจอเหลือ 20%
+let idleLimitMs = 5 * 60 * 1000; // ค่าเริ่มต้น 5 นาที (ปรับออนไลน์ได้ต่อตู้)
 let isAdminUnlocked = false;
 let hasUploadedTestImage = false;
 const ADMIN_DEFAULT_PIN = '123456';
+let lastAppliedConfigVersion = parseInt(localStorage.getItem('kiosk_config_version') || '0', 10);
+let currentNodeMcuThresholds = JSON.parse(localStorage.getItem('kiosk_nodemcu_thresholds') || '{"detect_cm":13,"bin_empty_cm":70,"bin_full_cm":15}');
+let hasLiveSensorReading = false;
+let pendingLiveSensorResolver = null;
 
 // ============================================================================
 // 1. INITIALIZATION & LOCALSTORAGE (Models, Sensor State, Tbox Price Items)
 // ============================================================================
 $(document).ready(async function () {
+    // รองรับการส่ง ?kiosk_id=... หรือ ?kiosk=... ผ่าน URL (เช่น เปิดจากหน้า Admin)
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramKiosk = urlParams.get('kiosk_id') || urlParams.get('kiosk');
+    if (paramKiosk && paramKiosk.trim() !== '') {
+        localStorage.setItem('kiosk_id', paramKiosk.trim());
+    }
+
     loadKioskLocalSettings();
     initInteractiveZoneAreaDragResize();
-    initInactivityPowerSaving();
     await syncServerConfigAndPrices();
+    initInactivityPowerSaving();
+    hasLiveSensorReading = false;
     checkHardwareStatusFromLocalStorage();
     await initAndCheckTeachableMachineModels();
     await initBatteryMonitor();
     connectNodeMcuWebSocket();
+
+    // ตรวจสอบและซิงก์สถานะ + Remote Config อัตโนมัติทุก 60 วินาทีขณะสแตนด์บาย
+    setInterval(() => {
+        if (!currentMember && !isProcessingObject) {
+            syncFullKioskTelemetryToServer();
+        }
+    }, 60000);
 });
 
 function logConsole(msg, type = 'info') {
@@ -596,9 +639,11 @@ function speakThai(text) {
 
 // โหลดการตั้งค่าจาก localStorage
 function loadKioskLocalSettings() {
-    const savedWsUrl = localStorage.getItem('kiosk_ws_url') || 'ws://192.168.4.1:81';
+    const savedWsUrl = localStorage.getItem('kiosk_ws_url') || 'ws://192.168.1.50:81';
     const savedWsMode = localStorage.getItem('kiosk_ws_mode') || 'ap';
     const savedKioskId = localStorage.getItem('kiosk_id') || 'KIOSK-001';
+    const savedIdleMins = parseInt(localStorage.getItem('kiosk_idle_timeout_minutes') || '5', 10);
+    if (savedIdleMins > 0) idleLimitMs = savedIdleMins * 60 * 1000;
 
     $('#cfg-ws-url').val(savedWsUrl);
     $('#cfg-ws-mode').val(savedWsMode);
@@ -622,7 +667,8 @@ function loadKioskLocalSettings() {
     }
 }
 
-function saveKioskLocalSettings() {
+async function saveKioskLocalSettings() {
+    const oldKioskId = localStorage.getItem('kiosk_id') || '';
     const wsUrl = $('#cfg-ws-url').val().trim();
     const wsMode = $('#cfg-ws-mode').val();
     const kioskId = $('#cfg-kiosk-id').val().trim() || 'KIOSK-001';
@@ -633,11 +679,17 @@ function saveKioskLocalSettings() {
     $('#lbl-kiosk-id').text(kioskId);
 
     updateZoneOverlay();
+    if (oldKioskId !== kioskId) {
+        localStorage.removeItem(`kiosk_config_version_${kioskId}`);
+        await syncServerConfigAndPrices();
+    }
     connectNodeMcuWebSocket();
 }
 
 function onWsModeChange(mode) {
-    if (mode === 'ap') {
+    if (mode === 'lan') {
+        $('#cfg-ws-url').val('ws://192.168.1.50:81');
+    } else if (mode === 'ap') {
         $('#cfg-ws-url').val('ws://192.168.4.1:81');
     } else if (mode === 'mdns') {
         $('#cfg-ws-url').val('ws://kiosk.local:81');
@@ -841,18 +893,128 @@ function switchToLiveCamera() {
     startFrontCamera();
 }
 
-// ดึงตาราง kp_tbank_items & kp_tbank_items_pricepoint (type == tbox) มาเก็บใน localStorage
+function applyRemoteKioskConfig(cfg, reloadRuntimeServices = true) {
+    if (!cfg || typeof cfg !== 'object') return false;
+
+    const activeKioskId = localStorage.getItem('kiosk_id') || 'KIOSK-001';
+    const versionKey = `kiosk_config_version_${activeKioskId}`;
+    const remoteVersion = parseInt(cfg.config_version || 1, 10);
+    const currentVersion = parseInt(localStorage.getItem(versionKey) || '0', 10);
+    const isChanged = remoteVersion !== currentVersion || currentVersion === 0;
+
+    if (!isChanged) return false;
+
+    const oldWsUrl = $('#cfg-ws-url').val();
+    const oldMainUrl = TM_MODELS_CONFIG.main.url;
+    const oldSecUrl = TM_MODELS_CONFIG.secondary.url;
+    const oldCapUrl = TM_MODELS_CONFIG.cap.url;
+
+    if (cfg.ws_mode) {
+        $('#cfg-ws-mode').val(cfg.ws_mode);
+        localStorage.setItem('kiosk_ws_mode', cfg.ws_mode);
+    }
+    if (cfg.ws_url) {
+        $('#cfg-ws-url').val(cfg.ws_url);
+        localStorage.setItem('kiosk_ws_url', cfg.ws_url);
+    }
+    if (cfg.admin_pin) {
+        localStorage.setItem('kiosk_admin_pin', String(cfg.admin_pin));
+    }
+    if (cfg.zone_ref) {
+        const z = cfg.zone_ref;
+        applyZoneRectToOverlay(z.x ?? 20, z.y ?? 12, z.w ?? 60, z.h ?? 76);
+        localStorage.setItem('kiosk_zone_ref', JSON.stringify({
+            x: Number(z.x ?? 20),
+            y: Number(z.y ?? 12),
+            w: Number(z.w ?? 60),
+            h: Number(z.h ?? 76)
+        }));
+    }
+    if (cfg.idle_timeout_minutes) {
+        const mins = Math.max(1, parseInt(cfg.idle_timeout_minutes, 10) || 5);
+        idleLimitMs = mins * 60 * 1000;
+        localStorage.setItem('kiosk_idle_timeout_minutes', String(mins));
+        if (idleTimer) {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(enterScreenPowerSaveMode, idleLimitMs);
+        }
+    }
+    if (cfg.models) {
+        if (cfg.models.object_detect) TM_MODELS_CONFIG.main.url = cfg.models.object_detect;
+        if (cfg.models.secondary) TM_MODELS_CONFIG.secondary.url = cfg.models.secondary;
+        if (cfg.models.cap_detect) TM_MODELS_CONFIG.cap.url = cfg.models.cap_detect;
+    }
+
+    currentNodeMcuThresholds = {
+        detect_cm: parseFloat(cfg.ultrasonic_detect_cm ?? 13),
+        bin_empty_cm: parseFloat(cfg.bin_empty_cm ?? 70),
+        bin_full_cm: parseFloat(cfg.bin_full_cm ?? 15)
+    };
+    localStorage.setItem('kiosk_nodemcu_thresholds', JSON.stringify(currentNodeMcuThresholds));
+    localStorage.setItem(versionKey, String(remoteVersion));
+    lastAppliedConfigVersion = remoteVersion;
+
+    logConsole(`⚙️ อัปเดตการตั้งค่าออนไลน์ของตู้ #${activeKioskId} สำเร็จ (v${remoteVersion})`, 'info');
+
+    if (reloadRuntimeServices) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            if (cfg.ws_url && oldWsUrl !== cfg.ws_url) {
+                connectNodeMcuWebSocket();
+            } else {
+                pushUltrasonicConfigToNodeMcu();
+            }
+        }
+        const modelsChanged = oldMainUrl !== TM_MODELS_CONFIG.main.url
+            || oldSecUrl !== TM_MODELS_CONFIG.secondary.url
+            || oldCapUrl !== TM_MODELS_CONFIG.cap.url;
+        if (modelsChanged) {
+            initAndCheckTeachableMachineModels(true);
+        }
+    }
+    return true;
+}
+
+function pushUltrasonicConfigToNodeMcu() {
+    if (!currentNodeMcuThresholds) return;
+    sendWsCommand({
+        cmd: 'SET_CONFIG',
+        detect_cm: currentNodeMcuThresholds.detect_cm,
+        bin_empty_cm: currentNodeMcuThresholds.bin_empty_cm,
+        bin_full_cm: currentNodeMcuThresholds.bin_full_cm
+    });
+}
+
+// ดึงตาราง kp_tbank_items & kp_tbank_items_pricepoint (type == tbox) และ Remote Config ของตู้มาเก็บใน localStorage
 async function syncServerConfigAndPrices() {
     const kioskId = localStorage.getItem('kiosk_id') || 'KIOSK-001';
     try {
         const res = await fetch(`${KIOSK_API.initConfig}?kiosk_id=${encodeURIComponent(kioskId)}`);
         const data = await res.json();
-        if (data.success && data.items) {
-            localStorage.setItem('kiosk_tbox_items', JSON.stringify(data.items));
-            logConsole(`📦 โหลดตารางราคาขยะ (type=tbox) เก็บลง localStorage สำเร็จ (${data.items.length} รายการ)`, 'info');
+        if (data.success) {
+            if (data.kiosk && data.kiosk.name) {
+                $('#lbl-kiosk-id').text(`${data.kiosk.name} (#${data.kiosk.id})`);
+            }
+            if (Array.isArray(data.available_kiosks)) {
+                const datalist = $('#kiosk-list-options');
+                datalist.empty();
+                data.available_kiosks.forEach(k => {
+                    datalist.append(`<option value="${k.id}">${k.name} (${k.address || ''})</option>`);
+                });
+            }
+            if (data.config) {
+                applyRemoteKioskConfig(data.config, false);
+            }
+            if (data.kiosk_reward_mode) {
+                localStorage.setItem('kiosk_reward_mode', data.kiosk_reward_mode);
+                applyKioskRewardModeBadge(data.kiosk_reward_mode);
+            }
+            if (data.items) {
+                localStorage.setItem('kiosk_tbox_items', JSON.stringify(data.items));
+                logConsole(`📦 โหลดตารางราคาขยะ (type=tbox, mode=${data.kiosk_reward_mode || 'both'}) สำเร็จ (${data.items.length} รายการ)`, 'info');
+            }
         }
     } catch (e) {
-        logConsole(`⚠️ ไม่สามารถโหลดตารางราคาจาก Server ใช้ข้อมูลใน localStorage แทน`, 'warn');
+        logConsole(`⚠️ ไม่สามารถโหลดการตั้งค่าและตารางราคาจาก Server ใช้ข้อมูลใน localStorage แทน`, 'warn');
     }
 }
 
@@ -864,10 +1026,11 @@ async function initAndCheckTeachableMachineModels(forceReload = false) {
 
     for (const [name, cfg] of Object.entries(TM_MODELS_CONFIG)) {
         try {
-            const metadataUrl = cfg.url + 'metadata.json';
-            const modelUrl = cfg.url + 'model.json';
+            const cacheBust = forceReload ? `?t=${Date.now()}` : '';
+            const metadataUrl = cfg.url + 'metadata.json' + (cacheBust || `?t=${Date.now()}`);
+            const modelUrlBase = cfg.url + 'model.json';
 
-            // ดึง metadata ล่าสุดจาก Teachable Machine เพื่อเช็ก version / timeStamp
+            // ดึง metadata ล่าสุดจาก Teachable Machine เพื่อเช็ก version / timeStamp (ไม่ใช้ Cache)
             let remoteMeta = null;
             try {
                 const metaRes = await fetch(metadataUrl, { cache: 'no-store' });
@@ -879,10 +1042,13 @@ async function initAndCheckTeachableMachineModels(forceReload = false) {
             const remoteVersion = remoteMeta ? `${remoteMeta.tfjsVersion || ''}_${remoteMeta.timeStamp || remoteMeta.modelName || 'v1'}` : null;
             const localVersion = localStorage.getItem(cfg.key + '_version');
             const needUpdate = forceReload || !localVersion || (remoteVersion && remoteVersion !== localVersion);
+            const versionQuery = remoteVersion ? `?v=${encodeURIComponent(remoteVersion)}` : `?v=${Date.now()}`;
+            const modelUrl = modelUrlBase + versionQuery;
+            const loadMetaUrl = cfg.url + 'metadata.json' + versionQuery;
 
             if (needUpdate) {
-                logConsole(`⬇️ กำลังโหลดโมเดล ${name} จาก ${cfg.url} มาเก็บในเครื่อง...`, 'info');
-                const loadedModel = await tmImage.load(modelUrl, metadataUrl);
+                logConsole(`⬇️ กำลังโหลดโมเดล ${name} จาก ${cfg.url} (version: ${remoteVersion || 'latest'}) มาเก็บในเครื่อง...`, 'info');
+                const loadedModel = await tmImage.load(modelUrl, loadMetaUrl);
                 tmModels[name] = loadedModel;
 
                 // บันทึก weights ลง IndexedDB ของ Browser และเก็บ metadata + version ลง localStorage
@@ -900,7 +1066,7 @@ async function initAndCheckTeachableMachineModels(forceReload = false) {
                 logConsole(`✅ บันทึกโมเดล ${name} (version: ${remoteVersion || 'latest'}) ลง localStorage/IndexedDB สำเร็จ`, 'rx');
             } else {
                 logConsole(`⚡ โมเดล ${name} ใน localStorage เป็นเวอร์ชันล่าสุดแล้ว (${localVersion})`, 'info');
-                tmModels[name] = await tmImage.load(modelUrl, metadataUrl);
+                tmModels[name] = await tmImage.load(modelUrl, loadMetaUrl);
             }
         } catch (err) {
             logConsole(`❌ โหลดโมเดล ${name} ไม่สำเร็จ: ${err.message}`, 'error');
@@ -919,51 +1085,179 @@ function forceLoadTeachableMachineModels(force) {
 }
 
 // ============================================================================
-// 3. ตรวจสอบสถานะถังเก็บขวด & องศาเริ่มต้นของ Servo ใน localStorage
+// 3. อัปเดตแถบสถานะแยกตามเซ็นเซอร์/อุปกรณ์ & ตรวจสอบการล็อกหน้าแรก
 // ============================================================================
-function checkHardwareStatusFromLocalStorage() {
+function updateStatusBadgesUI() {
+    const wsConnected = (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN);
+
+    // เมื่อเพิ่งโหลด/Refresh หน้าเว็บ หรือยังไม่ได้รับค่าสดจาก NodeMCU ในรอบนี้ ให้แสดงสถานะรอวัดจริงแทนค่าค้างใน localStorage
+    if (!hasLiveSensorReading) {
+        if (wsConnected) {
+            $('#bin-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-arrow-repeat"></i> Ultrasonic ถังเก็บขวด: กำลังวัด...');
+            $('#chute-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-arrow-repeat"></i> Ultrasonic ช่องหย่อน: กำลังวัด...');
+            $('#led-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-arrow-repeat"></i> หลอดไฟ LED: กำลังตรวจสอบ...');
+            $('#servo-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-arrow-repeat"></i> Servo: กำลังตรวจสอบ...');
+        } else {
+            $('#bin-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-trash3"></i> Ultrasonic ถังเก็บขวด: รอเชื่อมต่อ');
+            $('#chute-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-broadcast"></i> Ultrasonic ช่องหย่อน: รอเชื่อมต่อ');
+            $('#led-badge').attr('class', 'status-chip chip-off').html('<i class="bi bi-lightbulb"></i> หลอดไฟ LED: รอเชื่อมต่อ');
+            $('#servo-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-gear"></i> Servo: รอเชื่อมต่อ');
+        }
+        return;
+    }
+
     const isBinFull = localStorage.getItem('kiosk_bin_full') === 'true';
     const isServoHome = localStorage.getItem('kiosk_servo_home') !== 'false';
+    const servoLimitEnabled = localStorage.getItem('kiosk_servo_limit_enabled') === 'true';
+    const topLimitTriggered = localStorage.getItem('kiosk_top_limit_triggered') !== 'false';
+    const bottomLimitTriggered = localStorage.getItem('kiosk_bottom_limit_triggered') !== 'false';
+    const isLimitSwitchViolation = servoLimitEnabled && (!topLimitTriggered || !bottomLimitTriggered);
+    const isServoHomeEffective = isServoHome && !isLimitSwitchViolation;
+    const binSensorOk = localStorage.getItem('kiosk_bin_sensor_ok') !== 'false';
+    const chuteSensorOk = localStorage.getItem('kiosk_chute_sensor_ok') !== 'false';
+    const binSensorSimulated = localStorage.getItem('kiosk_bin_sensor_simulated') === 'true';
+    const chuteSensorSimulated = localStorage.getItem('kiosk_chute_sensor_simulated') === 'true';
+    const chuteJammed = localStorage.getItem('kiosk_chute_jammed') === 'true';
+    const ledOn = localStorage.getItem('kiosk_led_on') === 'true';
+    const ultrasonicActive = localStorage.getItem('kiosk_ultrasonic_active') === 'true';
+    const binDistCm = parseFloat(localStorage.getItem('kiosk_bin_distance_cm'));
+    const chuteDistCm = parseFloat(localStorage.getItem('kiosk_chute_distance_cm'));
+    const binFillPct = parseInt(localStorage.getItem('kiosk_bin_fill_percent') || '0', 10);
+    const detectLimitCm = (currentNodeMcuThresholds && currentNodeMcuThresholds.detect_cm) ? currentNodeMcuThresholds.detect_cm : 13;
 
-    // อัปเดต Badge สถานะถัง
-    if (isBinFull) {
-        $('#bin-badge').attr('class', 'status-chip chip-offline').html('<i class="bi bi-trash3-fill"></i> ถังขวด: เต็ม!');
+    // 1) Badge Ultrasonic วัดระยะถังเก็บขวดเต็ม (D3/D0)
+    if (!binSensorOk) {
+        $('#bin-badge').attr('class', 'status-chip chip-offline').html('<i class="bi bi-exclamation-triangle-fill"></i> Ultrasonic ถังเก็บขวด: ขัดข้อง!');
+    } else if (isBinFull) {
+        const distLabel = !isNaN(binDistCm) && binDistCm >= 0 ? ` (${binDistCm.toFixed(1)}cm)` : '';
+        $('#bin-badge').attr('class', 'status-chip chip-offline').html(`<i class="bi bi-trash3-fill"></i> Ultrasonic ถังเก็บขวด: เต็ม!${distLabel}`);
+    } else if (binSensorSimulated) {
+        const pctLabel = !isNaN(binDistCm) && binDistCm >= 0 ? ` (${binFillPct}% / ${binDistCm.toFixed(1)}cm)` : '';
+        $('#bin-badge').attr('class', 'status-chip chip-warn')
+            .attr('title', 'โหมดจำลองบน ESP8266: ยังไม่ได้ต่อ Ultrasonic ถัง (D3/D0)')
+            .html(`<i class="bi bi-trash3"></i> Ultrasonic ถังเก็บขวด: จำลอง${pctLabel}`);
     } else {
-        $('#bin-badge').attr('class', 'status-chip chip-online').html('<i class="bi bi-trash3"></i> ถังขวด: ไม่เต็ม (OK)');
+        const pctLabel = !isNaN(binDistCm) && binDistCm >= 0 ? ` (${binFillPct}% / ${binDistCm.toFixed(1)}cm)` : '';
+        $('#bin-badge').attr('class', 'status-chip chip-online')
+            .attr('title', 'อ่านค่าจริงจาก Ultrasonic วัดระดับถัง (D3/D0)')
+            .html(`<i class="bi bi-trash3"></i> Ultrasonic ถังเก็บขวด: ปกติ${pctLabel}`);
     }
 
-    // อัปเดต Badge สถานะ Servo
-    if (!isServoHome) {
-        $('#servo-badge').attr('class', 'status-chip chip-offline').html('<i class="bi bi-exclamation-octagon"></i> Servo: ไม่อยู่องศาเริ่มต้น!');
+    // 2) Badge Ultrasonic วัดระยะในช่องหย่อนขวด (D5/D6)
+    if (chuteJammed) {
+        const jamDistLabel = !isNaN(chuteDistCm) && chuteDistCm >= 0 ? ` (${chuteDistCm.toFixed(1)}cm)` : '';
+        $('#chute-badge').attr('class', 'status-chip chip-offline')
+            .attr('title', 'ตรวจพบขวด/วัตถุติดค้างในช่องหย่อน! ระบบเปิดฝาล่างค้างไว้ที่ 70° เพื่อป้องกัน Servo พัง')
+            .html(`<i class="bi bi-exclamation-octagon-fill"></i> Ultrasonic ช่องหย่อน: ขวดติดค้าง!${jamDistLabel}`);
+    } else if (!chuteSensorOk) {
+        $('#chute-badge').attr('class', 'status-chip chip-offline')
+            .attr('title', 'ไม่ได้รับสัญญาณ Echo จาก Ultrasonic ช่องหย่อนขวด (ตรวจสอบสาย D5/D6)')
+            .html('<i class="bi bi-exclamation-triangle-fill"></i> Ultrasonic ช่องหย่อน: ไม่พบสัญญาณ');
+    } else if (!isNaN(chuteDistCm) && chuteDistCm > 0 && chuteDistCm < detectLimitCm) {
+        $('#chute-badge').attr('class', 'status-chip chip-warn')
+            .attr('title', `ตรวจพบวัตถุในระยะ < ${detectLimitCm} cm (ขา D5/D6)`)
+            .html(`<i class="bi bi-broadcast-pin"></i> Ultrasonic ช่องหย่อน: พบวัตถุ (${chuteDistCm.toFixed(1)}cm)`);
+    } else if (chuteSensorSimulated) {
+        const chuteDistLabel = !isNaN(chuteDistCm) && chuteDistCm >= 0 ? ` (${chuteDistCm.toFixed(1)}cm)` : '';
+        const modeTag = ultrasonicActive ? 'จำลองกำลังตรวจจับ' : 'จำลอง';
+        $('#chute-badge').attr('class', 'status-chip chip-warn')
+            .attr('title', 'โหมดจำลองบน ESP8266: ยังไม่ได้ต่อ Ultrasonic ช่องหย่อน (D5/D6) กดปุ่มจำลอง < 13cm เพื่อเทส AI')
+            .html(`<i class="bi bi-broadcast"></i> Ultrasonic ช่องหย่อน: ${modeTag}${chuteDistLabel}`);
     } else {
-        $('#servo-badge').attr('class', 'status-chip chip-online').html('<i class="bi bi-gear"></i> Servo: 0° (OK)');
+        const chuteDistLabel = !isNaN(chuteDistCm) && chuteDistCm >= 0 ? ` (${chuteDistCm.toFixed(1)}cm)` : '';
+        const modeTag = ultrasonicActive ? 'กำลังตรวจจับ' : 'พร้อม';
+        $('#chute-badge').attr('class', 'status-chip chip-online')
+            .attr('title', `Ultrasonic ช่องหย่อนขวด (D5/D6) ทำงานปกติ (< ${detectLimitCm} cm ตรวจจับขวด)`)
+            .html(`<i class="bi bi-broadcast"></i> Ultrasonic ช่องหย่อน: ${modeTag}${chuteDistLabel}`);
     }
 
-    // ถ้าถังเต็ม หรือ Servo ไม่อยู่องศาเริ่มต้น ให้แสดง Alert และล็อกไม่ให้เข้าใช้งานระบบได้
-    if (isBinFull || !isServoHome) {
+    // 3) Badge สถานะหลอดไฟ LED (Relay ขา D7)
+    if (ledOn) {
+        $('#led-badge').attr('class', 'status-chip chip-led-on')
+            .attr('title', 'Relay ขา D7 กำลังเปิดไฟ LED ส่องสว่างช่องถ่ายรูป')
+            .html('<i class="bi bi-lightbulb-fill"></i> หลอดไฟ LED: เปิดอยู่');
+    } else {
+        $('#led-badge').attr('class', 'status-chip chip-off')
+            .attr('title', 'Relay ขา D7 ปิดไฟ LED อยู่ (สถานะรอใช้งาน)')
+            .html('<i class="bi bi-lightbulb"></i> หลอดไฟ LED: ปิดอยู่');
+    }
+
+    // 4) Badge สถานะ Servo (แยกชัดเจนระหว่างค่าคำสั่ง Open-loop กับ Limit Switch ฮาร์ดแวร์)
+    if (chuteJammed) {
+        $('#servo-badge').attr('class', 'status-chip chip-offline')
+            .attr('title', 'ป้องกัน Servo พัง: เปิดฝาล่างค้างที่ 70° เนื่องจากยังมีขวดค้างในช่องหย่อน')
+            .html('<i class="bi bi-shield-exclamation"></i> Servo ล่าง: เปิดค้าง 70° (กันหนีบขวด)');
+    } else if (!isServoHomeEffective) {
+        if (isLimitSwitchViolation) {
+            $('#servo-badge').attr('class', 'status-chip chip-offline')
+                .attr('title', 'Limit Switch ตรวจไม่พบตำแหน่งปิดสนิท 0°')
+                .html('<i class="bi bi-exclamation-octagon"></i> Servo Limit: ไม่ถึงจุด 0°!');
+        } else {
+            $('#servo-badge').attr('class', 'status-chip chip-offline')
+                .attr('title', 'คำสั่งมุม Servo ล่าสุดไม่ได้อยู่ที่ 0°')
+                .html('<i class="bi bi-exclamation-octagon"></i> Servo (คำสั่ง): ไม่อยู่ 0°!');
+        }
+    } else if (servoLimitEnabled) {
+        $('#servo-badge').attr('class', 'status-chip chip-online')
+            .attr('title', 'Limit Switch ฝาบน (RX) และช่องล่าง (A0) ยืนยันว่าปิดสนิทที่ 0°')
+            .html('<i class="bi bi-check2-circle"></i> Servo Limit: 0° (สวิตช์ยืนยัน)');
+    } else {
+        $('#servo-badge').attr('class', 'status-chip chip-online')
+            .attr('title', 'แสดงตามคำสั่งซอฟต์แวร์ล่าสุด (Servo 3 สายไม่มี Sensor ป้อนกลับ และยังไม่ได้เปิดใช้ Limit Switch)')
+            .html('<i class="bi bi-gear"></i> Servo (คำสั่ง): 0° (ไม่มี Limit Switch)');
+    }
+}
+
+function checkHardwareStatusFromLocalStorage(showPopupAlert = true) {
+    updateStatusBadgesUI();
+
+    if (!hasLiveSensorReading) {
+        $('#hardware-lock-alert').addClass('d-none');
+        $('#btn-login').prop('disabled', false);
+        return true;
+    }
+
+    const isBinFull = localStorage.getItem('kiosk_bin_full') === 'true';
+    const isServoHome = localStorage.getItem('kiosk_servo_home') !== 'false';
+    const servoLimitEnabled = localStorage.getItem('kiosk_servo_limit_enabled') === 'true';
+    const topLimitTriggered = localStorage.getItem('kiosk_top_limit_triggered') !== 'false';
+    const bottomLimitTriggered = localStorage.getItem('kiosk_bottom_limit_triggered') !== 'false';
+    const isLimitSwitchViolation = servoLimitEnabled && (!topLimitTriggered || !bottomLimitTriggered);
+    const isServoHomeEffective = isServoHome && !isLimitSwitchViolation;
+    const binSensorOk = localStorage.getItem('kiosk_bin_sensor_ok') !== 'false';
+    const chuteJammed = localStorage.getItem('kiosk_chute_jammed') === 'true';
+    const binDistCm = parseFloat(localStorage.getItem('kiosk_bin_distance_cm'));
+
+    // ถ้าถังเต็ม, เซ็นเซอร์ขัดข้อง, ขวดติดค้าง หรือ Servo ไม่อยู่องศาเริ่มต้น ให้แสดง Alert และล็อกไม่ให้เข้าใช้งานระบบได้
+    if (isBinFull || !isServoHomeEffective || !binSensorOk || chuteJammed) {
         let reasons = [];
-        if (isBinFull) reasons.push('ถังเก็บขวดเต็ม (kiosk_fulled)');
-        if (!isServoHome) reasons.push('Servo เปิดช่องหย่อนขวดไม่อยู่ที่องศาเริ่มต้น 0° (kiosk_stucked)');
+        if (chuteJammed) reasons.push('พบขวด/วัตถุติดค้างในช่องหย่อน (เปิด Servo ล่างค้างที่ 70° เพื่อป้องกันมอเตอร์พัง)');
+        if (isBinFull) reasons.push(`ถังเก็บขวดเต็ม (${!isNaN(binDistCm) ? binDistCm.toFixed(1) + ' cm' : 'Ultrasonic Full'})`);
+        if (!binSensorOk) reasons.push('Ultrasonic วัดระดับถังเก็บขวดไม่ตอบสนอง (D3/D0)');
+        if (isLimitSwitchViolation) {
+            const missingSwitches = [];
+            if (!topLimitTriggered) missingSwitches.push('ฝาบน (RX)');
+            if (!bottomLimitTriggered) missingSwitches.push('ช่องปล่อยล่าง (A0)');
+            reasons.push(`Limit Switch ไม่แตะจุดปิด 0° (${missingSwitches.join(', ')})`);
+        } else if (!isServoHome) {
+            reasons.push('Servo เปิดช่องหย่อนขวดไม่อยู่ที่องศาเริ่มต้น 0° (kiosk_stucked)');
+        }
         const reasonText = reasons.join(' และ ');
 
         $('#hardware-lock-reason').text('ไม่สามารถเข้าใช้งานระบบได้ เนื่องจาก: ' + reasonText);
         $('#hardware-lock-alert').removeClass('d-none');
         $('#btn-login').prop('disabled', true);
 
-        Swal.fire({
-            icon: 'error',
-            title: 'ไม่สามารถเข้าใช้งานระบบได้',
-            text: reasonText,
-            confirmButtonText: 'รับทราบ'
-        });
+        if (showPopupAlert) {
+            Swal.fire({
+                icon: 'error',
+                title: 'ไม่สามารถเข้าใช้งานระบบได้',
+                text: reasonText,
+                confirmButtonText: 'รับทราบ'
+            });
+        }
 
-        // ซิงค์สถานะไปที่ตาราง kiosks / kiosks_match_org บน Server
-        $.post(KIOSK_API.syncStatus, {
-            kiosk_id: localStorage.getItem('kiosk_id') || 'KIOSK-001',
-            kiosk_fulled: isBinFull,
-            kiosk_stucked: !isServoHome,
-            status: 'maintenance'
-        });
+        syncFullKioskTelemetryToServer('maintenance');
         return false;
     } else {
         $('#hardware-lock-alert').addClass('d-none');
@@ -972,11 +1266,121 @@ function checkHardwareStatusFromLocalStorage() {
     }
 }
 
+function syncFullKioskTelemetryToServer(statusOverride = null) {
+    const isBinFull = localStorage.getItem('kiosk_bin_full') === 'true';
+    const isServoHome = localStorage.getItem('kiosk_servo_home') !== 'false';
+    const servoLimitEnabled = localStorage.getItem('kiosk_servo_limit_enabled') === 'true';
+    const topLimitTriggered = localStorage.getItem('kiosk_top_limit_triggered') !== 'false';
+    const bottomLimitTriggered = localStorage.getItem('kiosk_bottom_limit_triggered') !== 'false';
+    const isLimitSwitchViolation = servoLimitEnabled && (!topLimitTriggered || !bottomLimitTriggered);
+    const isServoHomeEffective = isServoHome && !isLimitSwitchViolation;
+    const binSensorOk = localStorage.getItem('kiosk_bin_sensor_ok') !== 'false';
+    const chuteSensorOk = localStorage.getItem('kiosk_chute_sensor_ok') !== 'false';
+    const chuteJammed = localStorage.getItem('kiosk_chute_jammed') === 'true';
+    const binDistRaw = localStorage.getItem('kiosk_bin_distance_cm');
+    const binDistCm = binDistRaw !== null ? parseFloat(binDistRaw) : null;
+    const chuteDistRaw = localStorage.getItem('kiosk_chute_distance_cm');
+    const chuteDistCm = chuteDistRaw !== null ? parseFloat(chuteDistRaw) : null;
+    const binFillPct = parseInt(localStorage.getItem('kiosk_bin_fill_percent') || '0', 10);
+    const topAngle = parseInt(localStorage.getItem('kiosk_top_servo') || '0', 10);
+    const bottomAngle = parseInt(localStorage.getItem('kiosk_bottom_servo') || '0', 10);
+    const wsConnected = (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN);
+    const aiLoaded = !!(typeof tmModels !== 'undefined' && tmModels.main);
+    const topLimitMissing = servoLimitEnabled && !topLimitTriggered && !currentMember;
+    const bottomLimitMissing = servoLimitEnabled && !bottomLimitTriggered && !currentMember;
+
+    const sensors = [
+        {
+            code: 'ULTRASONIC_BIN',
+            name: 'Ultrasonic วัดระดับถังเก็บขวดเต็ม (D3/D0)',
+            type: 'mcu_sensor',
+            status: !hasLiveSensorReading ? 'warning' : (!binSensorOk ? 'error' : (isBinFull ? 'error' : (binFillPct >= 75 ? 'warning' : 'ok'))),
+            last_val: !hasLiveSensorReading ? 'WAITING_LIVE_SENSOR' : (!binSensorOk ? 'NO SIGNAL' : (binDistCm !== null && !isNaN(binDistCm) ? `${binDistCm.toFixed(1)} cm (${binFillPct}%)` : 'NORMAL')),
+            error_message: !hasLiveSensorReading ? 'ยังไม่ได้รับค่าวัดล่าสุดจาก NodeMCU' : (!binSensorOk ? 'ไม่ได้รับสัญญาณ Echo จากเซ็นเซอร์วัดถังขวด (ตรวจสอบสาย D3/D0)' : (isBinFull ? `ถังเก็บขวดเต็ม (${binFillPct}%) กรุณาเคลียร์ขวด` : null))
+        },
+        {
+            code: 'ULTRASONIC_CHUTE',
+            name: 'Ultrasonic ตรวจจับการหย่อนขวด (D5/D6)',
+            type: 'mcu_sensor',
+            status: !hasLiveSensorReading ? 'warning' : (chuteJammed ? 'error' : (chuteSensorOk ? 'ok' : 'error')),
+            last_val: !hasLiveSensorReading ? 'WAITING_LIVE_SENSOR' : (chuteJammed ? `JAMMED (${chuteDistCm !== null && !isNaN(chuteDistCm) ? chuteDistCm.toFixed(1) + ' cm' : 'BLOCKED'})` : (!chuteSensorOk ? 'NO SIGNAL' : (chuteDistCm !== null && !isNaN(chuteDistCm) && chuteDistCm >= 0 ? `${chuteDistCm.toFixed(1)} cm` : 'OK (<13cm detect)'))),
+            error_message: !hasLiveSensorReading ? 'ยังไม่ได้รับค่าวัดล่าสุดจาก NodeMCU' : (chuteJammed ? 'ตรวจพบขวด/วัตถุติดค้างในช่องหย่อน (หยุดปิด Servo ล่างเพื่อป้องกันพัง)' : (chuteSensorOk ? null : 'เซ็นเซอร์ตรวจจับช่องหย่อนขวดไม่ตอบสนอง (ตรวจสอบสาย D5/D6)'))
+        },
+        {
+            code: 'SERVO_TOP',
+            name: 'Servo ฝาเปิด-ปิดด้านบน (D1)',
+            type: 'actuator',
+            status: ((!isServoHome && topAngle !== 0 && !currentMember) || topLimitMissing) ? 'error' : 'ok',
+            last_val: servoLimitEnabled ? `${topAngle}° (Limit: ${topLimitTriggered ? '0° OK' : 'NOT HOME'})` : `${topAngle}° (คำสั่ง/ไม่มี Sensor)`,
+            error_message: topLimitMissing ? 'Limit Switch ฝาบน (RX) ไม่แตะจุดปิดสนิท 0°' : ((!isServoHome && topAngle !== 0 && !currentMember) ? `ฝาด้านบนค้างอยู่ที่ ${topAngle}° (ไม่กลับ 0°)` : null)
+        },
+        {
+            code: 'SERVO_BOTTOM',
+            name: 'Servo ช่องปล่อยขวดด้านล่าง (D2)',
+            type: 'actuator',
+            status: (chuteJammed || (!isServoHome && bottomAngle !== 0 && !currentMember) || bottomLimitMissing) ? 'error' : 'ok',
+            last_val: chuteJammed ? `${bottomAngle}° (JAMMED HOLD 70°)` : (servoLimitEnabled ? `${bottomAngle}° (Limit: ${bottomLimitTriggered ? '0° OK' : 'NOT HOME'})` : `${bottomAngle}° (คำสั่ง/ไม่มี Sensor)`),
+            error_message: chuteJammed ? 'เปิดค้างที่ 70° เนื่องจากตรวจพบวัตถุติดค้างในช่องหย่อน' : (bottomLimitMissing ? 'Limit Switch ช่องปล่อยล่าง (A0) ไม่แตะจุดปิดสนิท 0°' : ((!isServoHome && bottomAngle !== 0 && !currentMember) ? `ช่องหย่อนล่างค้างอยู่ที่ ${bottomAngle}° (ไม่กลับ 0°)` : null))
+        },
+        {
+            code: 'NODEMCU_WS',
+            name: 'การเชื่อมต่อ NodeMCU WebSocket (Port 81)',
+            type: 'system',
+            status: wsConnected ? 'ok' : 'warning',
+            last_val: wsConnected ? 'CONNECTED' : 'DISCONNECTED',
+            error_message: wsConnected ? null : 'แท็บเล็ตไม่ได้เชื่อมต่อ WebSocket กับ NodeMCU ESP8266'
+        },
+        {
+            code: 'CAMERA_AI',
+            name: 'กล้องและโมเดล AI จำแนกขวด (Teachable Machine)',
+            type: 'camera',
+            status: aiLoaded ? 'ok' : 'error',
+            last_val: aiLoaded ? 'READY (3 Models)' : 'LOAD_FAILED',
+            error_message: aiLoaded ? null : 'โหลดโมเดล AI บนหน้าแท็บเล็ตไม่สำเร็จ'
+        },
+        {
+            code: 'LED_LIGHT',
+            name: 'Relay ไฟ LED ส่องสว่างช่องถ่ายรูป (D7)',
+            type: 'actuator',
+            status: 'ok',
+            last_val: localStorage.getItem('kiosk_led_on') === 'true' ? 'ON (Active Session)' : 'OFF (Standby)',
+            error_message: null
+        }
+    ];
+
+    const defaultStatus = (typeof currentMember !== 'undefined' && currentMember) ? 'active' : 'idle';
+    $.post(KIOSK_API.syncStatus, {
+        kiosk_id: localStorage.getItem('kiosk_id') || 'KIOSK-001',
+        kiosk_fulled: hasLiveSensorReading ? (isBinFull || !binSensorOk) : false,
+        kiosk_stucked: hasLiveSensorReading ? !isServoHomeEffective : false,
+        bin_distance_cm: (hasLiveSensorReading && binDistCm !== null && !isNaN(binDistCm) && binDistCm >= 0) ? binDistCm : null,
+        bin_fill_percent: hasLiveSensorReading ? binFillPct : 0,
+        status: statusOverride || defaultStatus,
+        sensors: sensors
+    }).done((res) => {
+        if (res && res.remote_config) {
+            applyRemoteKioskConfig(res.remote_config, true);
+        }
+    });
+}
+
 function resetHardwareLock() {
     localStorage.setItem('kiosk_bin_full', 'false');
     localStorage.setItem('kiosk_servo_home', 'true');
+    localStorage.setItem('kiosk_servo_limit_enabled', 'false');
+    localStorage.setItem('kiosk_top_limit_triggered', 'true');
+    localStorage.setItem('kiosk_bottom_limit_triggered', 'true');
+    localStorage.setItem('kiosk_bin_sensor_ok', 'true');
+    localStorage.setItem('kiosk_chute_sensor_ok', 'true');
+    localStorage.setItem('kiosk_bin_sensor_simulated', 'false');
+    localStorage.setItem('kiosk_chute_sensor_simulated', 'false');
+    localStorage.setItem('kiosk_chute_jammed', 'false');
+    localStorage.removeItem('kiosk_chute_distance_cm');
+    localStorage.setItem('kiosk_led_on', 'false');
+    localStorage.setItem('kiosk_ultrasonic_active', 'false');
     checkHardwareStatusFromLocalStorage();
     sendWsCommand({ cmd: 'RESET_HOME' });
+    sendWsCommand({ cmd: 'CHECK_BIN_LEVEL' });
 }
 
 // ============================================================================
@@ -1069,11 +1473,11 @@ function initInactivityPowerSaving() {
             wakeScreenUp();
         }
         clearTimeout(idleTimer);
-        idleTimer = setTimeout(enterScreenPowerSaveMode, IDLE_LIMIT_MS);
+        idleTimer = setTimeout(enterScreenPowerSaveMode, idleLimitMs);
     };
 
     $(document).on('click touchstart keydown', resetTimer);
-    idleTimer = setTimeout(enterScreenPowerSaveMode, IDLE_LIMIT_MS);
+    idleTimer = setTimeout(enterScreenPowerSaveMode, idleLimitMs);
 }
 
 function enterScreenPowerSaveMode() {
@@ -1088,7 +1492,8 @@ function enterScreenPowerSaveMode() {
     $('#power-save-overlay').css('display', 'flex');
 
     const driverInfo = drivers.length > 0 ? `ผ่านฮาร์ดแวร์ [${drivers.join(', ')}]` : `(โหมด Browser CSS + พักกล้อง)`;
-    logConsole(`🌙 ไม่มีการใช้งานเกิน 5 นาที -> ลดความสว่างหน้าจอเหลือ 20% ${driverInfo}`, 'warn');
+    const mins = Math.max(1, Math.round(idleLimitMs / 60000));
+    logConsole(`🌙 ไม่มีการใช้งานเกิน ${mins} นาที -> ลดความสว่างหน้าจอเหลือ 20% ${driverInfo}`, 'warn');
 }
 
 function wakeScreenUp() {
@@ -1142,23 +1547,83 @@ async function initBatteryMonitor() {
 // ============================================================================
 // 6. การเชื่อมต่อ WebSocket ระหว่าง Smartphone กับ NodeMCU ESP8266
 // ============================================================================
-function connectNodeMcuWebSocket() {
-    const url = $('#cfg-ws-url').val().trim() || 'ws://192.168.4.1:81';
-    if (ws) {
-        try { ws.close(); } catch (e) {}
+let wsConnectTimeout = null;
+let wsTryFallbackIp = false;
+
+function scheduleWsReconnect() {
+    if (wsReconnectTimer) return;
+    wsReconnectTimer = setTimeout(() => {
+        wsReconnectTimer = null;
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+            return;
+        }
+        const primaryUrl = $('#cfg-ws-url').val().trim() || 'ws://192.168.1.50:81';
+        const lastIp = localStorage.getItem('kiosk_last_ip') || '';
+        let targetUrl = primaryUrl;
+        if (wsTryFallbackIp && lastIp && primaryUrl.includes('kiosk.local')) {
+            targetUrl = `ws://${lastIp}:81`;
+        }
+        wsTryFallbackIp = !wsTryFallbackIp;
+        connectNodeMcuWebSocket(targetUrl);
+    }, 3000);
+}
+
+function connectNodeMcuWebSocket(overrideUrl = null) {
+    if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = null;
+    }
+    if (wsConnectTimeout) {
+        clearTimeout(wsConnectTimeout);
+        wsConnectTimeout = null;
     }
 
+    const url = (overrideUrl || $('#cfg-ws-url').val().trim() || 'ws://192.168.1.50:81').trim();
+    if (ws) {
+        try {
+            ws.onopen = null;
+            ws.onmessage = null;
+            ws.onerror = null;
+            ws.onclose = null;
+            ws.close();
+        } catch (e) {}
+    }
+
+    $('#ws-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-arrow-repeat"></i> WS: กำลังเชื่อมต่อ...');
     logConsole(`🔌 กำลังเชื่อมต่อ WebSocket ไปที่ NodeMCU (${url})...`, 'info');
     try {
-        ws = new WebSocket(url);
+        const socket = new WebSocket(url);
+        ws = socket;
 
-        ws.onopen = () => {
+        wsConnectTimeout = setTimeout(() => {
+            if (ws === socket && socket.readyState === WebSocket.CONNECTING) {
+                logConsole(`⏱️ เชื่อมต่อ ${url} เกิน 5 วินาที -> กำลังลองเชื่อมต่อใหม่...`, 'warn');
+                try { socket.close(); } catch (e) {}
+                scheduleWsReconnect();
+            }
+        }, 5000);
+
+        socket.onopen = () => {
+            if (wsConnectTimeout) {
+                clearTimeout(wsConnectTimeout);
+                wsConnectTimeout = null;
+            }
+            wsTryFallbackIp = false;
+            hasLiveSensorReading = false;
             $('#ws-badge').attr('class', 'status-chip chip-online').html('<i class="bi bi-wifi"></i> WS: เชื่อมต่อ NodeMCU แล้ว');
-            logConsole(`✅ เชื่อมต่อ WebSocket กับ NodeMCU สำเร็จ (${url})`, 'rx');
-            sendWsCommand({ cmd: 'GET_STATUS' });
+            checkHardwareStatusFromLocalStorage();
+            logConsole(`✅ เชื่อมต่อ WebSocket กับ NodeMCU สำเร็จ (${url}) -> สั่งตั้งค่าและวัด Sensor จริงทันที`, 'rx');
+            pushUltrasonicConfigToNodeMcu();
+            // หากอยู่หน้าแรก (ยังไม่ได้ Login) ให้สั่ง RESET_HOME เพื่อปิดไฟ LED, คืน Servo 0° และวัด Ultrasonic ถังทันที
+            // หากอยู่ในรอบใช้งานของ User (WS reconnect ระหว่างใช้งาน) ให้วัดเฉพาะถังโดยไม่ตัดไฟ LED
+            if (!currentMember) {
+                sendWsCommand({ cmd: 'RESET_HOME' });
+            } else {
+                sendWsCommand({ cmd: 'CHECK_BIN_LEVEL' });
+            }
         };
 
-        ws.onmessage = (event) => {
+        socket.onmessage = (event) => {
             logConsole(`📩 [จาก NodeMCU]: ${event.data}`, 'rx');
             try {
                 const payload = JSON.parse(event.data);
@@ -1168,15 +1633,35 @@ function connectNodeMcuWebSocket() {
             }
         };
 
-        ws.onerror = () => {
-            $('#ws-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-exclamation-circle"></i> WS: โหมดจำลอง/ออฟไลน์');
+        socket.onerror = () => {
+            if (ws !== socket) return;
+            hasLiveSensorReading = false;
+            if (pendingLiveSensorResolver) {
+                pendingLiveSensorResolver(false);
+                pendingLiveSensorResolver = null;
+            }
+            $('#ws-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-exclamation-circle"></i> WS: กำลังลองเชื่อมใหม่...');
+            checkHardwareStatusFromLocalStorage();
         };
 
-        ws.onclose = () => {
-            $('#ws-badge').attr('class', 'status-chip chip-offline').html('<i class="bi bi-wifi-off"></i> WS: ไม่ได้เชื่อมต่อ');
+        socket.onclose = () => {
+            if (ws !== socket) return;
+            if (wsConnectTimeout) {
+                clearTimeout(wsConnectTimeout);
+                wsConnectTimeout = null;
+            }
+            hasLiveSensorReading = false;
+            if (pendingLiveSensorResolver) {
+                pendingLiveSensorResolver(false);
+                pendingLiveSensorResolver = null;
+            }
+            $('#ws-badge').attr('class', 'status-chip chip-offline').html('<i class="bi bi-wifi-off"></i> WS: หลุด/ลองเชื่อมใหม่อัตโนมัติ');
+            checkHardwareStatusFromLocalStorage();
+            scheduleWsReconnect();
         };
     } catch (err) {
         logConsole(`⚠️ WebSocket Error: ${err.message}`, 'error');
+        scheduleWsReconnect();
     }
 }
 
@@ -1190,22 +1675,98 @@ function sendWsCommand(payload) {
 
 // จัดการข้อความ JSON ที่ส่งมาจาก NodeMCU ESP8266 ตาม Flow
 function handleNodeMcuMessage(data) {
-    // 1. อัปเดตค่าสถานะ Sensor ลง localStorage
+    if (data.ip && data.ip !== '0.0.0.0') {
+        localStorage.setItem('kiosk_last_ip', String(data.ip));
+        $('#ws-badge').attr('title', `NodeMCU IP: ${data.ip}`);
+    }
+    // 1. อัปเดตค่าสถานะ Sensor & Ultrasonic ลง localStorage
     if (typeof data.bin_full !== 'undefined') {
         localStorage.setItem('kiosk_bin_full', data.bin_full ? 'true' : 'false');
+    }
+    if (typeof data.bin_distance_cm !== 'undefined') {
+        localStorage.setItem('kiosk_bin_distance_cm', String(data.bin_distance_cm));
+    }
+    if (typeof data.bin_fill_percent !== 'undefined') {
+        localStorage.setItem('kiosk_bin_fill_percent', String(data.bin_fill_percent));
+    }
+    if (typeof data.bin_sensor_ok !== 'undefined') {
+        localStorage.setItem('kiosk_bin_sensor_ok', data.bin_sensor_ok ? 'true' : 'false');
+    }
+    if (typeof data.bin_sensor_simulated !== 'undefined') {
+        localStorage.setItem('kiosk_bin_sensor_simulated', data.bin_sensor_simulated ? 'true' : 'false');
+    }
+    if (typeof data.chute_sensor_ok !== 'undefined') {
+        localStorage.setItem('kiosk_chute_sensor_ok', data.chute_sensor_ok ? 'true' : 'false');
+    }
+    if (typeof data.chute_sensor_simulated !== 'undefined') {
+        localStorage.setItem('kiosk_chute_sensor_simulated', data.chute_sensor_simulated ? 'true' : 'false');
+    }
+    if (typeof data.chute_jammed !== 'undefined') {
+        localStorage.setItem('kiosk_chute_jammed', data.chute_jammed ? 'true' : 'false');
+    } else if (data.event === 'NODEMCU_READY' || data.event === 'NEXT_BOTTLE_READY') {
+        localStorage.setItem('kiosk_chute_jammed', 'false');
+    }
+    if (typeof data.chute_distance_cm !== 'undefined') {
+        localStorage.setItem('kiosk_chute_distance_cm', String(data.chute_distance_cm));
+    } else if (typeof data.distance_cm !== 'undefined') {
+        localStorage.setItem('kiosk_chute_distance_cm', String(data.distance_cm));
+    }
+    if (typeof data.ultrasonic_active !== 'undefined') {
+        localStorage.setItem('kiosk_ultrasonic_active', data.ultrasonic_active ? 'true' : 'false');
     }
     if (typeof data.servo_home !== 'undefined') {
         localStorage.setItem('kiosk_servo_home', data.servo_home ? 'true' : 'false');
     }
+    if (typeof data.led_on !== 'undefined') {
+        localStorage.setItem('kiosk_led_on', data.led_on ? 'true' : 'false');
+    }
+    if (typeof data.servo_limit_enabled !== 'undefined') {
+        localStorage.setItem('kiosk_servo_limit_enabled', data.servo_limit_enabled ? 'true' : 'false');
+    }
+    if (typeof data.top_limit_triggered !== 'undefined') {
+        localStorage.setItem('kiosk_top_limit_triggered', data.top_limit_triggered ? 'true' : 'false');
+    }
+    if (typeof data.bottom_limit_triggered !== 'undefined') {
+        localStorage.setItem('kiosk_bottom_limit_triggered', data.bottom_limit_triggered ? 'true' : 'false');
+    }
+    if (typeof data.top_servo !== 'undefined') {
+        localStorage.setItem('kiosk_top_servo', String(data.top_servo));
+    }
+    if (typeof data.bottom_servo !== 'undefined') {
+        localStorage.setItem('kiosk_bottom_servo', String(data.bottom_servo));
+    }
 
-    if (data.event === 'SENSOR_STATUS') {
-        checkHardwareStatusFromLocalStorage();
+    const hasTelemetryFields = typeof data.bin_distance_cm !== 'undefined'
+        || typeof data.bin_full !== 'undefined'
+        || typeof data.chute_sensor_ok !== 'undefined'
+        || typeof data.chute_distance_cm !== 'undefined'
+        || typeof data.chute_jammed !== 'undefined'
+        || typeof data.led_on !== 'undefined'
+        || typeof data.servo_home !== 'undefined';
+
+    if (hasTelemetryFields) {
+        hasLiveSensorReading = true;
+        updateStatusBadgesUI();
+    }
+
+    if (data.event === 'SENSOR_STATUS' || data.event === 'BIN_STATUS' || data.event === 'CONFIG_ACK') {
+        if (!currentMember) {
+            checkHardwareStatusFromLocalStorage();
+        } else {
+            updateStatusBadgesUI();
+        }
+        syncFullKioskTelemetryToServer();
+        if (pendingLiveSensorResolver && (data.event === 'BIN_STATUS' || data.event === 'SENSOR_STATUS' || data.measured_live)) {
+            const resolve = pendingLiveSensorResolver;
+            pendingLiveSensorResolver = null;
+            resolve(true);
+        }
     }
 
     // 2. เมื่อ NodeMCU เปิดฝาบน 0->60 องศา + เปิดไฟ LED + เปิด Ultrasonic เสร็จแล้ว
     if (data.event === 'NODEMCU_READY') {
         updateStepStatus('พร้อมรับขวด! กรุณาหย่อนขวดลงในช่อง', 'ฝาด้านบนเปิด (60°) + ไฟ LED สว่าง + Ultrasonic กำลังวัดระยะ (< 13 cm)', false);
-        speakThai('กรุณาหย่อนขวดลงในช่องค่ะ');
+        speakThai('กรุณาหย่อนขวด');
     }
 
     // 3. เมื่อ Ultrasonic วัดระยะได้น้อยกว่า 13 cm และ NodeMCU ปิดฝาบน 60->0 องศาแล้ว
@@ -1217,14 +1778,65 @@ function handleNodeMcuMessage(data) {
 
     // 4. เมื่อ NodeMCU เปิด-ปิดช่องหย่อนขวดด้านล่าง (0->70->0 องศา) และเปิดฝาบนรอบถัดไปเสร็จแล้ว
     if (data.event === 'NEXT_BOTTLE_READY') {
+        pendingDropGroupKey = null;
         isProcessingObject = false;
-        updateStepStatus('หย่อนขวดถัดไปได้เลย หรือกดปุ่มบันทึกข้อมูล', 'NodeMCU เปิดฝาบนและเริ่มวัดระยะ Ultrasonic รอบถัดไปแล้ว', false);
-        speakThai('หย่อนขวดถัดไปได้เลยค่ะ หรือกดปุ่มบันทึกข้อมูลเพื่อจบการทำงาน');
+        if (Swal.isVisible()) Swal.close();
+        updateStepStatus('หย่อนขวดถัดไปได้เลย หรือกดปุ่มบันทึกข้อมูล', 'NodeMCU เปิดฝาบนและเริ่มวัดระยะ Ultrasonic รอบถัดไปแล้ว', false, 'info');
+        speakThai('หย่อนขวดถัดไป');
     }
 
-    // 5. เมื่อ NodeMCU ปิดเซนเซอร์ทุกตัวและเข้าโหมดประหยัดพลังงานเรียบร้อย
+    // 4.5 เมื่อตรวจพบถังเก็บขวดเต็มระหว่างรอบใช้งาน (BIN_FULL_MID_SESSION) -> ตัดจบรอเจ้าหน้าที่ & บันทึกขวดก่อนหน้า
+    if (data.event === 'BIN_FULL_MID_SESSION') {
+        pendingDropGroupKey = null; // ขวดใบล่าสุดตกลงถังเรียบร้อยแล้วจึงเช็กเจอถังเต็ม
+        localStorage.setItem('kiosk_bin_full', 'true');
+        updateStatusBadgesUI();
+        const binDistText = typeof data.bin_distance_cm !== 'undefined' && data.bin_distance_cm >= 0
+            ? `${Number(data.bin_distance_cm).toFixed(1)} cm (${data.bin_fill_percent || 100}%)`
+            : 'เต็ม 100%';
+        logConsole(`🛑 [BIN_FULL_MID_SESSION] ถังเก็บขวดเต็มระหว่างใช้งาน (${binDistText}) -> ตัดจบรอบและพา User บันทึกขวดที่หย่อนแล้ว`, 'error');
+
+        if (currentMember) {
+            handleMidSessionHardwareAbort({
+                title: 'ถังเก็บขวดเต็มแล้ว!',
+                statusDesc: `ตรวจพบถังเก็บขวดเต็ม (${binDistText}) — หยุดรับขวดเพิ่มเพื่อรอเจ้าหน้าที่`,
+                htmlMessage: `ขณะนี้ถังเก็บขวดเต็มแล้ว (<b>${binDistText}</b>)<br>ระบบได้หยุดรับขวดเพิ่มเพื่อรอเจ้าหน้าที่มาเคลียร์ถัง`,
+                speechText: 'ถังเก็บขวดเต็มแล้ว ระบบจะบันทึกข้อมูลขวดที่หย่อนก่อนหน้านี้ และหยุดใช้งานชั่วคราวค่ะ'
+            });
+        } else {
+            checkHardwareStatusFromLocalStorage();
+        }
+    }
+
+    // 4.6 เมื่อตรวจพบขวด/วัตถุติดค้างในช่องหย่อนระหว่างปล่อยขวด (CHUTE_JAMMED) -> หักใบที่ค้างออก + ตัดจบรอเจ้าหน้าที่ & บันทึกขวดก่อนหน้า
+    if (data.event === 'CHUTE_JAMMED') {
+        const jamDist = typeof data.distance_cm !== 'undefined' && data.distance_cm >= 0 ? `${Number(data.distance_cm).toFixed(1)} cm` : 'ตรวจพบสิ่งกีดขวาง';
+        logConsole(`🛑 [CHUTE_JAMMED] พบวัตถุติดค้าง (${jamDist}) -> เปิด Servo ล่างค้างที่ 70° และตัดจบรอเจ้าหน้าที่`, 'error');
+
+        if (currentMember) {
+            const rolledBackLabel = rollbackPendingUnconfirmedDropItem();
+            const rollbackNote = rolledBackLabel
+                ? `<br><span class="text-danger small">(ไม่นับรายการที่ติดค้างล่าสุด: <b>${rolledBackLabel}</b> และคงเฉพาะขวดที่หย่อนสำเร็จก่อนหน้า)</span>`
+                : '';
+            handleMidSessionHardwareAbort({
+                title: 'พบขวด/วัตถุติดค้างในช่องหย่อน!',
+                statusDesc: `เปิดฝาล่างค้างที่ 70° (${jamDist}) เพื่อป้องกัน Servo พัง — หยุดรับขวดรอเจ้าหน้าที่`,
+                htmlMessage: `Ultrasonic ตรวจพบวัตถุติดค้าง (<b>${jamDist}</b>) ระบบได้หยุดปิดฝาเพื่อความปลอดภัยของเครื่อง${rollbackNote}`,
+                speechText: 'พบวัตถุติดค้างในช่องหย่อน ระบบจะบันทึกข้อมูลขวดที่หย่อนก่อนหน้านี้ และรอเจ้าหน้าที่มาแก้ไขค่ะ'
+            });
+        } else {
+            checkHardwareStatusFromLocalStorage();
+        }
+    }
+
+    // 5. เมื่อ Logout/END_SESSION -> NodeMCU วัดระดับถังด้วย Ultrasonic แล้วส่ง SLEEP_ACK กลับมาตรวจล็อกหน้าแรก + ซิงก์ Server
     if (data.event === 'SLEEP_ACK') {
-        logConsole('💤 NodeMCU ปิดเซนเซอร์ทุกตัวและเข้าสู่โหมดประหยัดพลังงานเรียบร้อย', 'rx');
+        const distText = typeof data.bin_distance_cm !== 'undefined' && data.bin_distance_cm >= 0
+            ? ` (Ultrasonic ถัง: ${Number(data.bin_distance_cm).toFixed(1)}cm / ${data.bin_fill_percent || 0}%)`
+            : '';
+        logConsole(`💤 NodeMCU ปิดเซนเซอร์ทุกตัว เข้าสู่โหมดประหยัดพลังงาน${distText}`, 'rx');
+        const shouldShowLockPopup = !currentMember && !midSessionAbortInProgress;
+        const isHealthyAfterSleep = checkHardwareStatusFromLocalStorage(shouldShowLockPopup);
+        syncFullKioskTelemetryToServer(isHealthyAfterSleep ? 'idle' : 'maintenance');
     }
 }
 
@@ -1247,16 +1859,50 @@ function numpadBack() {
     $('#phone-input').val(cur.slice(0, -1));
 }
 
-async function handleMemberLogin() {
-    if (!checkHardwareStatusFromLocalStorage()) return;
+function requestLiveHardwareCheckBeforeLogin(timeoutMs = 2500) {
+    return new Promise((resolve) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+            resolve(false);
+            return;
+        }
+        if (pendingLiveSensorResolver) {
+            pendingLiveSensorResolver(false);
+        }
+        const timer = setTimeout(() => {
+            if (pendingLiveSensorResolver) {
+                pendingLiveSensorResolver = null;
+                logConsole('⚠️ หมดเวลารอค่าวัดสดจาก Sensor (2.5s) ใช้ค่าล่าสุดที่ได้รับแทน', 'warn');
+                resolve(false);
+            }
+        }, timeoutMs);
 
+        pendingLiveSensorResolver = (ok) => {
+            clearTimeout(timer);
+            resolve(ok);
+        };
+
+        logConsole('📡 สั่ง NodeMCU วัดระดับถังขวดและตรวจองศา Servo จริงก่อนเข้าสู่ระบบ...', 'tx');
+        sendWsCommand({ cmd: 'CHECK_BIN_LEVEL' });
+    });
+}
+
+async function handleMemberLogin() {
     const phone = $('#phone-input').val().trim();
     if (phone.length < 9) {
         Swal.fire('แจ้งเตือน', 'กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง', 'warning');
         return;
     }
 
-    $('#btn-login').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>กำลังตรวจสอบสมาชิก...');
+    $('#btn-login').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>กำลังตรวจวัด Sensor และตรวจสอบสมาชิก...');
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        await requestLiveHardwareCheckBeforeLogin(2500);
+    }
+
+    if (!checkHardwareStatusFromLocalStorage()) {
+        $('#btn-login').prop('disabled', false).html('<i class="bi bi-box-arrow-in-right me-1"></i> ตรวจสอบสมาชิก &amp; เริ่มใช้งาน');
+        return;
+    }
 
     try {
         console.log('Checking member with phone:', phone);
@@ -1345,6 +1991,8 @@ async function showPendingUnknownWarningsModal(member) {
 
 async function startMemberSessionUI(member) {
     sessionItems = [];
+    pendingDropGroupKey = null;
+    midSessionAbortInProgress = false;
     renderSessionTable();
 
     $('#member-name').text(member.name);
@@ -1372,7 +2020,10 @@ async function startMemberSessionUI(member) {
     }
 }
 
-function updateStepStatus(title, desc, showSpinner = true) {
+function updateStepStatus(title, desc, showSpinner = true, alertType = 'info') {
+    $('#step-indicator')
+        .removeClass('alert-info alert-danger alert-warning alert-success')
+        .addClass(`alert-${alertType}`);
     $('#step-title').text(title);
     $('#step-desc').text(desc);
     if (showSpinner) $('#step-spinner').show();
@@ -1420,7 +2071,12 @@ function simulateUltrasonicObjectDetected() {
         return;
     }
     isProcessingObject = false;
-    handleNodeMcuMessage({ event: 'OBJECT_DETECTED', distance_cm: 9.5 });
+    if (ws && ws.readyState === WebSocket.OPEN && !$('#panel-session').hasClass('d-none')) {
+        // ส่งให้ ESP8266 จริงทำขั้นตอนปิดฝาบน (60° -> 0°) และยิง OBJECT_DETECTED กลับมาทาง WS
+        sendWsCommand({ cmd: 'SIMULATE_DETECT', distance_cm: 9.5 });
+    } else {
+        handleNodeMcuMessage({ event: 'OBJECT_DETECTED', distance_cm: 9.5 });
+    }
 }
 
 async function triggerCaptureAndAnalyzeBottle() {
@@ -1428,35 +2084,59 @@ async function triggerCaptureAndAnalyzeBottle() {
     isProcessingObject = true;
 
     updateStepStatus('ตรวจพบวัตถุ (< 13 cm)! กำลังถ่ายภาพและวิเคราะห์ AI...', 'ฝาด้านบนปิดแล้ว (60° -> 0°) กำลัง Crop ภาพในเส้นกรอบ Zone Area Ref', true);
+    speakThai('กำลังประมวลผล')
 
-    // 1. Capture & Crop ภาพเฉพาะในกรอบ Zone Area Ref พร้อมปรับเป็น 224x224 px
-    //    โดยรักษาสัดส่วนขวดเดิม (Preserve Aspect Ratio) และเติมพื้นหลังสีดำ (#000000)
     const zoneCanvas = document.getElementById('canvas-zone-crop');
     const headCanvas = document.getElementById('canvas-head-crop');
-    const padInfo = cropVideoToZoneCanvas(zoneCanvas);
 
-    // 2. ใช้ Image Processing ตรวจสอบทิศทางขวด (ตั้งตรง / กลับหัว / ตะแคง)
-    //    - วัดความกว้างคอขวดเทียบกับก้นขวด หากขวดกลับหัวอยู่จะหมุนกลับ 180° อัตโนมัติก่อนส่งเข้า AI Model 1
-    //    - พร้อมหาขอบขวด (Bounding Box) และตัดส่วนหัวขวด (224x224 พื้นหลังดำ) เตรียมไว้ให้ Model 3
-    const bbox = detectBottleBoundingBoxAndCropHead(zoneCanvas, headCanvas, padInfo);
+    // โหมดกล้องจริงใช้ Multi-Frame Voting (3 เฟรม ห่างกัน 100ms) เพื่อเฉลี่ยค่าความมั่นใจและลดโอกาสพลาดจากภาพเบลอ/แสงวูบวาบ
+    // โหมดอัปโหลดรูปทดสอบใช้ 1 เฟรม
+    const totalFrames = hasUploadedTestImage ? 1 : 3;
+    const mainProbSums = {};
+    const capProbSums = {};
+    let lastBbox = null;
 
-    // เก็บภาพสะอาด 224x224 (ที่หมุนหัวขวดตั้งขึ้นแล้ว และยังไม่มีเส้นกรอบวาดทับ) เพื่อส่งให้ AI Model 1 และอัปโหลดขึ้น Server สำหรับใช้ Train Model ต่อ
+    for (let f = 0; f < totalFrames; f++) {
+        if (f > 0) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        const padInfo = cropVideoToZoneCanvas(zoneCanvas);
+        const bbox = detectBottleBoundingBoxAndCropHead(zoneCanvas, headCanvas, padInfo);
+        lastBbox = bbox;
+
+        if (tmModels.main) {
+            const preds = await tmModels.main.predict(bbox.cleanNormalizedCanvas);
+            preds.forEach(p => {
+                mainProbSums[p.className] = (mainProbSums[p.className] || 0) + p.probability;
+            });
+        }
+        if (tmModels.cap) {
+            const capPreds = await tmModels.cap.predict(headCanvas);
+            capPreds.forEach(p => {
+                capProbSums[p.className] = (capProbSums[p.className] || 0) + p.probability;
+            });
+        }
+    }
+
+    const bbox = lastBbox;
     const cleanSnapshot224Base64 = bbox.cleanNormalizedBase64;
 
-    // 3. ส่งรูป 224x224 (ที่ตั้งตรงแล้ว) ให้ Model 1 (models/n_4Cu6X1N/)
+    // 3. สรุปผลเฉลี่ยจาก Model 1 (models/n_4Cu6X1N/)
     let mainLabel = 'PET_600';
     let mainProb = 0.96;
 
-    if (tmModels.main) {
-        const preds = await tmModels.main.predict(bbox.cleanNormalizedCanvas);
-        const best = preds.reduce((a, b) => (a.probability > b.probability ? a : b));
-        mainLabel = best.className;
-        mainProb = best.probability;
+    if (tmModels.main && Object.keys(mainProbSums).length > 0) {
+        const bestMainEntry = Object.entries(mainProbSums)
+            .map(([cls, sum]) => ({ className: cls, probability: sum / totalFrames }))
+            .reduce((a, b) => (a.probability > b.probability ? a : b));
+        mainLabel = bestMainEntry.className;
+        mainProb = bestMainEntry.probability;
     }
 
     const probPct = Math.round(mainProb * 100);
     const orientBadge = bbox.orientationText ? ` <span class="badge bg-info-subtle text-info">${bbox.orientationText}</span>` : '';
-    $('#res-model-main').html(`${mainLabel} (${probPct}%)${orientBadge}`);
+    const frameTag = totalFrames > 1 ? ` <span class="badge bg-secondary-subtle text-secondary">${totalFrames} เฟรม</span>` : '';
+    $('#res-model-main').html(`${mainLabel} (${probPct}%)${orientBadge}${frameTag}`);
 
     // ตรวจสอบว่าเป็นขวดหรือไม่เป็นขวด
     const lowerLabel = mainLabel.toLowerCase();
@@ -1494,26 +2174,34 @@ async function triggerCaptureAndAnalyzeBottle() {
         const estimatedSize = estimateBottleSizeFromRatio(bbox.heightRatio, mainLabel);
         $('#res-dimension').text(`กว้าง ${widthRatioPct}% × ยาว ${heightRatioPct}% (${estimatedSize})`);
 
-        // 4. นำภาพส่วนหัวขวด (224x224 พื้นหลังดำรักษาสัดส่วน ที่อยู่ด้านบนเสมอหลังหมุนตั้งตรง) ส่งให้ Model 3 (models/-P-FF13LN/) เพื่อหาว่ามีฝาหรือไม่มีฝา
+        // 4. สรุปผลเฉลี่ยจาก Model 3 (models/-P-FF13LN/) เพื่อหาว่ามีฝาหรือไม่มีฝา
         let capLabel = 'มีฝา (With Cap)';
         let capProb = 0.95;
-        if (tmModels.cap) {
-            const capPreds = await tmModels.cap.predict(headCanvas);
-            const bestCap = capPreds.reduce((a, b) => (a.probability > b.probability ? a : b));
-            capLabel = bestCap.className;
-            capProb = bestCap.probability;
+        if (tmModels.cap && Object.keys(capProbSums).length > 0) {
+            const bestCapEntry = Object.entries(capProbSums)
+                .map(([cls, sum]) => ({ className: cls, probability: sum / totalFrames }))
+                .reduce((a, b) => (a.probability > b.probability ? a : b));
+            capLabel = bestCapEntry.className;
+            capProb = bestCapEntry.probability;
         }
-        $('#res-model-cap').text(`${capLabel} (${Math.round(capProb * 100)}%)`);
+        const capProbPct = Math.round(capProb * 100);
+        $('#res-model-cap').text(`${capLabel} (${capProbPct}%)`);
+        if (capProbPct < 65) {
+            logConsole(`⚠️ ความมั่นใจการตรวจฝาขวดค่อนข้างต่ำ (${capLabel} ${capProbPct}%) แนะนำเก็บภาพนี้ไป Train เพิ่ม`, 'warn');
+        }
 
         // 5. คำนวณราคาและคะแนนจาก localStorage items (kp_tbank_items_pricepoint type=tbox)
         const matchedPricing = lookupPriceAndPointFromLocalStorage(mainLabel, capLabel, estimatedSize);
         $('#res-pricing').text(`${matchedPricing.item_name} | ${matchedPricing.price.toFixed(2)} บาท | +${matchedPricing.point} แต้ม`);
+
+        const capSnapshotBase64 = headCanvas.toDataURL('image/jpeg', 0.85);
 
         itemRecord = {
             type: 'bottle',
             item_id: matchedPricing.item_id,
             pricepoint_id: matchedPricing.pricepoint_id,
             unit_id: matchedPricing.unit_id,
+            main_label: mainLabel,
             label: `${matchedPricing.item_name} (${estimatedSize})`,
             cap_label: capLabel,
             size_text: estimatedSize,
@@ -1522,7 +2210,8 @@ async function triggerCaptureAndAnalyzeBottle() {
             price: matchedPricing.price,
             point: matchedPricing.point,
             ef_value: matchedPricing.ef_value,
-            image: snapshotBase64
+            image: snapshotBase64,
+            cap_image: capSnapshotBase64
         };
         logConsole(`✅ ขวดผ่านการคัดแยก: ${itemRecord.label} [${capLabel}] -> ราคา ${itemRecord.price} บาท, +${itemRecord.point} แต้ม`, 'rx');
     }
@@ -1533,6 +2222,7 @@ async function triggerCaptureAndAnalyzeBottle() {
         : `unknown__${itemRecord.label}`;
     itemRecord.group_key = groupKey;
     itemRecord.images = [snapshotBase64];
+    itemRecord.cap_images = itemRecord.cap_image ? [itemRecord.cap_image] : [];
 
     const existingItem = sessionItems.find(it => it.group_key === groupKey);
     if (existingItem) {
@@ -1543,14 +2233,22 @@ async function triggerCaptureAndAnalyzeBottle() {
             existingItem.images = [];
         }
         existingItem.images.push(snapshotBase64);
+        if (itemRecord.cap_image) {
+            if (!Array.isArray(existingItem.cap_images)) {
+                existingItem.cap_images = [];
+            }
+            existingItem.cap_image = itemRecord.cap_image;
+            existingItem.cap_images.push(itemRecord.cap_image);
+        }
     } else {
         sessionItems.push(itemRecord);
     }
     renderSessionTable();
 
     // 7. ส่ง WebSocket แจ้ง NodeMCU ว่าประมวลผลเรียบร้อย:
-    //    - ให้ NodeMCU เปิดช่องหย่อนขวดด้านล่าง 0° -> 70° (delay 300ms) แล้วปิด 70° -> 0° (delay 300ms)
+    //    - ให้ NodeMCU เปิดช่องหย่อนขวดด้านล่าง 0° -> 70° รอขวดตกลงถัง แล้วปิด 70° -> 0°
     //    - เปิดฝาด้านบน และสั่ง Ultrasonic ทำงานเพื่อรับขวดถัดไป
+    pendingDropGroupKey = currentMember ? groupKey : null;
     updateStepStatus('ประมวลผลเสร็จสิ้น! กำลังสั่งเปิดช่องหย่อนขวดด้านล่าง (0° -> 70° -> 0°)', 'รอขวดตกลงถังเก็บ และเปิดฝาด้านบนสำหรับขวดถัดไป', true);
     sendWsCommand({
         cmd: 'PROCESS_DONE',
@@ -1943,28 +2641,91 @@ function detectBottleBoundingBoxAndCropHead(zoneCanvas, headCanvas, padInfo) {
 
     const { minX, minY, boxW, boxH } = geom;
 
-    // 5. Crop เฉพาะส่วนหัวขวด (30% บนของตัวขวดที่ลบ Noise และดัดตั้งตรงแล้ว) จัดวางลงใน 224x224 พื้นหลังสีดำโดยรักษาอัตราส่วนเดิม
-    const headH = Math.max(24, Math.round(boxH * 0.30));
+    // 5. Image Processing หาตำแหน่งจุดบนสุดของฝาขวด/ปากขวด (capTopY, neckCenterX) ก่อนทำ Tight Close-up Crop (1:1 เฉพาะฝา + แหวนคอขวด)
+    const headSize = Math.max(26, Math.min(TARGET_SIZE, Math.round(boxH * 0.17)));
+    let neckCenterX = minX + (boxW / 2);
+    let capTopY = minY;
+    let capSolidRatio = 0;
+
+    try {
+        const probeH = Math.max(12, Math.round(boxH * 0.22));
+        const probeData = cleanNormalizedCanvas.getContext('2d').getImageData(minX, minY, boxW, probeH).data;
+        const tlIdx = 0;
+        const trIdx = (boxW - 1) * 4;
+        const bgR = (probeData[tlIdx] + probeData[trIdx]) / 2;
+        const bgG = (probeData[tlIdx + 1] + probeData[trIdx + 1]) / 2;
+        const bgB = (probeData[tlIdx + 2] + probeData[trIdx + 2]) / 2;
+
+        let foundTop = false;
+        let topBandSumX = 0, topBandCount = 0;
+        let solidPixels = 0, totalBandPixels = 0;
+        const capBandHeight = Math.max(8, Math.round(boxH * 0.08));
+
+        for (let py = 0; py < probeH; py++) {
+            let rowMinX = boxW, rowMaxX = -1, rowFg = 0;
+            for (let px = 0; px < boxW; px++) {
+                const idx = (py * boxW + px) * 4;
+                const r = probeData[idx], g = probeData[idx + 1], b = probeData[idx + 2];
+                const diff = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+                if (diff > 55) {
+                    rowFg++;
+                    if (px < rowMinX) rowMinX = px;
+                    if (px > rowMaxX) rowMaxX = px;
+                }
+            }
+            if (!foundTop && rowFg >= 6) {
+                foundTop = true;
+                capTopY = minY + py;
+            }
+            if (foundTop && (minY + py) < (capTopY + capBandHeight) && rowFg >= 4) {
+                topBandSumX += (minX + (rowMinX + rowMaxX) / 2);
+                topBandCount++;
+                const spanW = Math.max(1, rowMaxX - rowMinX + 1);
+                solidPixels += rowFg;
+                totalBandPixels += spanW;
+            }
+        }
+
+        if (topBandCount > 0) {
+            const detectedX = topBandSumX / topBandCount;
+            neckCenterX = Math.max(minX + boxW * 0.30, Math.min(minX + boxW * 0.70, detectedX));
+        }
+        if (totalBandPixels > 0) {
+            capSolidRatio = +(solidPixels / totalBandPixels).toFixed(2);
+        }
+    } catch (e) {}
+
+    // เว้นระยะด้านบนของฝาขวดเล็กน้อย (8%) เพื่อให้ตัวฝา + แหวนคอขวดเต็มกรอบ 224x224 พอดี
+    const topMarginSrc = Math.round(headSize * 0.08);
+    const idealSrcX = Math.round(neckCenterX - (headSize / 2));
+    const idealSrcY = capTopY - topMarginSrc;
+
+    const srcX = Math.max(0, Math.min(TARGET_SIZE - 1, idealSrcX));
+    const srcY = Math.max(0, Math.min(TARGET_SIZE - 1, idealSrcY));
+    const srcRight = Math.min(TARGET_SIZE, idealSrcX + headSize);
+    const srcBottom = Math.min(TARGET_SIZE, idealSrcY + headSize);
+    const srcW = Math.max(1, srcRight - srcX);
+    const srcH = Math.max(1, srcBottom - srcY);
+
+    const scaleToHead = TARGET_SIZE / headSize;
+    const dstX = Math.round((srcX - idealSrcX) * scaleToHead);
+    const dstY = Math.round((srcY - idealSrcY) * scaleToHead);
+    const dstW = Math.round(srcW * scaleToHead);
+    const dstH = Math.round(srcH * scaleToHead);
+
     const headCtx = headCanvas.getContext('2d');
     headCtx.fillStyle = '#000000';
     headCtx.fillRect(0, 0, TARGET_SIZE, TARGET_SIZE);
+    headCtx.drawImage(cleanNormalizedCanvas, srcX, srcY, srcW, srcH, dstX, dstY, dstW, dstH);
 
-    const headScale = Math.min(TARGET_SIZE / boxW, TARGET_SIZE / headH);
-    const headDrawW = Math.round(boxW * headScale);
-    const headDrawH = Math.round(headH * headScale);
-    const headOffX  = Math.round((TARGET_SIZE - headDrawW) / 2);
-    const headOffY  = Math.round((TARGET_SIZE - headDrawH) / 2);
-
-    headCtx.drawImage(cleanNormalizedCanvas, minX, minY, boxW, headH, headOffX, headOffY, headDrawW, headDrawH);
-
-    // 6. วาดเส้นตีกรอบสี่เหลี่ยมสีส้มรอบตัวขวด และกรอบสีแดงรอบหัวขวดบน zoneCanvas ให้เห็นผลลัพธ์ชัดเจน
+    // 6. วาดเส้นตีกรอบสี่เหลี่ยมสีส้มรอบตัวขวด และกรอบสีแดงรอบปากขวด/ฝาขวด (1:1) บน zoneCanvas ให้เห็นผลลัพธ์ชัดเจน
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 2;
     ctx.strokeRect(minX, minY, boxW, boxH);
 
     ctx.strokeStyle = '#ef4444';
     ctx.lineWidth = 2;
-    ctx.strokeRect(minX, minY, boxW, headH);
+    ctx.strokeRect(srcX, srcY, srcW, srcH);
 
     const refW = padInfo ? padInfo.drawW : w;
     const refH = padInfo ? padInfo.drawH : h;
@@ -1987,9 +2748,26 @@ function estimateBottleSizeFromRatio(heightRatio, label) {
     return '350 ml';
 }
 
+function applyKioskRewardModeBadge(mode) {
+    const labels = {
+        both: 'นโยบายตู้: ให้เงิน + แต้ม',
+        cash_only: 'นโยบายตู้: ให้เฉพาะเงิน',
+        points_only: 'นโยบายตู้: ให้เฉพาะแต้ม'
+    };
+    $('#kiosk-reward-mode-badge').text(labels[mode] || labels.both);
+}
+
+function applyRewardModeValues(priceVal, pointVal, mode) {
+    if (mode === 'cash_only') return { price: priceVal, point: 0 };
+    if (mode === 'points_only') return { price: 0, point: pointVal };
+    return { price: priceVal, point: pointVal };
+}
+
 // คำนวณราคาและคะแนนจาก localStorage (kp_tbank_items_pricepoint where type == 'tbox')
 function lookupPriceAndPointFromLocalStorage(mainLabel, capLabel, sizeText) {
-    const items = JSON.parse(localStorage.getItem('kiosk_tbox_items') || '[]');
+    const mode = localStorage.getItem('kiosk_reward_mode') || 'both';
+    const items = JSON.parse(localStorage.getItem('kiosk_tbox_items') || '[]')
+        .filter(it => !it.type || it.type === 'tbox');
     if (items.length > 0) {
         const lowerMain = (mainLabel || '').toLowerCase();
         const sizeNumMatch = (sizeText || '').match(/\d+/);
@@ -2006,7 +2784,6 @@ function lookupPriceAndPointFromLocalStorage(mainLabel, capLabel, sizeText) {
         let found = null;
         if (sizeNum) {
             found = pool.find(it => (it.item_name || '').includes(sizeNum));
-            // กรณีวัดได้ 600 ml แต่ในฐานข้อมูลมี 500 ml หรือ 750 ml
             if (!found && sizeNum === '600') {
                 found = pool.find(it => (it.item_name || '').includes('500') || (it.item_name || '').includes('750'));
             }
@@ -2023,26 +2800,28 @@ function lookupPriceAndPointFromLocalStorage(mainLabel, capLabel, sizeText) {
         // 3. Fallback เป็นขวดรายการแรกในกลุ่ม
         if (!found) found = pool[0];
 
+        const masked = applyRewardModeValues(parseFloat(found.price) || 0, parseInt(found.point) || 0, mode);
         return {
             item_id: found.item_id,
             pricepoint_id: found.pricepoint_id,
             unit_id: found.unit_id || 1,
             item_name: found.item_name || mainLabel,
-            price: parseFloat(found.price) || 0.50,
-            point: parseInt(found.point) || 10,
+            price: masked.price,
+            point: masked.point,
             ef_value: parseFloat(found.ef_value) || 0.05
         };
     }
 
     // ค่า Default กรณีฐานข้อมูลยังไม่มีเรท tbox
     const hasCapBonus = !capLabel.toLowerCase().includes('no');
+    const maskedDefault = applyRewardModeValues(hasCapBonus ? 0.50 : 0.40, hasCapBonus ? 10 : 8, mode);
     return {
         item_id: 1,
         pricepoint_id: 1,
         unit_id: 1,
         item_name: 'ขวดพลาสติกใส PET',
-        price: hasCapBonus ? 0.50 : 0.40,
-        point: hasCapBonus ? 10 : 8,
+        price: maskedDefault.price,
+        point: maskedDefault.point,
         ef_value: 0.05
     };
 }
@@ -2125,7 +2904,7 @@ async function finishAndUploadSession() {
         if (res.ok && data.success) {
             // ส่ง WebSocket สั่ง NodeMCU ปิดการทำงานของ Sensor ทุกตัว กลับไปยังจุดเริ่มต้น และเข้าโหมดประหยัดพลังงาน
             sendWsCommand({ cmd: 'END_SESSION' });
-            speakThai('บันทึกข้อมูลเรียบร้อยแล้ว ขอบคุณค่ะ');
+            speakThai('บันทึกข้อมูลเรียบร้อยแล้ว');
 
             await Swal.fire({
                 icon: 'success',
@@ -2147,18 +2926,102 @@ async function finishAndUploadSession() {
     }
 }
 
+function rollbackPendingUnconfirmedDropItem() {
+    if (!pendingDropGroupKey) return null;
+    const key = pendingDropGroupKey;
+    pendingDropGroupKey = null;
+
+    const idx = sessionItems.findIndex(it => it.group_key === key);
+    if (idx === -1) return null;
+
+    const target = sessionItems[idx];
+    const removedLabel = target.label || 'รายการล่าสุด';
+    if ((parseInt(target.qty, 10) || 1) > 1) {
+        target.qty = (parseInt(target.qty, 10) || 1) - 1;
+        if (Array.isArray(target.images) && target.images.length > 0) {
+            target.images.pop();
+            target.image = target.images[target.images.length - 1] || target.image;
+        }
+        if (Array.isArray(target.cap_images) && target.cap_images.length > 0) {
+            target.cap_images.pop();
+            target.cap_image = target.cap_images[target.cap_images.length - 1] || null;
+        }
+    } else {
+        sessionItems.splice(idx, 1);
+    }
+    renderSessionTable();
+    logConsole(`↩️ หักรายการที่ยังตกลงถังไม่สำเร็จออก: ${removedLabel} (เหลือ ${sessionItems.length} กลุ่มรายการก่อนเกิดปัญหา)`, 'warn');
+    return removedLabel;
+}
+
+async function handleMidSessionHardwareAbort({ title, statusDesc, htmlMessage, speechText }) {
+    if (!currentMember || midSessionAbortInProgress) return;
+    midSessionAbortInProgress = true;
+    isProcessingObject = false;
+
+    updateStepStatus(`⚠️ ${title}`, statusDesc, false, 'danger');
+    speakThai(speechText);
+    syncFullKioskTelemetryToServer('maintenance');
+
+    const totalItemsBeforeIssue = sessionItems.reduce((sum, it) => sum + (parseInt(it.qty, 10) || 1), 0);
+
+    if (sessionItems.length > 0) {
+        await Swal.fire({
+            icon: 'warning',
+            title: title,
+            html: `${htmlMessage}<hr class="my-2">` +
+                  `<div class="fw-bold text-primary">รายการที่หย่อนสำเร็จก่อนเกิดปัญหา: ${totalItemsBeforeIssue} ชิ้น</div>` +
+                  `<small class="text-muted">กรุณากดปุ่มด้านล่างเพื่อบันทึกข้อมูลและรับเงิน/แต้ม ระบบจะหยุดรับขวดชั่วคราวรอเจ้าหน้าที่มาจัดการ</small>`,
+            confirmButtonText: 'บันทึกข้อมูลขวดที่หย่อนแล้ว & จบการใช้งาน',
+            confirmButtonColor: '#0d6efd',
+            allowOutsideClick: false,
+            allowEscapeKey: false
+        });
+        await finishAndUploadSession();
+        if (currentMember) {
+            midSessionAbortInProgress = false;
+        }
+    } else {
+        await Swal.fire({
+            icon: 'error',
+            title: title,
+            html: `${htmlMessage}<hr class="my-2">` +
+                  `<small class="text-muted">ยังไม่มีรายการขวดที่หย่อนสำเร็จก่อนเกิดปัญหา ระบบจะกลับหน้าแรกและล็อกรอเจ้าหน้าที่มาจัดการ</small>`,
+            confirmButtonText: 'รับทราบ (กลับหน้าแรก)',
+            confirmButtonColor: '#dc2626',
+            allowOutsideClick: false,
+            allowEscapeKey: false
+        });
+        cancelSession();
+    }
+}
+
 function cancelSession() {
     sendWsCommand({ cmd: 'END_SESSION' });
     resetToHomeStandby();
 }
 
-function resetToHomeStandby() {
+function resetToHomeStandby(sendEndSession = false) {
+    if (sendEndSession) {
+        sendWsCommand({ cmd: 'END_SESSION' });
+    }
     currentMember = null;
     sessionItems = [];
     isProcessingObject = false;
+    pendingDropGroupKey = null;
+    midSessionAbortInProgress = false;
     $('#panel-session').addClass('d-none');
     $('#panel-login').removeClass('d-none');
+    // แสดงแถบแจ้งเตือนสีแดงและล็อกปุ่ม Login ทันทีหากยังมีความผิดปกติ (ถังเต็ม / ขวดค้าง) รอเจ้าหน้าที่มาจัดการ
+    checkHardwareStatusFromLocalStorage(false);
 }
+
+// หากปิด/Refresh หน้าเว็บระหว่างที่ User Login ค้างอยู่ ให้สั่ง NodeMCU ปิดไฟ LED และคืน Servo กลับ 0°
+window.addEventListener('beforeunload', () => {
+    if (currentMember && ws && ws.readyState === WebSocket.OPEN) {
+        sendWsCommand({ cmd: 'END_SESSION' });
+    }
+});
 </script>
 </body>
 </html>

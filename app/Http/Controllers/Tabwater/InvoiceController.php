@@ -379,12 +379,22 @@ class InvoiceController extends Controller
             }
         }
 
-        $setting_tambon_infos_json = Setting::where('name', 'tambon_infos')->value('values');
-        $setting_tambon_infos = json_decode($setting_tambon_infos_json, true);
+        $orgId = function_exists('getAuthOrgId') ? getAuthOrgId() : (Auth::user()?->org_id_fk ?? 1);
+        $org = Organization::on('envsogo_main')->with(['provinces', 'districts', 'tambons'])->find($orgId);
+        $setting_tambon_infos = [
+            'organization_name' => $org->org_name ?? '',
+            'department_name'   => $org->org_dept_name ?? '',
+            'organize_address'  => $org->org_address ?? '',
+            'organize_tambon'   => $org->tambons?->tambon_name ?? '',
+            'organize_district' => $org->districts?->district_name ?? '',
+            'organize_province' => $org->provinces?->province_name ?? '',
+            'organize_zipcode'  => $org->org_zipcode ?? '',
+            'organize_phone'    => $org->org_phone ?? '',
+        ];
 
-        $setting_invoice_expired = Setting::where('name', 'invoice_expired')->value('values');
+        $expireDays = (int) ($org?->payment_expired_days ?? 15);
         $strStartDate = date('Y-m-d');
-        $invoice_expired_next30day = date("Y-m-d", strtotime("+" . $setting_invoice_expired . " day", strtotime($strStartDate)));
+        $invoice_expired_next30day = date("Y-m-d", strtotime("+{$expireDays} day", strtotime($strStartDate)));
 
         $invoiceArray = [];
 

@@ -1,18 +1,21 @@
-@extends('layouts.admin1')
+@extends('layouts.kiosk')
+@section('nav-header', 'Smart Kiosk')
+@section('nav-current', 'ศูนย์เฝ้าระวังเซ็นเซอร์ขัดข้อง')
+@section('page-topic', 'ศูนย์เฝ้าระวังเซ็นเซอร์และอุปกรณ์ขัดข้อง')
 
 @section('content')
-<div class="container-fluid py-4">
+@php
+    $userOrg = Auth::user()?->organization;
+@endphp
+<div class="container-fluid py-2">
     <!-- Header -->
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
-            <h4 class="mb-0 font-weight-bold text-danger">
-                🚨 ศูนย์เฝ้าระวังเซ็นเซอร์และอุปกรณ์ขัดข้อง
-            </h4>
             <p class="text-muted small mb-0">
-                สรุปรายการเซ็นเซอร์ที่ต้องการการตรวจสอบและแก้ไขด่วน ประจำหน่วยงาน {{ Auth::user()->org->name ?? '' }}
+                สรุปรายการเซ็นเซอร์ที่ต้องการตรวจสอบและแก้ไขด่วน ประจำหน่วยงาน {{ $userOrg?->org_name ?? 'ทั้งหมด' }}
             </p>
         </div>
-        <button class="btn btn-sm btn-outline-primary" onclick="window.location.reload();">
+        <button class="btn btn-sm btn-outline-primary mb-0" onclick="window.location.reload();">
             🔄 รีเฟรชสถานะ
         </button>
     </div>

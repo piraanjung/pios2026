@@ -19,7 +19,7 @@
 
 @section('content')
 <div class="container-fluid py-2">
-    @if(session('success'))
+    {{-- @if(session('success'))
         <div class="alert alert-success text-white border-0 shadow-sm mb-3 py-2" role="alert">
             <i class="fas fa-check-circle me-2"></i>{{ session('success') }}
         </div>
@@ -28,7 +28,7 @@
         <div class="alert alert-danger text-white border-0 shadow-sm mb-3 py-2" role="alert">
             <i class="fas fa-exclamation-circle me-2"></i>{{ session('error') }}
         </div>
-    @endif
+    @endif --}}
 
     <div class="card mb-4 shadow-sm border-0">
         <div class="card-header pb-0 bg-white">
@@ -107,11 +107,11 @@
                                 <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-4">ID</th>
                                 <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">ชื่อ-นามสกุล / เบอร์โทร</th>
                                 <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">ที่อยู่ / โซน</th>
-                                <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">เปิด/ปิด สิทธิ์บริการขยะ</th>
+                                {{-- <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">เปิด/ปิด สิทธิ์บริการขยะ</th> --}}
                                 <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">สถานะโมดูลทั้งหมด</th>
                                 <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">จัดการ</th>
                             </tr>
-                            <tr class="bg-light border-top">
+                            {{-- <tr class="bg-light border-top">
                                 <th colspan="3" class="text-end text-xxs text-secondary pe-3">ติ๊กเลือกทั้งหมดในหน้านี้:</th>
                                 <th class="text-center py-2">
                                     <div class="d-flex justify-content-center gap-4">
@@ -130,15 +130,16 @@
                                     </div>
                                 </th>
                                 <th colspan="2"></th>
-                            </tr>
+                            </tr> --}}
                         </thead>
                         <tbody>
                             @forelse($users as $user)
                                 @php
-                                    $hasRecycle = $user->kpRecycleBankMember || $user->recycleBankAccount || ($user->wastePreference && $user->wastePreference->is_recycle_bank);
-                                    $hasFood = $user->foodWasteAccount || $user->foodWasteBankAccount || ($user->wastePreference && $user->wastePreference->is_food_waste_bank);
-                                    $hasAnnual = $user->annualTrashMember || $user->annualTrashSubscription || ($user->wastePreference && $user->wastePreference->is_annual_collection);
-                                    $hasWater = $user->usermeterinfos && $user->usermeterinfos->isNotEmpty();
+                                    $hasRecycle = $user->hasActiveRecycleService();
+                                    $hasFood = $user->hasActiveFoodWasteService();
+                                    $hasAnnual = $user->hasActiveAnnualTrashService();
+                                    $hasWater = $user->hasActiveTabwaterService();
+                                    $activeWaterCount = $user->usermeterinfos->where('status', 'active')->count();
                                     $hasWelfare = !empty($user->welfareMember);
                                 @endphp
                                 <tr>
@@ -167,9 +168,9 @@
                                             </div>
                                         </div>
                                     </td>
-                                    <td class="align-middle text-center">
+                                    {{-- <td class="align-middle text-center">
                                         <div class="d-flex justify-content-center gap-4">
-                                            {{-- 1. ธนาคารขยะรีไซเคิล --}}
+                                            {{-- 1. ธนาคารขยะรีไซเคิล --}
                                             <div class="form-check mb-0" title="ธนาคารขยะรีไซเคิล">
                                                 <input class="form-check-input chk-recycle" type="checkbox"
                                                        name="services[{{$user->id}}][recycle]" value="1"
@@ -177,7 +178,7 @@
                                                        {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Recycle Bank Staff']) ? '' : 'disabled' }}>
                                             </div>
 
-                                            {{-- 2. ธนาคารขยะเปียก --}}
+                                            {{-- 2. ธนาคารขยะเปียก --}
                                             <div class="form-check mb-0" title="ธนาคารขยะเปียก">
                                                 <input class="form-check-input chk-food" type="checkbox"
                                                        name="services[{{$user->id}}][food_waste]" value="1"
@@ -185,7 +186,7 @@
                                                        {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'FoodWaste Staff']) ? '' : 'disabled' }}>
                                             </div>
 
-                                            {{-- 3. ขยะรายปี --}}
+                                            {{-- 3. ขยะรายปี --}
                                             <div class="form-check mb-0" title="ขยะรายปี">
                                                 <input class="form-check-input chk-annual" type="checkbox"
                                                        name="services[{{$user->id}}][annual_trash]" value="1"
@@ -193,11 +194,11 @@
                                                        {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Annual Trash Staff']) ? '' : 'disabled' }}>
                                             </div>
                                         </div>
-                                    </td>
+                                    </td> --}}
                                     <td class="align-middle text-center">
                                         <div class="d-flex flex-wrap justify-content-center gap-1">
                                             @if($hasWater)
-                                                <span class="badge badge-sm bg-gradient-info">ประปา ({{ $user->usermeterinfos->count() }})</span>
+                                                <span class="badge badge-sm bg-gradient-info">ประปา ({{ $activeWaterCount }})</span>
                                             @endif
                                             @if($hasRecycle)
                                                 <span class="badge badge-sm bg-gradient-success">รีไซเคิล</span>

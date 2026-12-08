@@ -142,12 +142,15 @@
                         </div>
 
                         {{-- 3. ค่าขยะรายปี --}}
-                        <div class="form-check form-switch mb-4 p-3 bg-gray-100 rounded-3 border-start border-warning border-4">
+                        <div class="form-check form-switch mb-3 p-3 bg-gray-100 rounded-3 border-start border-warning border-4">
                             <input class="form-check-input ms-0 chk-service" type="checkbox" name="svc_annual_trash" id="svc_annual_trash" value="1"
                                    {{ auth()->user()->hasAnyRole(['Super Admin', 'Admin', 'Annual Trash Staff']) ? 'checked' : 'disabled' }}>
                             <label class="form-check-label fw-bold ms-4" for="svc_annual_trash">ค่าขยะรายปี (เทศบาล)</label>
                             <p class="text-xxs mb-0 ms-4 text-muted">สิทธิ์ยกเว้น/จ่ายค่าขยะรายเดือน</p>
                         </div>
+
+                        {{-- 4. งานประปา --}}
+                        @include('admin.users._tabwater_service_switch')
 
                         <button type="submit" class="btn bg-gradient-primary w-100 py-3 mb-2">บันทึกและเปิดสิทธิ์</button>
                         <a href="{{ route('admin.users.index') }}" class="btn btn-outline-secondary w-100">ยกเลิก</a>

@@ -11,9 +11,14 @@
                 เลขทะเบียนมิเตอร์: <strong class="text-primary">{{ $meter->meternumber }}</strong>
             </p>
         </div>
-        <a href="{{ route('tabwater.members.index') }}" class="btn btn-light rounded-pill px-4 shadow-sm">
-            <i class="fas fa-arrow-left me-1"></i> กลับหน้ารายชื่อผู้ใช้น้ำ
-        </a>
+        <div class="d-flex gap-2">
+            <a href="{{ route('usermeter_infos.edit_invoices', $meter->meter_id) }}" class="btn btn-primary rounded-pill px-4 shadow-sm">
+                <i class="fas fa-file-invoice me-1"></i> ประวัติค่าน้ำ / ขอแก้ไขเลขมิเตอร์
+            </a>
+            <a href="{{ route('tabwater.members.index') }}" class="btn btn-light rounded-pill px-4 shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับหน้ารายชื่อผู้ใช้น้ำ
+            </a>
+        </div>
     </div>
 
     <!-- กล่องแสดงข้อมูลผู้ใช้เจ้าของมิเตอร์ -->

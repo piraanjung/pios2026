@@ -16,8 +16,16 @@ class WelfareMember extends Model
         'user_id',
         'membership_type',
         'status',
+        'prepaid_balance',
+        'total_contributed',
         'registered_at',
         'note',
+    ];
+
+    protected $casts = [
+        'prepaid_balance' => 'decimal:2',
+        'total_contributed' => 'decimal:2',
+        'registered_at' => 'datetime',
     ];
 
     public function user()
