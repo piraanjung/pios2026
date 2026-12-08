@@ -430,8 +430,8 @@ class PaymentController extends Controller
                 $query->select('meter_id', 'org_id_fk', 'user_id', 'meter_address', 'undertake_zone_id', 'undertake_subzone_id', 'submeter_name')
                       ->with([
                           // ดึงข้อมูล User พร้อมความสัมพันธ์ ตำบล อำเภอ จังหวัด ที่อยู่ใน Model User
-                          'user:id,prefix,firstname,lastname,phone,tambon_code,district_code,province_code',
-                          'user.user_tambon:id,tambon_name', // ชื่อฟังก์ชันความสัมพันธ์ใน Model User
+                          'user:id,prefix,firstname,lastname,phone,address,tambon_code,district_code,province_code',
+                          'user.user_tambon:id,tambon_name,zipcode', // ชื่อฟังก์ชันความสัมพันธ์ใน Model User
                           'user.user_district:id,district_name',
                           'user.user_province:id,province_name',
                           'undertake_subzone:id,subzone_name',
@@ -452,8 +452,8 @@ class PaymentController extends Controller
             'tw_meter_infos' => function ($query) {
                 $query->select('meter_id', 'org_id_fk', 'user_id', 'meter_address', 'undertake_zone_id', 'undertake_subzone_id', 'submeter_name')
                       ->with([
-                          'user:id,prefix,firstname,lastname,phone,tambon_code,district_code,province_code',
-                          'user.user_tambon:id,tambon_name',
+                          'user:id,prefix,firstname,lastname,phone,address,tambon_code,district_code,province_code',
+                          'user.user_tambon:id,tambon_name,zipcode',
                           'user.user_district:id,district_name',
                           'user.user_province:id,province_name',
                           'undertake_subzone:id,subzone_name',
