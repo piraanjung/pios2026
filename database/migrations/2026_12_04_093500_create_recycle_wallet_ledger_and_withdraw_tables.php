@@ -69,7 +69,7 @@ return new class extends Migration
                     $table->string('proxy_relationship', 100)->nullable()->after('proxy_id_card');
                 }
                 if (!Schema::hasColumn('kp_money_requests', 'note')) {
-                    $table->text('note')->nullable()->after('payout_date');
+                    $table->text('note')->nullable();
                 }
             });
         }

@@ -17,14 +17,14 @@ return new class extends Migration
         $table->id();
 
         // ✅ เชื่อม org
-        $table->unsignedBigInteger('org_id_fk');
+        $table->foreignId('org_id_fk')->constrained('organizations')->onDelete('cascade');
         
         // User คนเบิก (ผูกกับตาราง users ปกติ)
-        $table->unsignedBigInteger('requester_id_fk')->on('users')->onDelete('cascade');
-        $table->unsignedBigInteger('approve_workflow_id_fk')->on('approval_workflows')->onDelete('cascade');
+        $table->foreignId('requester_id_fk')->constrained('users')->onDelete('cascade');
+        $table->unsignedBigInteger('approve_workflow_id_fk')->nullable();
           
         // พัสดุที่เบิก
-        $table->foreign('inv_item_id_fk')->references('id')->on('inv_items');
+        $table->foreignId('inv_item_id_fk')->constrained('inv_items')->onDelete('cascade');
         
         $table->integer('quantity'); 
         $table->string('purpose')->nullable(); 

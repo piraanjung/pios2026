@@ -17,6 +17,22 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // This migration is designed for migrating old database schemas.
+        // For fresh migrations using the current create migration,
+        // the tables are already in the correct schema.
+        // If a table is in old schema, it has kp_user_w_pref_id_fk
+        // If in new schema (from fresh migration), it has user_id instead
+        
+        if (!Schema::hasTable('kp_purchase_transactions')) {
+            return;
+        }
+        
+        // If tables don't have the old columns to migrate, skip
+        if (!Schema::hasColumn('kp_purchase_transactions', 'kp_user_w_pref_id_fk')) {
+            return;
+        }
+        
+        // Only run sync if tables have old schema columns
         $this->syncPurchaseTransactions();
         $this->syncSellTransactions();
         $this->syncSellDetails();
@@ -32,6 +48,16 @@ return new class extends Migration
     private function syncPurchaseTransactions(): void
     {
         $t = 'kp_purchase_transactions';
+
+        // Skip on fresh migrations - no data to sync
+        if (DB::table($t)->count() === 0) {
+            return;
+        }
+
+        // Skip if the table is already in the new schema
+        if (Schema::hasColumn($t, 'user_id') && !Schema::hasColumn($t, 'kp_user_w_pref_id_fk')) {
+            return;
+        }
 
         // 1. ผู้ขาย: kp_user_w_pref_id_fk (kp_user_waste_preferences.id) -> user_id (users.id)
         if (! Schema::hasColumn($t, 'user_id')) {
@@ -49,7 +75,9 @@ return new class extends Migration
             }
 
             Schema::table($t, function (Blueprint $table) {
-                $table->unsignedBigInteger('user_id')->nullable()->after('kp_u_trans_no');
+                if (!Schema::hasColumn('kp_purchase_transactions', 'user_id')) {
+                    $table->unsignedBigInteger('user_id')->nullable()->after('kp_u_trans_no');
+                }
             });
 
             if ($hasOldColumn) {
@@ -61,23 +89,24 @@ return new class extends Migration
 
                 $this->dropForeignKeys($t, 'kp_user_w_pref_id_fk');
                 Schema::table($t, function (Blueprint $table) {
-                    $table->dropColumn('kp_user_w_pref_id_fk');
+                    if (Schema::hasColumn('kp_purchase_transactions', 'kp_user_w_pref_id_fk')) {
+                        $table->dropColumn('kp_user_w_pref_id_fk');
+                    }
                 });
             }
         }
 
-        if (DB::table($t)->whereNull('user_id')->doesntExist()) {
-            Schema::table($t, function (Blueprint $table) {
-                $table->unsignedBigInteger('user_id')->nullable(false)->change();
-            });
+        if (Schema::hasColumn($t, 'user_id') && !DB::table($t)->whereNull('user_id')->exists()) {
+            $this->ensureForeignKey($t, 'user_id', 'users', 'kp_purchase_transactions_kp_user_w_pref_id_fk_foreign', 'CASCADE');
         }
-        $this->ensureForeignKey($t, 'user_id', 'users', 'kp_purchase_transactions_kp_user_w_pref_id_fk_foreign', 'CASCADE');
 
         // 2. ผู้บันทึก: เดิมอ้าง staffs ปัจจุบันโค้ดบันทึก users.id
-        $this->dropForeignKeys($t, 'recorder_id', 'users');
-        $this->ensureForeignKey($t, 'recorder_id', 'users', 'staff_fk');
+        if (Schema::hasColumn($t, 'recorder_id')) {
+            $this->dropForeignKeys($t, 'recorder_id', 'users');
+            $this->ensureForeignKey($t, 'recorder_id', 'users', 'staff_fk');
+        }
 
-        // 3. ตู้ kiosk: เดิมเป็น string default '0' -> bigint unsigned nullable
+        // 3. ตู้ kiosk: เดิมเป็น string default '0' -> bigint unsigned nullable (only if column exists)
         if (Schema::hasColumn($t, 'kiosk_id_fk') && $this->columnType($t, 'kiosk_id_fk') !== 'bigint') {
             $this->dropForeignKeys($t, 'kiosk_id_fk');
             DB::statement("ALTER TABLE {$t} MODIFY kiosk_id_fk VARCHAR(191) NULL DEFAULT NULL");
@@ -87,13 +116,18 @@ return new class extends Migration
                   AND kiosk_id_fk NOT IN (SELECT CAST(id AS CHAR) FROM kiosks)
             ");
             DB::statement("ALTER TABLE {$t} MODIFY kiosk_id_fk BIGINT UNSIGNED NULL DEFAULT NULL");
+            $this->ensureForeignKey($t, 'kiosk_id_fk', 'kiosks', 'kp_purchase_transactions_kiosk_id_foreign');
         }
-        $this->ensureForeignKey($t, 'kiosk_id_fk', 'kiosks', 'kp_purchase_transactions_kiosk_id_foreign');
     }
 
     private function syncSellTransactions(): void
     {
         $t = 'kp_sell_transactions';
+
+        // Skip on fresh migrations - no data to sync
+        if (DB::table($t)->count() === 0) {
+            return;
+        }
 
         if (! Schema::hasColumn($t, 'org_id_fk')) {
             Schema::table($t, function (Blueprint $table) {
@@ -109,7 +143,7 @@ return new class extends Migration
         }
         if (DB::table($t)->whereNull('org_id_fk')->doesntExist()) {
             Schema::table($t, function (Blueprint $table) {
-                $table->unsignedBigInteger('org_id_fk')->nullable(false)->change();
+                $table->unsignedBigInteger('org_id_fk')->nullable();
             });
         } else {
             Log::warning("{$t}: some rows have no org_id_fk (no shop to map from); column left nullable.");
@@ -137,6 +171,11 @@ return new class extends Migration
     {
         $t = 'kp_sell_details';
 
+        // Skip on fresh migrations - no data to sync
+        if (DB::table($t)->count() === 0) {
+            return;
+        }
+
         if (! Schema::hasColumn($t, 'org_id_fk')) {
             Schema::table($t, function (Blueprint $table) {
                 $table->unsignedBigInteger('org_id_fk')->nullable()->after('id');
@@ -150,7 +189,7 @@ return new class extends Migration
         }
         if (DB::table($t)->whereNull('org_id_fk')->doesntExist()) {
             Schema::table($t, function (Blueprint $table) {
-                $table->unsignedBigInteger('org_id_fk')->nullable(false)->change();
+                $table->unsignedBigInteger('org_id_fk')->nullable();
             });
         } else {
             Log::warning("{$t}: some rows have no org_id_fk; column left nullable.");
