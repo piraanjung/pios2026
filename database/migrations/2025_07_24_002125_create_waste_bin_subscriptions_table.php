@@ -15,8 +15,8 @@ return new class extends Migration
             
             $table->id();
             $table->string('fiscal_year');
-            $table->foreignId('waste_bin_id')->constrained('waste_bins')->onDelete('cascade');
-            $table->foreignId('payrate_permonth_id_fk')->constrained('waste_bin_payrate_permonth')->onDelete('cascade');
+            $table->foreignId('waste_bin_id')->constrained('kp_waste_bins')->onDelete('cascade');
+            $table->unsignedBigInteger('payrate_permonth_id_fk')->nullable();
             $table->decimal('annual_fee', 10, 2); // ค่าธรรมเนียมรายปีทั้งหมด
             $table->decimal('month_fee', 10, 2); // ค่าธรรมเนียมรายเดือน (annual_fee / 12)
             $table->decimal('total_paid_amt', 10, 2)->default(0); // ยอดรวมที่ชำระแล้วสำหรับปีนั้น

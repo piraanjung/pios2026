@@ -12,15 +12,18 @@ return new class extends Migration
     public function up()
     {
         Schema::table('tw_notifies', function (Blueprint $table) {
-            // 1. เปลี่ยน user_id ให้เป็น nullable (สำหรับผู้แจ้งที่ไม่ใช่สมาชิก)
-            $table->unsignedBigInteger('user_id')->nullable()->change();
+            // Add columns (can't use change() without DBAL)
+            if (!Schema::hasColumn('tw_notifies', 'org_id_fk')) {
+                $table->string('org_id_fk')->nullable();
+            }
+            if (!Schema::hasColumn('tw_notifies', 'reporter_name')) {
+                $table->string('reporter_name')->nullable();
+            }
+            if (!Schema::hasColumn('tw_notifies', 'reporter_phone')) {
+                $table->string('reporter_phone')->nullable();
+            }
 
-            // 2. เพิ่มคอลัมน์ใหม่สำหรับเก็บข้อมูลผู้แจ้ง
-            $table->string('org_id_fk')->nullable()->after('user_id');
-            $table->string('reporter_name')->after('org_id_fk');
-            $table->string('reporter_phone')->after('reporter_name');
-
-            // 3. ลบคอลัมน์ staff_id ออก (ถ้ามีอยู่ในตารางเดิม)
+            // Drop staff_id if it exists
             if (Schema::hasColumn('tw_notifies', 'staff_id')) {
                 $table->dropColumn('staff_id');
             }

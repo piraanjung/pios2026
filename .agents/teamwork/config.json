@@ -1,0 +1,321 @@
+{
+  "customInstructions": {
+    "projectName": "PIOS 2026",
+    "description": "Platform for Integrated Operations System - Multi-tenant Laravel application for waste management, recycling, and utilities",
+    "framework": "Laravel 9",
+    "language": "PHP 8.1+",
+    "version": "1.0",
+    "lastUpdated": "2026-12-18",
+    "repository": {
+      "owner": "piraanjung",
+      "name": "pios2026",
+      "mainBranch": "main",
+      "developmentBranch": "develop"
+    },
+    "codeStandards": {
+      "psr": ["PSR-4", "PSR-12"],
+      "testing": {
+        "framework": "PHPUnit",
+        "minimumCoverage": 80,
+        "criticalCoverage": 100,
+        "featureTestPath": "tests/Feature/",
+        "unitTestPath": "tests/Unit/",
+        "runCommand": "php artisan test"
+      },
+      "namingConventions": {
+        "controllers": "{Feature}Controller",
+        "models": "{Entity}",
+        "services": "{Domain}Service",
+        "traits": "{Purpose}Trait",
+        "migrations": "YYYY_MM_DD_HHMMSS_description.php",
+        "tables": "prefix_table_name"
+      },
+      "fileStructure": {
+        "models": "app/Models/",
+        "controllers": "app/Http/Controllers/",
+        "services": "app/Services/",
+        "migrations": "database/migrations/",
+        "views": "resources/views/",
+        "assets": {
+          "css": "resources/css/",
+          "js": "resources/js/"
+        },
+        "tests": "tests/"
+      }
+    },
+    "architecture": {
+      "pattern": "MVC with Service Layer",
+      "multiTenant": true,
+      "tenantIsolation": {
+        "trait": "BelongsToOrganization",
+        "strategy": "prefix_table_names",
+        "critical": true,
+        "examples": ["kp_", "other_org_prefixes"],
+        "rules": [
+          "Always filter by org_id in queries",
+          "Use BelongsToOrganization trait on all multi-tenant models",
+          "Never query across organizations",
+          "Include organization context at every layer"
+        ]
+      },
+      "keyDomains": [
+        {
+          "name": "Recycling Bank & Kiosk",
+          "services": ["RecycleWalletService", "KioskPricingService"],
+          "models": ["WasteBankTransaction", "KpTbankItems", "KpTbank"],
+          "status": "Recently fixed (Priority 1)"
+        },
+        {
+          "name": "Smart Utilities",
+          "services": ["SmartUtilityService"],
+          "models": ["SmartUtilityTicket", "SmartUtilityItem", "SmartUtilityConfig"],
+          "status": "Active"
+        },
+        {
+          "name": "Annual Trash Collection",
+          "services": ["TrashCollectionService"],
+          "models": ["AnnualTrash", "AnnualTrashSubscription", "AnnualTrashPayment"],
+          "status": "Active"
+        },
+        {
+          "name": "Welfare Payouts",
+          "services": ["WelfarePayoutService"],
+          "models": ["WelfarePayout"],
+          "status": "Active"
+        }
+      ]
+    },
+    "database": {
+      "type": "MySQL",
+      "connection": "mysql",
+      "migrationsRequired": true,
+      "transactions": {
+        "required": ["Financial operations", "Multi-step inventory updates", "Complex state changes"],
+        "pattern": "DB::transaction(function () { })"
+      },
+      "features": {
+        "softDeletes": true,
+        "timestamps": true,
+        "auditing": "Available for financial transactions",
+        "persistentConnections": "Available with DB_PERSISTENT=true"
+      }
+    },
+    "frontend": {
+      "cssFramework": "Tailwind CSS",
+      "jsFramework": "Vue/React with Alpine.js",
+      "templateEngine": "Blade",
+      "buildTool": "Laravel Mix (Webpack)",
+      "buildCommands": {
+        "development": "npm run dev",
+        "watch": "npm run watch",
+        "production": "npm run prod"
+      }
+    },
+    "dependencies": {
+      "key": [
+        "laravel/framework ^9.2",
+        "laravel/sanctum ^2.14.1",
+        "spatie/laravel-permission ^5.5",
+        "maatwebsite/excel ^3.1",
+        "intervention/image ^2.7",
+        "barryvdh/laravel-dompdf ^3.1",
+        "simplesoftwareio/simple-qrcode ~4"
+      ],
+      "devDependencies": [
+        "phpunit/phpunit ^9.5.10",
+        "fakerphp/faker ^1.9.1",
+        "laravel-mix ^6.0.6"
+      ],
+      "frontendDependencies": [
+        "tailwindcss ^3.0.18",
+        "alpinejs ^3.4.2",
+        "axios ^0.25"
+      ]
+    },
+    "recentChanges": {
+      "priority1Fixes": {
+        "date": "2026-12-15",
+        "status": "Complete - Ready for Implementation",
+        "fixedFiles": [
+          "app/Services/RecycleWalletServiceFixed.php",
+          "app/Services/KioskPricingServiceFixed.php",
+          "app/Models/KeptKaya/KpTbankItemsPriceAndPointFixed.php",
+          "app/Http/Controllers/KeptKaya/KpTbankItemsPriceAndPointControllerFixed.php"
+        ],
+        "bugsFixed": [
+          {
+            "id": 1,
+            "title": "Wallet Synchronization",
+            "affectedFiles": ["RecycleWalletServiceFixed.php"]
+          },
+          {
+            "id": 2,
+            "title": "Rounding Accuracy",
+            "affectedFiles": ["RecycleWalletServiceFixed.php", "KioskPricingServiceFixed.php"]
+          },
+          {
+            "id": 3,
+            "title": "Atomic Transaction Handling",
+            "affectedFiles": ["KpTbankItemsPriceAndPointControllerFixed.php"]
+          },
+          {
+            "id": 4,
+            "title": "Member Validation",
+            "affectedFiles": ["RecycleWalletServiceFixed.php"]
+          },
+          {
+            "id": 6,
+            "title": "Price Validation",
+            "affectedFiles": ["KioskPricingServiceFixed.php"]
+          },
+          {
+            "id": 11,
+            "title": "Organization Isolation",
+            "affectedFiles": ["KioskPricingServiceFixed.php"]
+          }
+        ],
+        "referenceDocumentation": [
+          "RECYCLING_BANK_KIOSK_ANALYSIS.md",
+          "PRIORITY_1_FIXES_MIGRATION_GUIDE.md",
+          "CODE_REVIEW_CHECKLIST.md",
+          "PRIORITY_1_FIXES_QUICK_REFERENCE.md"
+        ]
+      }
+    },
+    "businessRules": {
+      "recyclingBank": {
+        "monetaryPrecision": "2 decimal places",
+        "transactionAtomicity": "All-or-nothing (use transactions)",
+        "memberValidation": "Required before transactions",
+        "organizationIsolation": "Enforced at all layers"
+      },
+      "pricing": {
+        "decimalHandling": "Use bcmath for precision",
+        "roundingRules": "Currency: 2 decimals, Points: may differ",
+        "validation": "Enforce business constraints"
+      }
+    },
+    "commonProblems": {
+      "nPlus1Queries": {
+        "problem": "Loading related data in loops",
+        "solution": "Use eager loading with with()",
+        "example": "Item::with('organization')->get()"
+      },
+      "transactionFailures": {
+        "problem": "Improper transaction wrapping",
+        "solution": "Use DB::transaction() wrapper",
+        "example": "DB::transaction(function () { ... })"
+      },
+      "organizationLeaks": {
+        "problem": "Querying across organizations",
+        "solution": "Filter by org_id at every layer",
+        "example": "Model::where('org_id', auth()->user()->org_id)->get()"
+      },
+      "decimalErrors": {
+        "problem": "Floating point precision issues",
+        "solution": "Use bcmath for monetary calculations",
+        "example": "bcmul($price, $qty, 2)"
+      }
+    },
+    "developmentWorkflow": {
+      "startup": [
+        "cp .env.example .env",
+        "composer install",
+        "npm install",
+        "php artisan key:generate",
+        "php artisan migrate",
+        "npm run dev",
+        "php artisan serve"
+      ],
+      "features": [
+        "Create feature branch",
+        "Create migration if needed",
+        "Write tests first (TDD)",
+        "Implement feature",
+        "Test locally",
+        "Compile assets",
+        "Submit PR"
+      ],
+      "usefulCommands": {
+        "development": [
+          "php artisan serve",
+          "npm run watch",
+          "php artisan migrate",
+          "php artisan test",
+          "php artisan cache:clear",
+          "php artisan tinker"
+        ],
+        "deployment": [
+          "composer install",
+          "npm install",
+          "php artisan migrate",
+          "php artisan cache:clear",
+          "npm run prod"
+        ]
+      }
+    },
+    "codeReviewChecklist": [
+      "Follows Laravel & PSR-4 conventions",
+      "Organization isolation enforced",
+      "Transactions used for financial operations",
+      "Tests written and passing",
+      "No N+1 queries (eager loading used)",
+      "Inputs validated, outputs escaped",
+      "Database migrations included",
+      "Assets compiled for production",
+      "Error handling with logging",
+      "Documentation updated"
+    ],
+    "securityRequirements": [
+      "Validate all user inputs",
+      "Escape output in views",
+      "Use Laravel authorization (gates/policies)",
+      "Implement role-based access control (Spatie)",
+      "Never trust user data",
+      "Hash sensitive information",
+      "Log security events",
+      "Use HTTPS in production",
+      "Rotate secrets regularly"
+    ],
+    "resources": {
+      "internalDocumentation": [
+        "00_START_HERE.md",
+        "README.md",
+        "DELIVERY_SUMMARY.md",
+        "RECYCLING_BANK_KIOSK_ANALYSIS.md",
+        "PRIORITY_1_FIXES_MIGRATION_GUIDE.md",
+        "CODE_REVIEW_CHECKLIST.md"
+      ],
+      "externalResources": [
+        {
+          "name": "Laravel Documentation",
+          "url": "https://laravel.com/docs"
+        },
+        {
+          "name": "PHP Documentation",
+          "url": "https://www.php.net/docs.php"
+        },
+        {
+          "name": "MySQL Documentation",
+          "url": "https://dev.mysql.com/doc/"
+        },
+        {
+          "name": "Tailwind CSS",
+          "url": "https://tailwindcss.com/docs"
+        },
+        {
+          "name": "Alpine.js",
+          "url": "https://alpinejs.dev/"
+        },
+        {
+          "name": "Spatie Laravel Permission",
+          "url": "https://spatie.be/docs/laravel-permission"
+        },
+        {
+          "name": "PSR Standards",
+          "url": "https://www.php-fig.org/psr/"
+        }
+      ]
+    }
+  }
+}

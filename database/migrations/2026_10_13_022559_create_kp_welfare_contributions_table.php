@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
             $table->unsignedBigInteger('org_id_fk');
             $table->foreignId('user_id')->constrained('users')->onDelete('cascade');
-            $table->foreignId('payout_id')->nullable()->constrained('welfare_payouts')->onDelete('cascade');
+            $table->foreignId('payout_id')->nullable()->constrained('kp_welfare_payouts')->onDelete('cascade');
             $table->decimal('amount', 10, 2)->default(60.00);
             $table->enum('payment_method', ['auto_wallet', 'cash', 'transfer', 'pending_deduct'])->default('pending_deduct');
             $table->enum('status', ['pending', 'paid', 'exempted'])->default('pending');

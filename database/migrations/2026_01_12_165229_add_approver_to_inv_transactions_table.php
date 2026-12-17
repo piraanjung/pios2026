@@ -15,8 +15,8 @@ return new class extends Migration
 {
     Schema::table('inv_transactions', function (Blueprint $table) {
         // เพิ่มชื่อผู้เบิก (เผื่อคีย์แทนคนอื่น) และ ชื่อผู้อนุมัติ
-        $table->string('requester_name')->after('user_id_fk')->nullable(); 
-        $table->string('approver_name')->after('requester_name')->nullable();
+        $table->string('requester_name')->nullable(); 
+        $table->string('approver_name')->nullable();
     });
 }
 

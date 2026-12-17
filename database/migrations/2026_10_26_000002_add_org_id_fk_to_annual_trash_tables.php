@@ -11,6 +11,7 @@ return new class extends Migration
         'annual_trashs',
         'annual_trash_payments',
         'annual_trash_payrate_permonth',
+        'annual_trash_subscriptions',
     ];
 
     public function up(): void
@@ -36,7 +37,7 @@ return new class extends Migration
             SQL);
         }
 
-        if (Schema::hasTable('annual_trash_payments') && Schema::hasTable('annual_trash_subscriptions')) {
+        if (Schema::hasTable('annual_trash_payments') && Schema::hasTable('annual_trash_subscriptions') && Schema::hasColumn('annual_trash_subscriptions', 'org_id_fk')) {
             DB::statement(<<<'SQL'
                 UPDATE annual_trash_payments AS payments
                 INNER JOIN annual_trash_subscriptions AS subscriptions
@@ -46,7 +47,7 @@ return new class extends Migration
             SQL);
         }
 
-        if (Schema::hasTable('annual_trash_payrate_permonth') && Schema::hasTable('budget_year')) {
+        if (Schema::hasTable('annual_trash_payrate_permonth') && Schema::hasTable('budget_year') && Schema::hasColumn('budget_year', 'org_id_fk')) {
             DB::statement(<<<'SQL'
                 UPDATE annual_trash_payrate_permonth AS payrates
                 INNER JOIN budget_year AS years ON years.id = payrates.budgetyear_idfk
