@@ -73,12 +73,12 @@
                         <div class="mb-3">
                             <div class="row">
                                 <div class="col-12 col-md-4">
-                                    <label for="payrate_peryear" class="form-label">อัตราค่าบริการต่อเดือน <span
+                                    <label for="payrate_permonth" class="form-label">อัตราค่าบริการต่อเดือน <span
                                             class="text-danger">*</span></label>
                                     <input type="number" step="0.01" class="form-control" id="payrate_permonth"
-                                        name="payrate_permonth" value="{{ old('payrate_permont') }}" required
+                                        name="payrate_permonth" value="{{ old('payrate_permonth') }}" required
                                         placeholder="เช่น 20.50">
-                                    @error('payrate_peryear')
+                                    @error('payrate_permonth')
                                         <div class="text-danger text-sm mt-1">{{ $message }}</div>
                                     @enderror
                                 </div>
@@ -126,9 +126,9 @@
 
 @section('script')
     <script>
-        $('#payrate_permonth').keyup(function () {
-            let payrate_permonth = $(this).val()
-            $('#payrate_peryear').val(payrate_permonth * 12)
-        })
+        $('#payrate_permonth').on('input change keyup', function () {
+            let payrate_permonth = parseFloat($(this).val()) || 0;
+            $('#payrate_peryear').val((payrate_permonth * 12).toFixed(2));
+        });
     </script>
 @endsection

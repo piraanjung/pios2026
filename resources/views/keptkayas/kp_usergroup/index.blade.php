@@ -1,138 +1,80 @@
-@extends('layouts.annual_trash')
+@extends('annual_trash.layout')
 
-
-@section('nav-header', 'กลุ่มผู้ใช้งาน')
+@section('nav-header', 'ตั้งค่าระบบ')
+@section('nav-main', 'กลุ่มผู้ใช้งาน')
 @section('nav-current', 'ตารางกลุ่มผู้ใช้งาน')
 @section('page-topic', 'ตารางกลุ่มผู้ใช้งาน')
 @section('nav-keptkayas.kp_usergroup', 'active')
 
-
 @section('content')
-
-    {{-- @if (collect($usergroups)->isEmpty())
-        <h4 class="text-center mt-3">ยังไม่มีข้อมูลประเภทผู้ใช้งาน</h4>
-    @else --}}
-        <div class="card card-outline card-danger">
-            <div class="card-header">
-                <h3 class="card-title"></h3>
-                <div class="card-tools">
-                    <a href="{{ route('keptkayas.kp_usergroup.create') }}" class="btn btn-primary fa-pull-right">เพิ่มข้อมูล</a>
-
-                </div>
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <div>
+                <h6 class="mb-0 fw-bold">กลุ่มผู้ใช้งาน / ประเภทผู้เสียค่าธรรมเนียม</h6>
+                <small class="text-secondary">กำหนดกลุ่มผู้ใช้เพื่อนำไปผูกกับอัตราค่าขยะรายเดือน</small>
             </div>
-            <div class="card-body pb-3 text-center">
-                <?php    $order = 1; ?>
+            <a href="{{ route('keptkayas.kp_usergroup.create') }}" class="btn btn-primary btn-sm mb-0">
+                <i class="fas fa-plus me-1"></i> เพิ่มกลุ่มผู้ใช้งาน
+            </a>
+        </div>
+        <div class="card-body pb-3">
+            @if (session('error'))
+                <div class="alert alert-danger text-white py-2 text-sm">{{ session('error') }}</div>
+            @endif
+            @if (session('success'))
+                <div class="alert alert-success text-white py-2 text-sm">{{ session('success') }}</div>
+            @endif
 
-                <div class="card">
-                    <div class="table-responsive">
-                        <table class="table align-items-center mb-0">
-                            <thead>
-                                <tr>
-                                    <th>ID</th>
-                                    <th>ชื่อกลุ่มผู้ใช้งาน</th>
-                                    <th>สถานะ</th>
-                                    <th class=""></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($usergroups as $usergroup)
-                                    <tr>
-                                        <td>{{ $usergroup->id }}</td>
-                                        <td>
-                                            <div class="d-flex px-2">
-                                                <div>
-
-                                                </div>
-                                                <div class="my-auto">
-                                                    <h6 class="mb-0">{{ $usergroup->usergroup_name }}</h6>
-                                                </div>
-                                            </div>
-                                        </td>
-
-
-                                        <td>
-                                            <span class="badge badge-success">
-                                                @if ($usergroup->deleted == '0' && $usergroup->status == 'active')
-                                                    มีการใช้งานอยู่
-                                                @endif
-                                            </span>
-                                        </td>
-
-                                        <td class="align-middle">
-                                            <ul class="navbar-nav">
-                                                <li class="nav-item dropdown">
-                                                    <a class="nav-link" data-toggle="dropdown" href="#" aria-expanded="false">
-                                                        <i class="far fa-comments"></i>
-                                                    </a>
-                                                    <div class="dropdown-menu dropdown-menu-sm dropdown-menu-right"
-                                                        style="left: inherit; right: 0px;">
-
-                                                        <ul class="navbar-nav">
-                                                            <li><a class="dropdown-item text-center"
-                                                                    href="{{ route('keptkayas.kp_usergroup.edit', $usergroup) }}">แก้ไขข้อมูล</a>
-                                                            </li>
-                                                            <li>
-                                                                @if ($usergroup->deleted == 0)
-                                                                    <form
-                                                                        action="{{ route('keptkayas.kp_usergroup.destroy', $usergroup) }}"
-                                                                        method="Post">
-                                                                        @csrf
-                                                                        @method('DELETE')
-                                                                        <a class="dropdown-item text-center test"
-                                                                            href="javascript:test()">ลบขัอมูล</a>
-                                                                    </form>
-                                                                @endif
-
-                                                            </li>
-                                                        </ul>
-                                                    </div>
-                                                </li>
-                                            </ul>
-
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+            <div class="table-responsive">
+                <table class="table align-items-center mb-0">
+                    <thead class="bg-light">
+                        <tr>
+                            <th class="text-center" style="width: 70px;">ID</th>
+                            <th>ชื่อกลุ่มผู้ใช้งาน</th>
+                            <th class="text-center">สถานะ</th>
+                            <th class="text-end">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($usergroups as $usergroup)
+                            <tr>
+                                <td class="text-center">{{ $usergroup->id }}</td>
+                                <td>
+                                    <h6 class="mb-0 text-sm">{{ $usergroup->usergroup_name }}</h6>
+                                </td>
+                                <td class="text-center">
+                                    @if ($usergroup->deleted == '0' && $usergroup->status == 'active')
+                                        <span class="badge bg-gradient-success">ใช้งานอยู่</span>
+                                    @else
+                                        <span class="badge bg-gradient-secondary">ปิดใช้งาน</span>
+                                    @endif
+                                </td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm btn-outline-warning mb-0 me-1"
+                                        href="{{ route('keptkayas.kp_usergroup.edit', $usergroup) }}">
+                                        <i class="fas fa-edit me-1"></i> แก้ไข
+                                    </a>
+                                    @if ($usergroup->deleted == 0)
+                                        <form action="{{ route('keptkayas.kp_usergroup.destroy', $usergroup) }}"
+                                            method="POST" class="d-inline"
+                                            onsubmit="return confirm('ยืนยันการลบกลุ่มผู้ใช้งาน {{ $usergroup->usergroup_name }} ?');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger mb-0">
+                                                <i class="fas fa-trash me-1"></i> ลบ
+                                            </button>
+                                        </form>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="4" class="text-center text-secondary py-4">ยังไม่มีข้อมูลกลุ่มผู้ใช้งาน</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
-    {{-- @endif --}}
-
-@endsection
-
-
-@section('script')
-    <script>
-        $('a.test').on('click', function (e) {
-            e.preventDefault();
-            let res = window.confirm("ต้องการลบ ?")
-            if (res === true) {
-                $(this).closest('form').submit();
-            }
-            return false;
-        });
-
-        function deleteData(del_id) {
-            var r = confirm("ต้องการลบข้อมูลใช่หรือไม่!");
-            if (r == true) {
-                //หาว่ามีผูกใน user_meter_infos table ไหม
-                $.get('/api/tabwatermeter/checkTabwatermeterMatchedUserMeterInfos/' + del_id)
-                    .done(function (data) {
-                        if (data == 0) {
-                            $.get('/tabwatermeter/' + del_id + '/delete').then((res) => {
-                                alert('ทำการลบข้อมูลเรียบร้อย')
-                                setTimeout(() => {
-                                    window.location.reload()
-                                }, 500)
-
-                            })
-                        } else {
-                            alert(`ไม่สามารถลบได้เนื่องจากมีการใช้ข้อมูลขนาดมิเตอร์นี้`)
-                        }
-                    })
-            }
-        }
-    </script>
+    </div>
 @endsection

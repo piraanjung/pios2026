@@ -188,6 +188,8 @@ Route::middleware(['throttle:api'])->name('api.')->group(function () {
         Route::post('/authen', [UsersController::class, 'authen']);
         Route::post('/staff_authen', [UsersController::class, 'staff_authen']);
         Route::post('/staff_login_core', [UsersController::class, 'staff_login_core']);
+        Route::post('/staff/set_pin', [UsersController::class, 'staff_set_pin']);
+        Route::post('/staff/login_pin', [UsersController::class, 'staff_login_pin']);
         Route::post('/staff/verify_token', [UsersController::class, 'verify_staff_token']);
         Route::post('/staff/logout', [UsersController::class, 'staff_logout']);
     });

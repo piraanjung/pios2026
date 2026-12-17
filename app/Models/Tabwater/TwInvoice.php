@@ -36,6 +36,7 @@ class TwInvoice extends Model
         'currentmeter',
         'recorder_id',
         'meter_recorded_at',
+        'meter_photo_url',
         'previous_balance',
         'status',
         'created_at',
@@ -124,6 +125,51 @@ class TwInvoice extends Model
         }
 
         return 0;
+    }
+
+    /**
+     * สร้างรหัสเลขใบแจ้งหนี้อ้างอิงรูปแบบ INV{ปีงบประมาณไทย 2 หลัก}{รัน 5 หลักจาก id} เช่น INV7000588
+     */
+    public static function formatInvoiceRef(?object $invoice, ?string $fallbackBudgetYear = null): string
+    {
+        $rawId = $invoice ? ($invoice->id ?? $invoice->inv_id ?? null) : null;
+        if (empty($rawId)) {
+            return '-';
+        }
+
+        $budgetYearName = '';
+        if (isset($invoice->invoice_period) && isset($invoice->invoice_period->budgetyear)) {
+            $budgetYearName = (string) ($invoice->invoice_period->budgetyear->budgetyear_name ?? '');
+        }
+        if ($budgetYearName === '' && !empty($fallbackBudgetYear)) {
+            $fallbackDigits = preg_replace('/\D+/', '', (string) $fallbackBudgetYear);
+            if (strlen($fallbackDigits) >= 2) {
+                $budgetYearName = $fallbackDigits;
+            }
+        }
+        if ($budgetYearName === '') {
+            $periodId = (int) ($invoice->inv_period_id_fk ?? 0);
+            if ($periodId > 0) {
+                $budgetYearName = (string) (DB::table('invoice_period as ip')
+                    ->join('budget_year as by', 'ip.budgetyear_id', '=', 'by.id')
+                    ->where('ip.id', $periodId)
+                    ->value('by.budgetyear_name') ?? '');
+            }
+        }
+        if ($budgetYearName === '') {
+            $orgId = (int) ($invoice->org_id_fk ?? (function_exists('getAuthOrgId') ? getAuthOrgId() : 0));
+            $budgetYearName = (string) (DB::table('budget_year')
+                ->when($orgId > 0, fn ($q) => $q->where('org_id_fk', $orgId))
+                ->where('status', 'active')
+                ->value('budgetyear_name') ?? ((int) date('Y') + 543));
+        }
+
+        $digits = preg_replace('/\D+/', '', $budgetYearName) ?: (string) ((int) date('Y') + 543);
+        $yy = substr($digits, -2);
+        $idStr = (string) $rawId;
+        $paddedId = str_pad($idStr, 5, '0', STR_PAD_LEFT);
+
+        return 'INV' . $yy . $paddedId;
     }
 
     /**

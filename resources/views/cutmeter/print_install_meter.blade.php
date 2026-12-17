@@ -44,24 +44,21 @@ $subzoneApi = new SubzoneController();
 
 
     <?php
-
     $headText = 'ดำเนินการติดตั้งมิเตอร์น้ำประปา';
-
-        ?>
+    $cutOrgCtx = \App\Support\OrgPrintHelper::resolve();
+    ?>
     <table class="table" id="logo" style="width:220mm; margin-left:5rem; margin-top:1rem">
         <tr>
             <td class="text-center">
-                <img src="{{ asset('logo/hs_logo.jpg') }}" style="width: 3cm; height:3cm">
+                <img src="{{ $cutOrgCtx['logo_url'] }}" style="width: 3cm; height:3cm; object-fit:contain;" onerror="this.style.display='none'">
             </td>
         </tr>
         <tr>
             <td>
-
-                <div>กิจการประปาเทศบาลตำบลขามป้อม</div>
-                <div>222 หมู่ 17 ต.ขามป้อม</div>
-                <div>อ.พระยืน จ.ขอนแก่น 40003</div>
+                <div>{{ $cutOrgCtx['dept_name'] }} {{ $cutOrgCtx['org_name'] }}</div>
+                <div>{{ trim(($cutOrgCtx['zone_name'] ?? '') . ' ' . ($cutOrgCtx['address'] ?? '')) }} {{ $cutOrgCtx['tambon'] ? 'ต.' . $cutOrgCtx['tambon'] : '' }}</div>
+                <div>{{ $cutOrgCtx['district'] ? 'อ.' . $cutOrgCtx['district'] : '' }} {{ $cutOrgCtx['province'] ? 'จ.' . $cutOrgCtx['province'] : '' }} {{ $cutOrgCtx['zipcode'] }}</div>
             </td>
-
         </tr>
     </table>
     <table class="table mt-4" style="width:220mm; margin-left:5rem">
@@ -100,7 +97,7 @@ $subzoneApi = new SubzoneController();
                         <?php
     echo ' ' . $cutmeterArr[0]['usermeterinfos'][0]->user->user_zone->zone_name;
                             ?>
-                        ต.ขามป้อม อ.พระยืน จ.ขอนแก่น
+                        ต.{{ $cutOrgCtx['tambon'] ?: '-' }} อ.{{ $cutOrgCtx['district'] ?: '-' }} จ.{{ $cutOrgCtx['province'] ?: '-' }}
                         <br>
                         ได้ทำการชำระค่าน้ำประปาที่ค้างชำระเรียบร้อยแล้ว
                         <br>จึงขอให้เจ้าหน้าที่ไปทำการติดตั้งมิเตอร์น้ำ

@@ -1,10 +1,43 @@
 <?php
 use App\Http\Controllers\Api\FunctionsController;
-$fnc = new FunctionsController();
-// dd($invoicesPaidForPrint);
+use App\Support\OrgPrintHelper;
+use Illuminate\Support\Str;
 
-$exp = explode(' ', $invoicesPaidForPrint[0]->tw_acc_transactions->updated_at);
+$fnc = new FunctionsController();
+
+$firstInv = $invoicesPaidForPrint[0] ?? null;
+$rcAccTrans = $firstInv?->tw_acc_transactions;
+$rcOrgId = (int) ($firstInv?->org_id_fk ?? $firstInv?->tw_meter_infos?->org_id_fk ?? 0);
+$resolvedOrg = (isset($orgCtx) && is_array($orgCtx) && ($rcOrgId === 0 || (int) ($orgCtx['org_id'] ?? 0) === $rcOrgId))
+    ? $orgCtx
+    : OrgPrintHelper::resolve($rcOrgId ?: null);
+
+$exp = explode(' ', (string) ($rcAccTrans?->updated_at ?? date('Y-m-d H:i:s')));
 $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
+
+$cashierUser = $rcAccTrans?->cashier_info;
+$cashierFullName = $cashierUser
+    ? trim(($cashierUser->prefix ?? '') . ($cashierUser->firstname ?? '') . ' ' . ($cashierUser->lastname ?? ''))
+    : '';
+$collectorSig = $resolvedOrg['signatories']['fin_head'] ?? ['name' => '', 'position' => 'ผู้อำนวยการกองคลัง', 'signature_img' => null];
+$receiverDisplayName = $cashierFullName !== '' ? $cashierFullName : ($collectorSig['name'] ?: '........................................');
+$receiverSigImg = $cashierUser?->signature_img ?? null;
+$finHeadDisplayName = !empty($collectorSig['name']) ? $collectorSig['name'] : '........................................';
+$finHeadPosition = !empty($collectorSig['position']) ? $collectorSig['position'] : 'ผู้อำนวยการกองคลัง';
+$finHeadSigImg = $collectorSig['signature_img'] ?? null;
+
+$effectiveRcOrgId = (int) ($resolvedOrg['org_id'] ?? $rcOrgId);
+$receiptSignatories = $effectiveRcOrgId > 0
+    ? (new \App\Services\DocumentSignatoryService())->resolveDocumentSignatories($effectiveRcOrgId, 'receipt', [
+        'requester' => [
+            'name' => $cashierFullName !== '' ? $cashierFullName : ($collectorSig['name'] ?? ''),
+            'position' => '',
+            'signature_img' => $receiverSigImg,
+        ],
+        'show_requester_signature' => true,
+        'is_approved' => true,
+    ])
+    : ['has_workflow' => false, 'slots' => []];
 ?>
 
 
@@ -14,7 +47,9 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
             {{ $page == 1 ? 'ต้นขั้ว' : 'สำเนา' }}ใบเสร็จรับเงิน/ใบกำกับภาษี 
             &nbsp;
             <div class="tax_number header-bg">
-                 เลขที่ผู้เสียภาษี 0&nbsp;9940&nbsp;00354&nbsp;02&nbsp;9
+                @if (!empty($resolvedOrg['tax_id']))
+                    เลขที่ผู้เสียภาษี {{ $resolvedOrg['tax_id_formatted'] }}
+                @endif
                 &nbsp;
             </div>
         </td>
@@ -46,10 +81,10 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
     </tr>
     <tr>
         <td colspan="7" class="text-left text-primary row2">
-             เทศบาลตำบลสวาท
+             {{ $resolvedOrg['org_name'] ?: '-' }}
             &nbsp;
             <div class="address2">
-               หมู่ 2 ถนนสวาท-หนองแสง ตำบลสวาท อำเภอเลิงนกทา จังหวัดยโสธร 35120
+               {{ $resolvedOrg['full_address'] ?: '-' }}
                 &nbsp;
             </div>
         </td>
@@ -81,7 +116,7 @@ $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
 
         <td colspan="3" rowspan="2" class="text-center border-0" >
             &nbsp;
-             <img src="{{ asset('/logo/swat.png') }}" width="100"> 
+             <img src="{{ $resolvedOrg['logo_url'] }}" width="100" alt="Logo" onerror="this.style.display='none'"> 
         </td>
     </tr>
 
@@ -361,10 +396,11 @@ style="margin-top:10px !important;"
  <tr>
         <td colspan="4" class="text-center border-0" rowspan="3" style="border-top: white solid 2px !important">
             &nbsp;
-
-             <div >งานประปา  โทร. 0-4578-17380 ต่อ 102</div>
-            <!-- <div > งานจัดเก็บ โทร. 0834525757</div>  -->
-
+            @if (!empty($resolvedOrg['phone']))
+                <div>{{ $resolvedOrg['dept_name'] }} โทร. {{ $resolvedOrg['phone'] }}</div>
+            @else
+                <div>{{ $resolvedOrg['dept_name'] }}</div>
+            @endif
         </td>
         <td class="pl-2 summary_text" colspan="4">
             <!-- &nbsp; -->
@@ -379,7 +415,7 @@ style="margin-top:10px !important;"
     <tr>
         <td class="pl-3 summary_text" colspan="4">
             <!-- &nbsp; -->
-             ภาษีมูลค่าเพิ่ม 7% <span class="baht"> (บาท)</span> 
+             ภาษีมูลค่าเพิ่ม {{ $resolvedOrg['vat_percent'] > 0 ? rtrim(rtrim(number_format($resolvedOrg['vat_percent'], 2), '0'), '.') . '%' : '' }} <span class="baht"> (บาท)</span> 
         </td>
         <td class="text-right t2-pr-3 pt-2">
             <!-- {{-- &nbsp; --}} -->
@@ -413,55 +449,39 @@ style="margin-top:10px !important;"
     </tr>
 </table>
 
+@if(!empty($receiptSignatories['has_workflow']) && !empty($receiptSignatories['slots']))
+    @include('components.document_signatories', ['signatoryData' => $receiptSignatories, 'compact' => true, 'showDate' => false])
+@else
 <table border="0" width="100%" class="mt-2">
     <tr>
-        <!-- <td colspan="3" class="text-center border-right-none">
-            <div style="padding-bottom:20px !important">
-                <-- &nbsp; ->
-            &nbsp;&nbsp; &nbsp;&nbsp;  (ลงชื่อ)
-            <img src="{{ asset('sign/s1.png') }}"  width="150" height="40" style="position: relative; margin-top:-20px; margin-left: 0px; opacity: 0;">
-            </div>
-
-            <-- (&nbsp;&nbsp;{{ $invoicesPaidForPrint[0]->tw_acc_transactions->cashier_info->prefix . '' .
-                $invoicesPaidForPrint[0]->tw_acc_transactions->cashier_info->firstname . ' ' .
-                $invoicesPaidForPrint[0]->tw_acc_transactions->cashier_info->lastname }}&nbsp;&nbsp;) ->
-                ( &nbsp;&nbsp;นางสาวธนฤทัย ธนภัควงศ์&nbsp;&nbsp;)
-
-            </div>
-            <div>&nbsp;
-                ผู้รับเงิน
-            </div>
-
-        </td> -->
          <td colspan="3" class="text-center border-left-none">
             <div style="padding-bottom:20px !important">
-                <!-- &nbsp; -->
              (ลงชื่อ) 
-            <img src="{{ asset('sign/s1.png') }}"  width="150" height="40" style="position: absolute; margin-top:-5px; margin-left: -80px; opacity: 0;">
-
+            @if (!empty($receiverSigImg) && !Str::endsWith(strtolower($receiverSigImg), '.pdf'))
+                <img src="{{ asset($receiverSigImg) }}" width="130" height="40" style="position: absolute; margin-top:-5px; margin-left: -70px; object-fit: contain;">
+            @endif
             </div>
-                ( &nbsp;&nbsp;นางสาวธนฤทัย ธนภัควงศ์&nbsp;&nbsp;)
+                ( &nbsp;&nbsp;{{ $receiverDisplayName }}&nbsp;&nbsp;)
             </div>
             <div>
-                <!-- &nbsp; -->
                  ผู้รับเงิน
             </div>
 
         </td>
         <td colspan="3" class="text-center border-left-none">
             <div style="padding-bottom:20px !important">
-                <!-- &nbsp; -->
              (ลงชื่อ) 
-            <img src="{{ asset('sign/s1.png') }}"  width="150" height="40" style="position: absolute; margin-top:-5px; margin-left: -80px; opacity: 0;">
-
+            @if (!empty($finHeadSigImg) && !Str::endsWith(strtolower($finHeadSigImg), '.pdf'))
+                <img src="{{ asset($finHeadSigImg) }}" width="130" height="40" style="position: absolute; margin-top:-5px; margin-left: -70px; object-fit: contain;">
+            @endif
             </div>
-                ( &nbsp;&nbsp;นางสาววิไลภรณ์ เวชกามา&nbsp;&nbsp;)
+                ( &nbsp;&nbsp;{{ $finHeadDisplayName }}&nbsp;&nbsp;)
             </div>
             <div>
-                <!-- &nbsp; -->
-                 ผู้อำนวยการกองคลัง
+                 {{ $finHeadPosition }}
             </div>
 
         </td>
     </tr>
 </table>
+@endif

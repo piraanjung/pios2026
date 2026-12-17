@@ -42,11 +42,15 @@
                     <label class="form-label" for="org_name">ชื่อองค์กร</label>
                     <input class="form-control" id="org_name" name="org_name" value="{{ old('org_name', $organization->org_name) }}" required maxlength="255">
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <label class="form-label" for="org_dept_name">ชื่อหน่วยงาน/กอง</label>
                     <input class="form-control" id="org_dept_name" name="org_dept_name" value="{{ old('org_dept_name', $organization->org_dept_name) }}" maxlength="255">
                 </div>
                 <div class="col-md-3">
+                    <label class="form-label" for="org_tax_id">เลขที่ผู้เสียภาษีองค์กร (13 หลัก)</label>
+                    <input class="form-control" id="org_tax_id" name="org_tax_id" value="{{ old('org_tax_id', $organization->org_tax_id) }}" maxlength="30" placeholder="เช่น 0994000354029">
+                </div>
+                <div class="col-md-2">
                     <label class="form-label" for="org_dept_short_name">ชื่อย่อหน่วยงาน</label>
                     <input class="form-control" id="org_dept_short_name" name="org_dept_short_name" value="{{ old('org_dept_short_name', $organization->org_dept_short_name) }}" maxlength="100">
                 </div>
@@ -238,7 +242,12 @@
                     </div>
                 </div>
 
-                <div class="col-12 mt-4"><h6 class="border-bottom pb-2 mb-0">ตั้งค่าระบบงานประปาและการตัด/ต่อมิเตอร์</h6></div>
+                <div class="col-12 mt-4 d-flex flex-wrap justify-content-between align-items-center border-bottom pb-2 gap-2">
+                    <h6 class="mb-0">ตั้งค่าระบบงานประปาและการตัด/ต่อมิเตอร์</h6>
+                    <a href="{{ route('admin.workflows.index') }}" class="btn btn-xs btn-outline-info mb-0">
+                        <i class="fas fa-sitemap me-1"></i> ตั้งค่าสายงานอนุมัติรายงาน/เอกสารทั้งหมด
+                    </a>
+                </div>
                 <div class="col-md-4">
                     <label class="form-label" for="meternumbercode">รหัสเลขมิเตอร์</label>
                     <input class="form-control" id="meternumbercode" name="meternumbercode" value="{{ old('meternumbercode', $organization->meternumbercode) }}" maxlength="255">

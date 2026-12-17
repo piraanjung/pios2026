@@ -393,6 +393,11 @@
                     </tbody>
                 </table>
             </div>
+            @if(!empty($documentSignatories['slots']))
+                <div id="ledgerSignatoriesBlock" class="mt-4 pt-2 border-top">
+                    @include('components.document_signatories', ['signatoryData' => $documentSignatories])
+                </div>
+            @endif
         </div>
     </div>
 @endsection
@@ -511,9 +516,10 @@
                 attributes += " " + elem.name + " ='" + elem.value + "' ";
             })
             var divToPrint = $(hashid).html();
+            var signHtml = $('#ledgerSignatoriesBlock').length ? $('#ledgerSignatoriesBlock')[0].outerHTML : '';
             var head = "<html><head>" + $("head").html() + "</head>";
             var allcontent = head + "<body  onload='window.print()' >" + "<" + tagname + attributes + ">" +
-                divToPrint + "</" + tagname + ">" + "</body></html>";
+                divToPrint + "</" + tagname + ">" + signHtml + "</body></html>";
             var newWin = window.open('', 'Print-Window');
             newWin.document.open();
             newWin.document.write(allcontent);

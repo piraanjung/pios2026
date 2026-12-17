@@ -4,6 +4,8 @@ namespace App\Http\Controllers\AnnualTrash;
 
 use App\Http\Controllers\Controller;
 use App\Models\AnnualTrash\AnnualTrashSubscription;
+use App\Services\DocumentSignatoryService;
+use App\Support\OrgPrintHelper;
 use Illuminate\Http\Request;
 use App\Exports\KorKor3Export;
 use Maatwebsite\Excel\Facades\Excel;
@@ -66,6 +68,38 @@ class KorKor3Controller extends Controller
         // เตรียมปีงบประมาณสำหรับ Dropdown
         $availableFiscalYears = range($currentFiscalYear - 2, $currentFiscalYear + 1);
 
+        $orgPrint = OrgPrintHelper::resolve($orgId);
+        $user = Auth::user();
+        $userName = $user
+            ? trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? ''))
+            : '';
+        $documentSignatories = (new DocumentSignatoryService())->resolveDocumentSignatories(
+            $orgId,
+            'annual_trash_korkor3',
+            [
+                'fallback_slots' => [
+                    [
+                        'type' => 'fallback',
+                        'label' => 'ผู้จัดทำทะเบียน',
+                        'name' => $userName,
+                        'position' => '',
+                        'signature_url' => null,
+                        'status' => null,
+                        'date_text' => null,
+                    ],
+                    [
+                        'type' => 'fallback',
+                        'label' => 'ผู้ตรวจสอบ / ผู้อนุมัติ',
+                        'name' => '',
+                        'position' => '',
+                        'signature_url' => null,
+                        'status' => null,
+                        'date_text' => null,
+                    ],
+                ],
+            ]
+        );
+
         return view('annual_trash.reports.korkor3.index', compact(
             'registries',
             'fiscalYear',
@@ -74,7 +108,9 @@ class KorKor3Controller extends Controller
             'totalRevenue',
             'totalCollected',
             'totalOutstanding',
-            'collectionProgress'
+            'collectionProgress',
+            'orgPrint',
+            'documentSignatories'
         ));
     }
 

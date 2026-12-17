@@ -22,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Maatwebsite\Excel\Facades\Excel;
 
 class InvoiceController extends Controller
@@ -41,6 +42,7 @@ class InvoiceController extends Controller
     // 1. ดึง Invoice ของรอบบิลปัจจุบัน และกรองตาม organization ของผู้ใช้ปัจจุบัน
   $invoices = TwInvoice::where('inv_period_id_fk', $current_inv_period->id)
         ->where('org_id_fk', $orgId) // กรองตรงตั๋ว invoice ได้เลยเพราะมีฟิลด์นี้อยู่แล้ว
+        ->where('status', '!=', 'deleted')
         ->with([
             'tw_meter_infos',
             'tw_meter_infos.user',
@@ -57,7 +59,9 @@ class InvoiceController extends Controller
 
     // 3. จัดกลุ่มข้อมูลตาม Subzone สำหรับแสดงผลหน้าจอ
     $zones = $invoices->filter(function ($item) {
-            return $item->tw_meter_infos && $item->tw_meter_infos->undertake_subzone;
+            return $item->tw_meter_infos
+                && $item->tw_meter_infos->status !== 'deleted'
+                && $item->tw_meter_infos->undertake_subzone;
         })
         ->groupBy(function ($item) {
             return $item->tw_meter_infos->undertake_subzone_id;
@@ -166,7 +170,7 @@ class InvoiceController extends Controller
             $invoices = TwInvoice::where('inv_period_id_fk', $curr_inv_prd)
                 ->where('status', 'init')
                 ->whereHas('tw_meter_infos', function ($query) use ($subzone_id) {
-                    $query->where('undertake_subzone_id', $subzone_id);
+                    $query->where('undertake_subzone_id', $subzone_id)->where('status', '!=', 'deleted');
                 })
                 ->with([
                     'tw_meter_infos' => function ($query) {
@@ -380,7 +384,7 @@ class InvoiceController extends Controller
         }
 
         $orgId = function_exists('getAuthOrgId') ? getAuthOrgId() : (Auth::user()?->org_id_fk ?? 1);
-        $org = Organization::on('envsogo_main')->with(['provinces', 'districts', 'tambons'])->find($orgId);
+        $org = Organization::on('envsogo_main')->with(['orgType', 'provinces', 'districts', 'tambons'])->find($orgId);
         $setting_tambon_infos = [
             'organization_name' => $org->org_name ?? '',
             'department_name'   => $org->org_dept_name ?? '',
@@ -390,6 +394,10 @@ class InvoiceController extends Controller
             'organize_province' => $org->provinces?->province_name ?? '',
             'organize_zipcode'  => $org->org_zipcode ?? '',
             'organize_phone'    => $org->org_phone ?? '',
+            'tambon'            => $org->tambons?->tambon_name ?? '',
+            'district'          => $org->districts?->district_name ?? '',
+            'province'          => $org->provinces?->province_name ?? '',
+            'zipcode'           => $org->org_zipcode ?? '',
         ];
 
         $expireDays = (int) ($org?->payment_expired_days ?? 15);
@@ -411,7 +419,7 @@ class InvoiceController extends Controller
 
         $mode = "multipage";
         $subzone_id = $request->get('subzone_id');
-        return view('invoice.print', compact('invoiceArray', 'mode', 'subzone_id', 'setting_tambon_infos', 'invoice_expired_next30day'));
+        return view('invoice.print', compact('invoiceArray', 'mode', 'subzone_id', 'setting_tambon_infos', 'invoice_expired_next30day', 'org'));
     }
 
     public function search_from_meternumber($meternumber, $zone_id)
@@ -479,45 +487,60 @@ class InvoiceController extends Controller
     {
         $print_infos = [];
         $currentPeriod = InvoicePeriod::where('status', 'active')->first();
-        $a = explode('-', $currentPeriod->inv_p_name);
-        $thaiMonthStr = FunctionsController::fullThaiMonth($a[0]);
+        $formatPeriodName = static function (?string $rawPeriod): string {
+            $raw = trim((string) $rawPeriod);
+            if ($raw === '') {
+                return '-';
+            }
+            if (str_contains($raw, '-')) {
+                $parts = explode('-', $raw, 2);
+                return FunctionsController::fullThaiMonth($parts[0]) . ' ' . trim((string) ($parts[1] ?? ''));
+            }
+            return $raw;
+        };
+        $periodDisplay = $formatPeriodName($currentPeriod?->inv_p_name);
         $funcCtrl = new FunctionsController();
+
+        $orgId = function_exists('getAuthOrgId') ? getAuthOrgId() : (Auth::user()?->org_id_fk ?? 1);
+        $org = Organization::on('envsogo_main')->with(['orgType', 'tambons', 'districts', 'provinces'])->find($orgId);
+        $expireDays = max(1, (int) ($org?->payment_expired_days ?? 15));
 
         foreach ($request->get('a') as $meter_id) {
             $umf = TwMeterInfos::where('meter_id', $meter_id)
                 ->with(['invoice' => function ($q) use ($currentPeriod) {
-                    // ใช้ current period id แทน hardcode 7
-                    return $q->select('*')->where('inv_period_id_fk', $currentPeriod->id);
+                    return $q->select('*')
+                        ->with('invoice_period.budgetyear')
+                        ->where('inv_period_id_fk', $currentPeriod->id);
                 }])->first();
 
             // ข้ามถ้าไม่มีข้อมูล
             if (!$umf || $umf->invoice->isEmpty()) continue;
 
             $inv_owes = TwInvoice::where('meter_id_fk', $meter_id)
-                ->with('invoice_period')
+                ->with('invoice_period.budgetyear')
                 ->where('status', 'owe')->get();
 
             $owe_infos = [];
             foreach ($inv_owes as $owe) {
-                $dateParts = explode('-', $owe->invoice_period->inv_p_name);
-                $oweThaiMonth = FunctionsController::fullThaiMonth($dateParts[0]);
                 array_push($owe_infos, [
-                    'inv_id' => $owe->inv_id,
-                    'inv_period' => $oweThaiMonth . " " . $dateParts[1],
+                    'inv_id' => $owe->id,
+                    'invoice_ref' => TwInvoice::formatInvoiceRef($owe),
+                    'inv_period' => $formatPeriodName($owe->invoice_period?->inv_p_name),
                     'totalpaid' => $owe->totalpaid
                 ]);
             }
 
             $inv_created_at = explode(' ', $umf->invoice[0]->created_at);
             $date = Carbon::parse($inv_created_at[0]);
-            $expired_date = $date->addDays(15)->format('Y-m-d');
+            $expired_date = $date->addDays($expireDays)->format('Y-m-d');
 
             $thai_created_date = $funcCtrl->engDateToThaiDateFormat($inv_created_at[0]);
             $thai_expired_date = $funcCtrl->engDateToThaiDateFormat($expired_date);
 
             array_push($print_infos, [
                 'id' => $umf->meter_id,
-                'inv_id' =>  $umf->invoice[0]->inv_id,
+                'inv_id' => $umf->invoice[0]->id,
+                'invoice_ref' => TwInvoice::formatInvoiceRef($umf->invoice[0]),
                 'meternumber' => $umf->meternumber,
                 'submeter_name' => $umf->submeter_name,
                 'user_id' => $umf->user_id,
@@ -528,25 +551,26 @@ class InvoiceController extends Controller
                 'water_used' =>  $umf->invoice[0]->water_used,
                 'paid' =>  $umf->invoice[0]->paid,
                 'vat' =>  $umf->invoice[0]->vat,
-                'reservemeter' =>  $umf->invoice[0]->reservemeter,
+                'reserve_meter' =>  $umf->invoice[0]->reserve_meter ?? 0,
                 'totalpaid' =>  $umf->invoice[0]->totalpaid,
-                'period' => $thaiMonthStr . " " . $a[1],
+                'period' => $periodDisplay,
                 'created_at' => $thai_created_date,
                 'expired_date' => $thai_expired_date,
                 'owe_infos' => $owe_infos
             ]);
         }
 
-        $org = Organization::find(2); // หรือดึงจาก Auth
         return view('invoice.print_invoice_bills', compact('org', 'print_infos'));
     }
 
     public function export_excel(Request $request, $subzone_id, $curr_inv_prd)
     {
-        $zone = Zone::where('id', $subzone_id)->first();
+        $subzone = Subzone::find($subzone_id);
+        $zone = $subzone ? null : Zone::find($subzone_id);
+        $areaLabel = $subzone?->subzone_name ?? $zone?->zone_name ?? 'ทั้งหมด';
         $inv_p = InvoicePeriod::where('id', $curr_inv_prd)->first();
 
-        $text = 'ฟอร์มกรอกข้อมูลเลขมิเตอร์ ' . $zone->zone_name . ' รอบบิลเดือน ' . $inv_p->inv_p_name . '.xlsx';
+        $text = 'ฟอร์มกรอกข้อมูลเลขมิเตอร์ ' . $areaLabel . ' รอบบิลเดือน ' . ($inv_p->inv_p_name ?? $curr_inv_prd) . '.xlsx';
         return Excel::download(new InvoiceInCurrentInvoicePeriodExport(
             [
                 'subzone_id' => $subzone_id,
@@ -558,6 +582,7 @@ class InvoiceController extends Controller
     public function zone_edit($subzone_id, $curr_inv_prd)
     {
         $userMeterInfos = TwMeterInfos::where('undertake_subzone_id', $subzone_id)
+            ->where('status', '!=', 'deleted')
             ->with([
                 'user',
                 'undertake_subzone',
@@ -618,7 +643,7 @@ class InvoiceController extends Controller
 
     public function reset_invioce_bill($inv_id)
     {
-        TwInvoice::where('inv_id', $inv_id)->update([
+        TwInvoice::where('id', $inv_id)->update([
             'status'        => 'init',
             'currentmeter'  => 0,
             'water_used'    => 0,
@@ -796,13 +821,16 @@ class InvoiceController extends Controller
 
     public function delete($invoice_id, $comment)
     {
-        TwInvoice::where('id', $invoice_id)->update([
-            'status' => 'deleted',
-            'deleted' => 1,
+        $payload = [
+            'status'      => 'deleted',
             'recorder_id' => Auth::id(),
-            'updated_at' => now(),
-            'comment' => $comment,
-        ]);
+            'updated_at'  => now(),
+            'comment'     => $comment,
+        ];
+        if (Schema::hasColumn('tw_invoice', 'deleted')) {
+            $payload['deleted'] = 1;
+        }
+        TwInvoice::where('id', $invoice_id)->update($payload);
         return redirect('invoice/index')->with(['message' => 'ทำการลบข้อมูลเรียบร้อยแล้ว']);
     }
 

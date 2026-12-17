@@ -49,7 +49,7 @@
                 </div> 
 
                 <!-- เขตจัดเก็บหลัก -->
-                <div class="col-md-3"> 
+                <div class="col-md-2"> 
                     <select name="undertake_zone_id" class="form-select border-0 bg-light" onchange="this.form.submit()"> 
                         <option value="">--- ทุกเขตหลัก (Zone) ---</option> 
                         @foreach($zones as $zone) 
@@ -61,7 +61,7 @@
                 </div> 
 
                 <!-- เขตจัดเก็บย่อย -->
-                <div class="col-md-3"> 
+                <div class="col-md-2"> 
                     <select name="undertake_subzone_id" class="form-select border-0 bg-light" onchange="this.form.submit()"> 
                         <option value="">--- ทุกเขตรอง (Sub Zone) ---</option> 
                         @if(isset($subzones))
@@ -74,9 +74,20 @@
                     </select> 
                 </div> 
 
-                <div class="col-md-3 d-flex gap-2"> 
-                    <button type="submit" class="btn btn-primary rounded-pill px-4 w-100">ค้นหา</button> 
-                    @if(request()->hasAny(['search', 'undertake_zone_id', 'undertake_subzone_id'])) 
+                <!-- สถานะมิเตอร์ -->
+                <div class="col-md-3">
+                    <select name="status" class="form-select border-0 bg-light" onchange="this.form.submit()">
+                        <option value="" {{ request('status', '') === '' ? 'selected' : '' }}>สถานะ: ใช้งาน/ระงับ (ซ่อนที่ยกเลิก)</option>
+                        <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>ใช้งานปกติ (active)</option>
+                        <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>ระงับการใช้งาน (inactive)</option>
+                        <option value="deleted" {{ request('status') === 'deleted' ? 'selected' : '' }}>ยกเลิกแล้ว (deleted)</option>
+                        <option value="all" {{ request('status') === 'all' ? 'selected' : '' }}>แสดงทั้งหมด (รวมที่ยกเลิก)</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2 d-flex gap-2"> 
+                    <button type="submit" class="btn btn-primary rounded-pill px-3 w-100">ค้นหา</button> 
+                    @if(request()->hasAny(['search', 'undertake_zone_id', 'undertake_subzone_id', 'status'])) 
                         <a href="{{ route('tabwater.members.index') }}" class="btn btn-outline-secondary rounded-pill px-3">ล้าง</a> 
                     @endif 
                 </div> 
@@ -119,10 +130,19 @@
                         <td> 
                             <div class="d-flex flex-wrap gap-2"> 
                                 @foreach($user->usermeterinfos as $meter) 
-                                <div class="border rounded-3 p-2 bg-light d-flex align-items-center justify-content-between gap-2 shadow-sm" style="min-width: 180px;"> 
+                                @php
+                                    $isDeleted = $meter->status === 'deleted';
+                                    $isInactive = $meter->status === 'inactive';
+                                @endphp
+                                <div class="border {{ $isDeleted ? 'border-danger-subtle bg-danger-subtle bg-opacity-25' : 'bg-light' }} rounded-3 p-2 d-flex align-items-center justify-content-between gap-2 shadow-sm" style="min-width: 180px;"> 
                                     <div> 
-                                        <div class="fw-bold text-primary small"> 
+                                        <div class="fw-bold {{ $isDeleted ? 'text-danger' : 'text-primary' }} small"> 
                                             <i class="fas fa-tachometer-alt me-1"></i> {{ $meter->meternumber }} <span class="text-muted small">{{ $meter->submeter_name != '' ? '(' . $meter->submeter_name . ')' : '' }}</span>
+                                            @if($isDeleted)
+                                                <span class="badge bg-danger ms-1">ยกเลิกแล้ว</span>
+                                            @elseif($isInactive)
+                                                <span class="badge bg-warning text-dark ms-1">ระงับ</span>
+                                            @endif
                                         </div> 
                                         <div class="text-muted" style="font-size: 0.75rem;"> 
                                             {{ $meter->meter_type->name ?? $meter->meter_type->meter_type_name ?? 'ทั่วไป' }} (เลขมิเตอร์ล่าสุด: {{ number_format($meter->last_meter_recording) }})

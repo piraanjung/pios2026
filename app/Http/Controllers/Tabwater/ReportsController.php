@@ -16,6 +16,8 @@ use App\Models\Admin\Zone;
 use App\Models\Admin\BudgetYear;
 use App\Models\Admin\Organization;
 use App\Models\Tabwater\InvoicePeriod;
+use App\Services\DocumentSignatoryService;
+use App\Support\OrgPrintHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
@@ -61,10 +63,12 @@ class ReportsController extends Controller
         ];
 
         if ($invoice_owe_status->isEmpty()) {
+            $documentSignatories = (new DocumentSignatoryService())->resolveDocumentSignatories((int) $orgId, 'owe_report');
             return view("reports.owe", array_merge($defaultData, [
                 'owes' => [],
                 'reservemeter_sum' => 0,
                 'crudetotal_sum' => 0,
+                'documentSignatories' => $documentSignatories,
             ]));
         }
 
@@ -86,13 +90,15 @@ class ReportsController extends Controller
         $owe_inv_periods = $invoice_owe_status->groupBy('inv_period_id_fk')->map(function ($group, $key) {
             return InvoicePeriod::select('id', 'inv_p_name')->find($key);
         })->sortByDesc('id');
+        $documentSignatories = (new DocumentSignatoryService())->resolveDocumentSignatories((int) $orgId, 'owe_report');
         return view("reports.owe", array_merge($defaultData, compact(
             'owes',
             'budgetyears_selected',
             'inv_periods',
             'reservemeter_sum',
             'crudetotal_sum',
-            'owe_inv_periods'
+            'owe_inv_periods',
+            'documentSignatories'
         )));
     }
 
@@ -195,7 +201,8 @@ class ReportsController extends Controller
             'zones' => $zones,
             'subzones' => $subzones,
             'owe_inv_periods' => $owe_inv_periods,
-            'orgInfos' => Organization::getOrgName($orgId)
+            'orgInfos' => Organization::getOrgName($orgId),
+            'documentSignatories' => (new DocumentSignatoryService())->resolveDocumentSignatories((int) $orgId, 'owe_report'),
         ]);
     }
 
@@ -244,7 +251,7 @@ class ReportsController extends Controller
         $fnCtrl = new FunctionsController();
 
         // Defaults
-        if ($request->has('nav') || $request->get('nav') == 'nav') {
+        if ($request->has('nav') || $request->get('nav') == 'nav' || !$request->filled('fromdate') || !$request->filled('todate')) {
             $activePeriod = InvoicePeriod::where('status', 'active')->first(['id', 'budgetyear_id']);
             $request->merge([
                 'zone_id' => 'all',
@@ -326,7 +333,12 @@ class ReportsController extends Controller
             'fromdate'   => date('d/m/Y', strtotime($request->fromdate)),
             'inv_period_id' => $request->inv_period_id,
             'cashier' => null,
-            'orgInfos' => Organization::getOrgName($orgId)
+            'orgInfos' => Organization::getOrgName($orgId),
+            'documentSignatories' => (new DocumentSignatoryService())->resolveDocumentSignatories((int) $orgId, 'dailypayment_report', [
+                'requester' => ($cashierName !== 'ทั้งหมด' && $cashierName !== '-')
+                    ? ['name' => $cashierName, 'position' => '', 'date_text' => $todayThai ?? null]
+                    : null,
+            ]),
         ]);
     }
 
@@ -338,8 +350,7 @@ class ReportsController extends Controller
     $query = TwMeterInfos::query() 
         ->whereHas('user', function ($q) use ($orgId) { 
             $q->where('org_id_fk', $orgId); 
-        }) 
-        ->where('status', 'active');
+        });
 
     // กรองเงื่อนไข Zone และ Subzone
     if ($request->has('zone_id') && $request->zone_id != 'all') {
@@ -435,7 +446,57 @@ class ReportsController extends Controller
             $cashierName = $c ? trim($c->prefix . $c->firstname . ' ' . $c->lastname) : '-';
         }
 
-        $org = Organization::with(['provinces', 'districts', 'tambons', 'orgType'])->find($orgId);
+        $orgCtx = OrgPrintHelper::resolve((int) $orgId ?: null);
+        $org = $orgCtx['org'];
+        $submitterSig = $orgCtx['signatories']['tw_head'] ?? ['name' => '', 'position' => 'ผู้นำส่ง'];
+        $auditorSig = $orgCtx['signatories']['fin_head'] ?? ['name' => '', 'position' => 'ผู้ตรวจสอบ'];
+        $currentUserName = Auth::user() ? trim((Auth::user()->prefix ?? '') . (Auth::user()->firstname ?? '') . ' ' . (Auth::user()->lastname ?? '')) : '';
+        $coverSignatories = [
+            'submitter_name' => !empty($submitterSig['name']) ? $submitterSig['name'] : $currentUserName,
+            'submitter_position' => !empty($submitterSig['position']) ? $submitterSig['position'] : 'ผู้นำส่ง',
+            'auditor_name' => $auditorSig['name'] ?? '',
+            'auditor_position' => !empty($auditorSig['position']) ? $auditorSig['position'] : 'ผู้ตรวจสอบ',
+            'receiver_name' => ($cashierName !== 'ทั้งหมด' && $cashierName !== '-') ? $cashierName : $currentUserName,
+            'receiver_position' => 'ผู้รับเงิน',
+        ];
+        $docSigService = new DocumentSignatoryService();
+        $cashierUserObj = ($request->cashier_id != 'all') ? User::find($request->cashier_id) : Auth::user();
+        $documentSignatories = $docSigService->resolveDocumentSignatories((int) $orgId, 'dailypayment_cover', [
+            'requester' => [
+                'name' => $coverSignatories['receiver_name'],
+                'position' => '',
+                'signature_img' => $cashierUserObj?->signature_img ?? null,
+            ],
+            'fallback_slots' => [
+                [
+                    'type' => 'fallback',
+                    'label' => 'ผู้นำส่ง',
+                    'name' => $coverSignatories['submitter_name'],
+                    'position' => $coverSignatories['submitter_position'],
+                    'signature_url' => null,
+                    'status' => null,
+                    'date_text' => null,
+                ],
+                [
+                    'type' => 'fallback',
+                    'label' => 'ผู้ตรวจสอบ',
+                    'name' => $coverSignatories['auditor_name'],
+                    'position' => $coverSignatories['auditor_position'],
+                    'signature_url' => null,
+                    'status' => null,
+                    'date_text' => null,
+                ],
+                [
+                    'type' => 'fallback',
+                    'label' => 'ผู้รับเงิน',
+                    'name' => $coverSignatories['receiver_name'],
+                    'position' => $coverSignatories['receiver_position'],
+                    'signature_url' => null,
+                    'status' => null,
+                    'date_text' => null,
+                ],
+            ],
+        ]);
         $filters = [
             'budgetyear' => BudgetYear::where('id', $request->budgetyear_id)->value('budgetyear_name') ?? '-',
             'inv_period' => $request->inv_period_id == 'all' ? 'ทั้งหมด' : ($invPeriodNames->first() ?? '-'),
@@ -459,7 +520,7 @@ class ReportsController extends Controller
         }
 
         return view('reports.dailypayment_cover', compact(
-            'rows', 'totals', 'cashierName', 'org', 'filters', 'fromdateTh', 'todateTh', 'amountText', 'todayThai', 'defaultNote'
+            'rows', 'totals', 'cashierName', 'org', 'orgCtx', 'coverSignatories', 'documentSignatories', 'filters', 'fromdateTh', 'todateTh', 'amountText', 'todayThai', 'defaultNote'
         ));
     }
 
@@ -606,7 +667,8 @@ class ReportsController extends Controller
             'zones' => $zones,
             'budgetyears' => $budgetyears,
             'budgetyear_selected_array' => $budget_ids,
-            'zone_id_array' => $zone_ids
+            'zone_id_array' => $zone_ids,
+            'documentSignatories' => (new DocumentSignatoryService())->resolveDocumentSignatories((int) $orgId, 'meter_record_history'),
         ]);
     }
 
@@ -692,12 +754,18 @@ class ReportsController extends Controller
             ->select('id', 'budgetyear_name')
             ->get();
 
+        $zones = Zone::where('status', 'active')
+            ->orderBy('id')
+            ->get(['id', 'zone_name']);
+
         return view('reports.water_used', [
             'data' => $data['chart'],
             'waterUsedDataTables' => $data['table'],
             'zone_and_subzone_selected_text' => $this->getZoneText($request),
             'selected_budgetYear' => $selected_budgetYear,
-            'budgetyears' => $budgetyears
+            'budgetyears' => $budgetyears,
+            'zones' => $zones,
+            'documentSignatories' => (new DocumentSignatoryService())->resolveDocumentSignatories((int) $orgId, 'water_used_report'),
         ]);
     }
 
@@ -902,6 +970,8 @@ class ReportsController extends Controller
         return $meter;
     });
 
+    $documentSignatories = (new DocumentSignatoryService())->resolveDocumentSignatories((int) $orgId, 'ledger_report');
+
     // 5. ส่งค่าไปยัง View ledger.blade.php
     return view('reports.ledger', compact(
         'budgetyear_list',
@@ -910,7 +980,8 @@ class ReportsController extends Controller
         'ledgers',
         'users_list',
         'zone_list',
-        'subzone_list'
+        'subzone_list',
+        'documentSignatories'
     ));
 }
 }

@@ -19,6 +19,7 @@ use App\Models\Tabwater\TwMeterInfos;
 use App\Models\Tabwater\TwMeterType;
 use App\Models\Tabwater\UndertakerSubzone;
 use App\Models\User;
+use App\Services\MeterEvidenceService;
 use App\Support\PaymentQrBuilder;
 use App\Support\PromptPayQr;
 use Carbon\Carbon;
@@ -37,6 +38,7 @@ class UserMeterInfosController extends Controller
         $zoneId = $request->input('undertake_zone_id', $request->input('zone_id'));
         $subzoneId = $request->input('undertake_subzone_id', $request->input('subzone_id'));
         $search = trim((string) $request->input('search', ''));
+        $statusFilter = (string) $request->input('status', '');
 
         $zones = Zone::where(function ($q) use ($orgId) {
             $q->where('org_id_fk', $orgId)->orWhereNull('org_id_fk');
@@ -52,8 +54,16 @@ class UserMeterInfosController extends Controller
             ->orderBy('id')
             ->get();
 
-        $meterFilter = function ($q) use ($orgId, $zoneId, $subzoneId) {
+        $meterFilter = function ($q) use ($orgId, $zoneId, $subzoneId, $statusFilter, $search) {
             $q->where('org_id_fk', $orgId);
+            if ($statusFilter === 'all') {
+                // แสดงทุกสถานะรวมถึง deleted
+            } elseif (in_array($statusFilter, ['active', 'inactive', 'deleted'], true)) {
+                $q->where('status', $statusFilter);
+            } elseif ($search === '') {
+                // ค่าเริ่มต้นไม่แสดงมิเตอร์ที่ยกเลิกแล้ว ยกเว้นเมื่อค้นหาข้อมูลย้อนหลัง
+                $q->where('status', '!=', 'deleted');
+            }
             if (!empty($zoneId)) {
                 $q->where('undertake_zone_id', $zoneId);
             }
@@ -138,6 +148,7 @@ class UserMeterInfosController extends Controller
         ])
             ->whereHas('tw_invoices', $invoiceFilter)
             ->where('undertake_subzone_id', $subzoneId)
+            ->where('status', '!=', 'deleted')
             ->get();
 
         // ดึงยอดค้างชำระจริงของมิเตอร์ทั้งหมดในสายนี้ในครั้งเดียว
@@ -154,12 +165,17 @@ class UserMeterInfosController extends Controller
         // ผูกกลับใส่คีย์ invoice_currrent_inv_period และ owes เพื่อให้ Frontend คำนวณ + พิมพ์ได้ทันทีโดยไม่ต้องรอเน็ต
         $members->each(function ($member) use ($owesByMeter) {
             $matched = $member->tw_invoices->first();
+            if ($matched) {
+                $matched->setAttribute('invoice_ref', TwInvoice::formatInvoiceRef($matched));
+            }
             $member->setRelation('invoice_currrent_inv_period', $matched);
             $member->unsetRelation('tw_invoices');
 
             $meterOwes = ($owesByMeter->get($member->meter_id) ?? collect())
                 ->where('id', '!=', $matched?->id)
                 ->map(fn ($owe) => [
+                    'invoice_id' => $owe->id,
+                    'invoice_ref' => TwInvoice::formatInvoiceRef($owe),
                     'invoice_period' => $owe->invoice_period?->inv_p_name ?? '-',
                     'totalpaid' => (float) ($owe->totalpaid ?? 0),
                 ])
@@ -337,7 +353,8 @@ public function exportExcel(Request $request)
                 ], 422);
             }
 
-            $calc = $this->applyMeterReadingToInvoice($invoice, $meter, $currentReading, $recorderId, $recordedAt);
+            $meterPhotoBase64 = $request->input('meter_photo_base64');
+            $calc = $this->applyMeterReadingToInvoice($invoice, $meter, $currentReading, $recorderId, $recordedAt, $meterPhotoBase64);
 
             DB::commit();
 
@@ -355,6 +372,8 @@ public function exportExcel(Request $request)
                 $oweAmount = (float) ($owe->totalpaid ?? 0);
                 $owePaidSum += $oweAmount;
                 $owes[] = [
+                    'invoice_id' => $owe->id,
+                    'invoice_ref' => TwInvoice::formatInvoiceRef($owe),
                     'invoice_period' => $owe->invoice_period?->inv_p_name ?? '-',
                     'totalpaid' => $oweAmount,
                 ];
@@ -399,6 +418,7 @@ public function exportExcel(Request $request)
                     'qr'                => $qrData,
                     'owe_paid_sum'      => round($owePaidSum, 2),
                     'invoice_id'        => $invoice->id,
+                    'invoice_ref'       => TwInvoice::formatInvoiceRef($invoice),
                     'inv_no'            => $invoice->full_inv_no,
                     'inv_period_name'   => $invoice->invoice_period?->inv_p_name ?? '-',
                     'recorded_at'       => $recordedAtFinal->toIso8601String(),
@@ -414,6 +434,7 @@ public function exportExcel(Request $request)
                     'totalpaid'         => round($calc['totalpaid'], 2),
                     'status'            => $invoice->status,
                     'net_paid'          => $netPaid,
+                    'meter_photo_url'   => ($invoice->meter_photo_url && $invoice->meter_photo_url !== 'complete') ? asset($invoice->meter_photo_url) : $invoice->meter_photo_url,
                 ]
             ], 200);
         } catch (\Exception $e) {
@@ -477,6 +498,7 @@ public function exportExcel(Request $request)
                 },
             ])
                 ->whereIn('undertake_subzone_id', $subzoneIds)
+                ->where('status', '!=', 'deleted')
                 ->get()
             : collect();
 
@@ -502,11 +524,14 @@ public function exportExcel(Request $request)
             $memberOwes = ($owesByMeter->get($member->meter_id) ?? collect())
                 ->where('id', '!=', $currInv->id)
                 ->map(fn ($owe) => [
+                    'invoice_id' => $owe->id,
+                    'invoice_ref' => TwInvoice::formatInvoiceRef($owe),
                     'invoice_period' => $owe->invoice_period?->inv_p_name ?? '-',
                     'totalpaid' => (float) ($owe->totalpaid ?? 0),
                 ])
                 ->values();
 
+            $currInv->setAttribute('invoice_ref', TwInvoice::formatInvoiceRef($currInv));
             $member->setRelation('invoice_currrent_inv_period', $currInv);
             $member->setAttribute('owes', $memberOwes);
 
@@ -516,7 +541,9 @@ public function exportExcel(Request $request)
 
         foreach ($undertakerSubzones as $item) {
             $szMembers = collect($membersBySubzone[(string) $item->subzone_id] ?? []);
-            $item->members = TwMeterInfos::where('undertake_subzone_id', $item->subzone_id)->count();
+            $item->members = TwMeterInfos::where('undertake_subzone_id', $item->subzone_id)
+                ->where('status', '!=', 'deleted')
+                ->count();
             $item->members_status_init = $szMembers->filter(fn ($m) => $m->invoice_currrent_inv_period?->status === 'init')->count();
             $item->members_status_invoice = $szMembers->filter(fn ($m) => $m->invoice_currrent_inv_period?->status === 'invoice')->count();
             $item->members_status_paid = $szMembers->filter(fn ($m) => $m->invoice_currrent_inv_period?->status === 'paid')->count();
@@ -546,6 +573,7 @@ public function exportExcel(Request $request)
             'records.*.current_reading' => 'required|numeric|min:0',
             'records.*.recorded_at' => 'nullable|string',
             'records.*.recorder_id' => 'nullable|integer',
+            'records.*.meter_photo_base64' => 'nullable|string',
         ]);
 
         if ($validator->fails()) {
@@ -597,7 +625,14 @@ public function exportExcel(Request $request)
                     continue;
                 }
 
-                $this->applyMeterReadingToInvoice($invoice, $meter, $currentReading, $recorderId, $recordedAt);
+                $this->applyMeterReadingToInvoice(
+                    $invoice,
+                    $meter,
+                    $currentReading,
+                    $recorderId,
+                    $recordedAt,
+                    $rec['meter_photo_base64'] ?? null
+                );
                 DB::commit();
                 $synced[] = $invoiceId;
             } catch (\Throwable $e) {
@@ -706,7 +741,7 @@ public function exportExcel(Request $request)
         ];
     }
 
-    private function applyMeterReadingToInvoice(TwInvoice $invoice, TwMeterInfos $meter, int $currentReading, ?int $recorderId, ?Carbon $recordedAt = null): array
+    private function applyMeterReadingToInvoice(TwInvoice $invoice, TwMeterInfos $meter, int $currentReading, ?int $recorderId, ?Carbon $recordedAt = null, ?string $meterPhotoBase64 = null): array
     {
         $calc = self::calculateChargesForReading($meter, (int) $invoice->lastmeter, $currentReading);
         $recordedTimestamp = $recordedAt ?: now();
@@ -719,6 +754,12 @@ public function exportExcel(Request $request)
         $invoice->paid              = $calc['paid'];
         $invoice->recorder_id       = $recorderId;
         $invoice->meter_recorded_at = $recordedTimestamp;
+        if (!empty($meterPhotoBase64) && Schema::hasColumn($invoice->getTable(), 'meter_photo_url')) {
+            $storedPath = MeterEvidenceService::storeBase64Evidence($invoice, $meterPhotoBase64);
+            if ($storedPath !== null) {
+                $invoice->meter_photo_url = $storedPath;
+            }
+        }
         $invoice->status            = 'invoice';
         $invoice->updated_at        = now();
         $invoice->save();
@@ -813,6 +854,7 @@ public function exportExcel(Request $request)
             'invoice_period' => $activePeriod ? [
                 'id' => $activePeriod->id,
                 'inv_p_name' => $activePeriod->inv_p_name,
+                'budgetyear_name' => $activePeriod->budgetyear?->budgetyear_name ?? '',
                 'enddate' => $activePeriod->enddate,
             ] : null,
             'expire_days' => $this->getPaymentExpireDays($orgId ? (int) $orgId : null),
@@ -850,7 +892,7 @@ public function exportExcel(Request $request)
         // กรณีเป็นสมาชิกอยู่แล้วและต้องการขอติดตั้งมิเตอร์เพิ่ม ให้ใช้เมนู "เพิ่มมิเตอร์ใหม่" ของสมาชิกรายนั้นแทน
         $query = User::where('org_id_fk', $orgId)
             ->whereDoesntHave('usermeterinfos', function ($q) use ($orgId) {
-                $q->where('org_id_fk', $orgId);
+                $q->where('org_id_fk', $orgId)->where('status', '!=', 'deleted');
             });
 
         if ($request->filled('search')) {
@@ -893,7 +935,10 @@ public function exportExcel(Request $request)
                 $user = User::where('org_id_fk', $orgId)->find($userId);
                 if (!$user) continue;
 
-                $alreadyMember = TwMeterInfos::where('org_id_fk', $orgId)->where('user_id', $user->id)->exists();
+                $alreadyMember = TwMeterInfos::where('org_id_fk', $orgId)
+                    ->where('user_id', $user->id)
+                    ->where('status', '!=', 'deleted')
+                    ->exists();
                 if ($alreadyMember) continue;
 
                 $targetZoneId = (int) ($request->undertake_zone_id[$userId] ?? $user->zone_id);
@@ -922,37 +967,31 @@ public function exportExcel(Request $request)
         }
     }
 
+    /**
+     * ยกเลิกมิเตอร์แบบ Soft Delete โดยเปลี่ยน status เป็น deleted ทั้งใน tw_meter_infos และ tw_invoice (บิลที่ยังไม่ชำระ)
+     * เพื่อคงแถวข้อมูลไว้สำหรับการค้นหาย้อนหลังและประวัติใบเสร็จรับเงินที่ชำระแล้ว
+     */
+    private function markMeterAsDeleted(TwMeterInfos $meter, int $orgId): void
+    {
+        TwMeterInfos::softDeleteMeter((int) $meter->meter_id, $orgId, false);
+    }
+
     public function destroy($id)
     {
-        $orgId = getAuthOrgId();
+        $orgId = (int) getAuthOrgId();
         $meter = TwMeterInfos::where('org_id_fk', $orgId)->where('meter_id', $id)->firstOrFail();
-        $userId = $meter->user_id;
 
         DB::beginTransaction();
         try {
-            // 1. ลบมิเตอร์ประปา
-            $meter->delete();
-
-            // 2. เช็กว่า User นี้ยังมีมิเตอร์ประปาอื่นใน อปท. นี้เหลืออยู่อีกไหม
-            $remainingMetersCount = TwMeterInfos::where('org_id_fk', $orgId)
-                ->where('user_id', $userId)
-                ->count();
-
-            // 3. ถ้าไม่เหลือมิเตอร์เลย ให้ถอน Role "Tabwater User" ออกจากบัญชี User
-            if ($remainingMetersCount === 0) {
-                $user = User::find($userId);
-                if ($user && $user->hasRole('Tabwater User')) {
-                    $user->removeRole('Tabwater User');
-                }
-            }
+            $this->markMeterAsDeleted($meter, $orgId);
 
             DB::commit();
             return redirect()->route('tabwater.members.index')
-                ->with('success', 'ยกเลิกและลบรายการมิเตอร์ประปาเรียบร้อยแล้ว');
+                ->with('success', 'ยกเลิกมิเตอร์ประปาเรียบร้อยแล้ว (เปลี่ยนสถานะเป็น deleted โดยยังคงข้อมูลย้อนหลังไว้ในระบบ)');
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()
-                ->with('error', 'เกิดข้อผิดพลาดในการลบรายการ: ' . $e->getMessage());
+                ->with('error', 'เกิดข้อผิดพลาดในการยกเลิกมิเตอร์: ' . $e->getMessage());
         }
     }
 
@@ -1074,23 +1113,47 @@ public function update(Request $request, $id)
         'metertype_id' => 'required|exists:tw_meter_types,id',
         'undertake_zone_id' => 'required|exists:zones,id',
         'meter_address' => 'nullable|string',
-        'status' => 'required|in:active,inactive',
+        'acceptance_date' => 'nullable|string|max:20',
+        'status' => 'required|in:active,inactive,deleted',
     ]);
 
-    $orgId = getAuthOrgId();
+    $orgId = (int) getAuthOrgId();
     $meter = TwMeterInfos::where('org_id_fk', $orgId)->where('meter_id', $id)->firstOrFail();
+
+    $acceptanceDateEng = $meter->acceptance_date;
+    if ($request->filled('acceptance_date')) {
+        $rawAcc = trim((string) $request->input('acceptance_date'));
+        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/', $rawAcc, $m)) {
+            $year = (int) $m[3];
+            if ($year > 2400) {
+                $year -= 543;
+            }
+            $acceptanceDateEng = sprintf('%04d-%02d-%02d', $year, (int) $m[2], (int) $m[1]);
+        } elseif (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $rawAcc, $m)) {
+            $year = (int) $m[1];
+            if ($year > 2400) {
+                $year -= 543;
+            }
+            $acceptanceDateEng = sprintf('%04d-%02d-%02d', $year, (int) $m[2], (int) $m[3]);
+        }
+    }
 
     DB::beginTransaction();
     try {
         $meter->update([
             'factory_no'           => $request->factory_no,
-            'submeter_name'         => $request->submeter_name,
+            'submeter_name'        => $request->submeter_name,
             'last_meter_recording' => $request->last_meter_recording,
             'metertype_id'         => $request->metertype_id,
             'undertake_zone_id'    => $request->undertake_zone_id,
             'meter_address'        => $request->meter_address,
+            'acceptance_date'      => $acceptanceDateEng,
             'status'               => $request->status,
         ]);
+
+        if ($request->status === 'deleted') {
+            $this->markMeterAsDeleted($meter, $orgId);
+        }
 
         DB::commit();
         return redirect()->route('tabwater.members.index')

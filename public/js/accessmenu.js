@@ -188,6 +188,301 @@ function consumeLoginFlashMessage() {
     }
 }
 
+const STAFF_PIN_PROFILE_KEY = 'staff_pin_remembered_profile';
+let pinAuthMode = 'login'; // 'login' | 'setup_step1' | 'setup_step2'
+let pinBuffer = '';
+let pendingSetupPinFirst = '';
+let pendingAuthSessionData = null;
+let isPinSubmitting = false;
+
+function getRememberedPinProfile() {
+    try {
+        const raw = localStorage.getItem(STAFF_PIN_PROFILE_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function saveRememberedPinProfile(profile) {
+    if (!profile || !profile.user_id) return;
+    try {
+        localStorage.setItem(STAFF_PIN_PROFILE_KEY, JSON.stringify({
+            user_id: Number(profile.user_id),
+            username: profile.username || '',
+            full_name: profile.full_name || profile.username || '',
+            has_pin: Boolean(profile.has_pin)
+        }));
+    } catch (_) {}
+}
+
+function renderPinDots() {
+    document.querySelectorAll('#pinDotsContainer .pin-dot').forEach((dot, idx) => {
+        dot.classList.toggle('filled', idx < pinBuffer.length);
+    });
+}
+
+function showPasswordLoginScreen() {
+    const pwdSec = document.getElementById('passwordLoginSection');
+    const pinSec = document.getElementById('pinPadSection');
+    const switchWrap = document.getElementById('switchToPinWrap');
+    const switchName = document.getElementById('switchPinStaffName');
+    const subtitle = document.getElementById('authSubtitle');
+    const profile = getRememberedPinProfile();
+
+    if (pwdSec) pwdSec.style.display = 'block';
+    if (pinSec) pinSec.style.display = 'none';
+    if (subtitle) subtitle.textContent = 'ระบบปฏิบัติงานเจ้าหน้าที่ภาคสนาม';
+
+    if (switchWrap && profile?.has_pin) {
+        if (switchName) switchName.textContent = profile.full_name || profile.username || '';
+        switchWrap.style.display = 'block';
+    } else if (switchWrap) {
+        switchWrap.style.display = 'none';
+    }
+}
+
+function showPinPadScreen(mode = 'login', profileOverride = null) {
+    const pwdSec = document.getElementById('passwordLoginSection');
+    const pinSec = document.getElementById('pinPadSection');
+    const staffNameEl = document.getElementById('pinStaffDisplayName');
+    const stepLabelEl = document.getElementById('pinStepLabel');
+    const switchPwdBtn = document.getElementById('btnSwitchToPasswordLogin');
+    const cancelChangeBtn = document.getElementById('btnCancelPinChange');
+    const subtitle = document.getElementById('authSubtitle');
+    const profile = profileOverride || getRememberedPinProfile() || {};
+
+    pinAuthMode = mode;
+    pinBuffer = '';
+    if (mode !== 'setup_step2') {
+        pendingSetupPinFirst = '';
+    }
+    renderPinDots();
+
+    if (pwdSec) pwdSec.style.display = 'none';
+    if (pinSec) pinSec.style.display = 'block';
+    if (staffNameEl) {
+        staffNameEl.textContent = profile.full_name || sessionStorage.getItem('staff_name') || profile.username || 'เจ้าหน้าที่';
+    }
+
+    if (mode === 'setup_step1') {
+        if (subtitle) subtitle.textContent = 'ตั้งค่ารหัส PIN 6 หลัก';
+        if (stepLabelEl) stepLabelEl.textContent = pendingAuthSessionData ? 'เข้าสู่ระบบครั้งแรก: ตั้งรหัส PIN 6 หลัก' : 'กรอกรหัส PIN 6 หลักใหม่';
+    } else if (mode === 'setup_step2') {
+        if (subtitle) subtitle.textContent = 'ยืนยันรหัส PIN 6 หลัก';
+        if (stepLabelEl) stepLabelEl.textContent = 'กรอกรหัส PIN 6 หลักเดิมอีกครั้งเพื่อยืนยัน';
+    } else {
+        if (subtitle) subtitle.textContent = 'เข้าสู่ระบบด้วยรหัส PIN';
+        if (stepLabelEl) stepLabelEl.textContent = 'กรอกรหัส PIN 6 หลัก';
+    }
+
+    if (switchPwdBtn) {
+        switchPwdBtn.style.display = mode === 'login' ? 'inline-block' : 'none';
+    }
+    if (cancelChangeBtn) {
+        const isLoggedInChange = (mode === 'setup_step1' || mode === 'setup_step2') && !pendingAuthSessionData && Boolean(sessionStorage.getItem('staff_token'));
+        cancelChangeBtn.style.display = isLoggedInChange ? 'inline-block' : 'none';
+    }
+}
+
+function initLoginScreenMode() {
+    const profile = getRememberedPinProfile();
+    if (profile && profile.user_id && profile.has_pin) {
+        showPinPadScreen('login', profile);
+    } else {
+        showPasswordLoginScreen();
+    }
+}
+
+function applyLoggedInStaffSession(staffUser) {
+    const fullName = `${staffUser.prefix || ''}${staffUser.firstname || ''} ${staffUser.lastname || ''}`.trim() || staffUser.username || '';
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    clearLegacyLocalStorageAuth();
+    sessionStorage.setItem('staff_token', staffUser.token || '');
+    sessionStorage.setItem('staff_name', fullName);
+    sessionStorage.setItem('staff_user_id', staffUser.id);
+    sessionStorage.setItem('staff_login_date', todayStr);
+    sessionStorage.setItem('staff_last_activity', String(Date.now()));
+    sessionStorage.setItem('twman', JSON.stringify(staffUser));
+
+    const profiles = staffUser.staff_profiles || [];
+    return { staffUser, profiles, fullName };
+}
+
+function completePostAuthNavigation(sessionData) {
+    const { profiles, fullName } = sessionData;
+    if (profiles.length === 1) {
+        const singleOrg = profiles[0];
+        setStaffActiveOrg(singleOrg.org_id_fk, singleOrg.id, singleOrg);
+        navigateTo('mainScreen');
+    } else if (profiles.length > 1) {
+        renderOrgSelectionList(profiles, fullName);
+        navigateTo('selectOrgScreen');
+    } else {
+        throw new Error('ไม่พบข้อมูลสิทธิ์เจ้าหน้าที่ในระบบ (Staff Profiles)');
+    }
+}
+
+async function handlePinKeyInput(digit) {
+    if (isPinSubmitting) return;
+    if (!/^\d$/.test(String(digit)) || pinBuffer.length >= 6) return;
+
+    $('#loginError').text('').hide();
+    pinBuffer += String(digit);
+    renderPinDots();
+
+    if (pinBuffer.length < 6) return;
+
+    if (pinAuthMode === 'setup_step1') {
+        pendingSetupPinFirst = pinBuffer;
+        setTimeout(() => showPinPadScreen('setup_step2'), 120);
+        return;
+    }
+
+    if (pinAuthMode === 'setup_step2') {
+        if (pinBuffer !== pendingSetupPinFirst) {
+            $('#loginError').text('รหัส PIN 6 หลักไม่ตรงกัน กรุณาตั้งใหม่อีกครั้ง').show();
+            setTimeout(() => showPinPadScreen('setup_step1'), 150);
+            return;
+        }
+        await submitStaffSetPin(pinBuffer);
+        return;
+    }
+
+    await submitStaffPinLogin(pinBuffer);
+}
+
+async function submitStaffSetPin(pinValue) {
+    const userId = pendingAuthSessionData?.staffUser?.id || sessionStorage.getItem('staff_user_id');
+    const token = pendingAuthSessionData?.staffUser?.token || sessionStorage.getItem('staff_token');
+    const username = pendingAuthSessionData?.staffUser?.username || '';
+    const fullName = pendingAuthSessionData?.fullName || sessionStorage.getItem('staff_name') || '';
+
+    isPinSubmitting = true;
+    $('#pinLoadingText').text('⏳ กำลังบันทึกรหัส PIN 6 หลัก...').show();
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/users/staff/set_pin`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-Staff-Token': token || '',
+                'ngrok-skip-browser-warning': 'true'
+            },
+            body: JSON.stringify({
+                user_id: userId,
+                remember_token: token,
+                pin: pinValue,
+                pin_confirmation: pinValue
+            })
+        });
+
+        const resData = await response.json();
+        if (!response.ok || resData.code !== 200) {
+            throw new Error(resData.message || 'ไม่สามารถตั้งค่ารหัส PIN ได้');
+        }
+
+        saveRememberedPinProfile({
+            user_id: userId,
+            username: username || getRememberedPinProfile()?.username || '',
+            full_name: fullName,
+            has_pin: true
+        });
+
+        showSuccessToast('✅ ตั้งรหัส PIN 6 หลักเรียบร้อย');
+
+        if (pendingAuthSessionData) {
+            const dataToContinue = pendingAuthSessionData;
+            pendingAuthSessionData = null;
+            completePostAuthNavigation(dataToContinue);
+        } else {
+            await navigateTo('mainScreen');
+        }
+    } catch (err) {
+        $('#loginError').text(err.message || 'ตั้งรหัส PIN ไม่สำเร็จ').show();
+        showPinPadScreen('setup_step1');
+    } finally {
+        isPinSubmitting = false;
+        $('#pinLoadingText').hide();
+    }
+}
+
+async function submitStaffPinLogin(pinValue) {
+    const profile = getRememberedPinProfile();
+    if (!profile || (!profile.user_id && !profile.username)) {
+        showPasswordLoginScreen();
+        return;
+    }
+
+    isPinSubmitting = true;
+    $('#pinLoadingText').text('⏳ กำลังเข้าสู่ระบบด้วย PIN...').show();
+    $('#loginError').text('').hide();
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/users/staff/login_pin`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'ngrok-skip-browser-warning': 'true'
+            },
+            body: JSON.stringify({
+                user_id: profile.user_id,
+                username: profile.username,
+                pin: pinValue
+            })
+        });
+
+        const resData = await response.json();
+        if (response.ok && resData.code === 200 && resData.data && resData.data.logged === true) {
+            const sessionData = applyLoggedInStaffSession(resData.data);
+            saveRememberedPinProfile({
+                user_id: resData.data.id,
+                username: resData.data.username,
+                full_name: sessionData.fullName,
+                has_pin: true
+            });
+            completePostAuthNavigation(sessionData);
+            return;
+        }
+
+        if (resData.requires_password_login) {
+            saveRememberedPinProfile({ ...profile, has_pin: false });
+            showPasswordLoginScreen();
+            $('#loginError').text(resData.message || 'กรุณาเข้าสู่ระบบด้วย Username และ Password').show();
+            return;
+        }
+
+        $('#loginError').text(resData.message || 'รหัส PIN ไม่ถูกต้อง').show();
+        pinBuffer = '';
+        renderPinDots();
+    } catch (err) {
+        $('#loginError').text('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่').show();
+        pinBuffer = '';
+        renderPinDots();
+    } finally {
+        isPinSubmitting = false;
+        $('#pinLoadingText').hide();
+    }
+}
+
+function startChangeStaffPinFlow() {
+    if (typeof closeFullSidebar === 'function') closeFullSidebar();
+    pendingAuthSessionData = null;
+    $('.screen').addClass('is-hidden');
+    $('#appSidebar').addClass('is-hidden');
+    $('#assistiveBtn').addClass('is-hidden');
+    $('#mobileBottomNav').addClass('is-hidden');
+    $('#loginScreen').removeClass('is-hidden');
+    $('#loginError').text('').hide();
+    showPinPadScreen('setup_step1', {
+        user_id: sessionStorage.getItem('staff_user_id'),
+        full_name: sessionStorage.getItem('staff_name')
+    });
+}
+
 async function checkExistingSession() {
     // ล้างค่า Auth เก่าที่เคยค้างอยู่ใน localStorage เพื่อไม่ให้ปิด Browser แล้วเปิดใหม่วันถัดมาแล้วยังค้าง Login อยู่
     clearLegacyLocalStorageAuth();
@@ -203,6 +498,7 @@ async function checkExistingSession() {
         sessionStorage.setItem('current_screen', 'loginScreen');
         currentScreenGlobal = 'loginScreen';
         await navigateTo('loginScreen');
+        initLoginScreenMode();
         consumeLoginFlashMessage();
         return;
     }
@@ -230,6 +526,12 @@ async function checkExistingSession() {
 
         if (resData.code === 200 && resData.data && resData.data.valid === true) {
             sessionStorage.setItem('staff_last_activity', String(Date.now()));
+            if (typeof resData.data.has_staff_pin === 'boolean') {
+                const existingProf = getRememberedPinProfile();
+                if (existingProf && String(existingProf.user_id) === String(staffUserId)) {
+                    saveRememberedPinProfile({ ...existingProf, has_pin: resData.data.has_staff_pin });
+                }
+            }
             hydrateStaffInfo();
             // เปิดแอป/รีเฟรชหน้าใหม่ให้เริ่มที่หน้าหลักเสมอ ไม่ค้างกลับไปหน้าจดมิเตอร์ท้ายเดิม
             await navigateTo('mainScreen');
@@ -280,28 +582,29 @@ async function handleStaffLogin() {
 
         if (resData.code === 200 && resData.data && resData.data.logged === true) {
             const staffUser = resData.data;
-            const fullName = `${staffUser.prefix || ''}${staffUser.firstname || ''} ${staffUser.lastname || ''}`.trim();
-            const todayStr = new Date().toISOString().slice(0, 10);
+            const sessionData = applyLoggedInStaffSession(staffUser);
 
-            clearLegacyLocalStorageAuth();
-            sessionStorage.setItem('staff_token', staffUser.token || '');
-            sessionStorage.setItem('staff_name', fullName);
-            sessionStorage.setItem('staff_user_id', staffUser.id);
-            sessionStorage.setItem('staff_login_date', todayStr);
-            sessionStorage.setItem('staff_last_activity', String(Date.now()));
-            sessionStorage.setItem('twman', JSON.stringify(staffUser));
-
-            const profiles = staffUser.staff_profiles || [];
-
-            if (profiles.length === 1) {
-                const singleOrg = profiles[0];
-                setStaffActiveOrg(singleOrg.org_id_fk, singleOrg.id, singleOrg);
-                navigateTo('mainScreen');
-            } else if (profiles.length > 1) {
-                renderOrgSelectionList(profiles, fullName);
-                navigateTo('selectOrgScreen');
-            } else {
+            if (!sessionData.profiles.length) {
                 throw new Error('ไม่พบข้อมูลสิทธิ์เจ้าหน้าที่ในระบบ (Staff Profiles)');
+            }
+
+            if (staffUser.has_staff_pin) {
+                saveRememberedPinProfile({
+                    user_id: staffUser.id,
+                    username: staffUser.username || username,
+                    full_name: sessionData.fullName,
+                    has_pin: true
+                });
+                pendingAuthSessionData = null;
+                completePostAuthNavigation(sessionData);
+            } else {
+                // เข้าสู่ระบบด้วย Username/Password ครั้งแรก -> บังคับตั้ง PIN 6 หลักก่อนเข้าใช้งาน
+                pendingAuthSessionData = sessionData;
+                showPinPadScreen('setup_step1', {
+                    user_id: staffUser.id,
+                    username: staffUser.username || username,
+                    full_name: sessionData.fullName
+                });
             }
         } else {
             $loginError.text(resData.message || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง').show();
@@ -392,6 +695,7 @@ async function handleForceLogout(message = '', shouldRevokeServerToken = false) 
     }
 
     navigateTo('loginScreen');
+    initLoginScreenMode();
     consumeLoginFlashMessage();
 }
 
@@ -1102,6 +1406,17 @@ function buildLocalQrData(qrConfig, meterId, invoiceId, netPaid, context = {}) {
     return { enabled: false };
 }
 
+function formatInvoiceRef(invoiceId, budgetYearName, precomputedRef) {
+    if (precomputedRef) return String(precomputedRef);
+    const idDigits = String(invoiceId ?? '').replace(/\D+/g, '');
+    if (!idDigits) return '-';
+    const yearDigits = String(budgetYearName ?? '').replace(/\D+/g, '');
+    const yy = yearDigits.length >= 2
+        ? yearDigits.slice(-2)
+        : String(new Date().getFullYear() + 543).slice(-2);
+    return `INV${yy}${idDigits.padStart(5, '0')}`;
+}
+
 function calculateWaterBillLocal(member, meta, currentReading, recordedAtIso) {
     const inv = member.invoice_currrent_inv_period;
     const lastMeter = parseInt(inv.lastmeter ?? member.last_meter_recording ?? 0, 10) || 0;
@@ -1195,6 +1510,7 @@ function calculateWaterBillLocal(member, meta, currentReading, recordedAtIso) {
         qr: qrData,
         owe_paid_sum: owePaidSum,
         invoice_id: inv.id,
+        invoice_ref: formatInvoiceRef(inv.id, meta?.invoice_period?.budgetyear_name, inv.invoice_ref),
         inv_no: inv.inv_no || inv.full_inv_no || String(inv.id),
         inv_period_name: meta?.invoice_period?.inv_p_name || '-',
         recorded_at: recDateObj.toISOString(),
@@ -1721,56 +2037,176 @@ function applyMeterInputModeUI() {
     }
 }
 
-function triggerMeterCamera() {
-    const input = document.getElementById('meterCameraInput');
-    if (input) input.click();
+let meterOcrStream = null;
+let meterOcrTorchEnabled = false;
+let meterOcrWorkerPromise = null;
+let currentMeterEvidenceBase64 = null;
+let currentMeterEvidenceSizeBytes = 0;
+let currentMeterEvidenceExistingUrl = null;
+const METER_EVIDENCE_TARGET_BYTES = 20 * 1024; // ~20 KB
+
+function estimateDataUrlBytes(dataUrl) {
+    if (!dataUrl || !dataUrl.includes(',')) return 0;
+    const b64 = dataUrl.split(',')[1] || '';
+    const padding = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+    return Math.max(0, Math.floor((b64.length * 3) / 4) - padding);
 }
 
-function handleImageCapture(event) {
-    const file = event.target.files[0];
-    if (!file) return;
+function compressCanvasToTargetBytes(sourceCanvas, targetBytes = METER_EVIDENCE_TARGET_BYTES) {
+    const widths = [480, 380, 320, 260, 220];
+    const qualities = [0.72, 0.56, 0.42, 0.30, 0.22];
+    const origW = sourceCanvas.width || 480;
+    const origH = sourceCanvas.height || 360;
+    let bestDataUrl = '';
+    let bestBytes = Infinity;
 
-    const reader = new FileReader();
-    reader.onload = function (e) {
-        const image = document.getElementById('imageToCrop');
-        if (!image) return;
+    for (const maxW of widths) {
+        const scale = origW > maxW ? (maxW / origW) : 1;
+        const dstW = Math.max(1, Math.round(origW * scale));
+        const dstH = Math.max(1, Math.round(origH * scale));
 
-        image.src = e.target.result;
+        const canvas = document.createElement('canvas');
+        canvas.width = dstW;
+        canvas.height = dstH;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, dstW, dstH);
+        ctx.drawImage(sourceCanvas, 0, 0, dstW, dstH);
 
-        const cropContainer = document.getElementById('cropContainer');
-        const btnProcessOcr = document.getElementById('btnProcessOcr');
-        if (cropContainer) cropContainer.classList.remove('d-none');
-        if (btnProcessOcr) btnProcessOcr.classList.remove('d-none');
+        for (const q of qualities) {
+            const dataUrl = canvas.toDataURL('image/jpeg', q);
+            const bytes = estimateDataUrlBytes(dataUrl);
+            if (bytes < bestBytes) {
+                bestBytes = bytes;
+                bestDataUrl = dataUrl;
+            }
+            if (bytes <= targetBytes) {
+                return { dataUrl, byteSize: bytes };
+            }
+        }
+    }
 
-        if (cropper) cropper.destroy();
+    return { dataUrl: bestDataUrl, byteSize: bestBytes };
+}
 
-        cropper = new Cropper(image, {
-            viewMode: 1,
-            autoCropArea: 0.6,
-            movable: true,
-            zoomable: true,
-            rotatable: false,
-            scalable: false
+function resolveMeterEvidenceDisplayUrl(urlOrPath) {
+    if (!urlOrPath || urlOrPath === 'complete') return '';
+    if (String(urlOrPath).startsWith('http') || String(urlOrPath).startsWith('data:')) {
+        return urlOrPath;
+    }
+    const clean = String(urlOrPath).replace(/^\/+/, '');
+    return `${window.ASSET_URL || '/'}${clean}`;
+}
+
+function renderMeterEvidencePreview(statusNote = '') {
+    const box = document.getElementById('meterEvidencePreviewBox');
+    const thumb = document.getElementById('meterEvidenceThumb');
+    const titleEl = document.getElementById('meterEvidenceTitle');
+    const badgeEl = document.getElementById('meterEvidenceSizeBadge');
+    const noteEl = document.getElementById('meterOcrResultNote');
+    const actionsEl = document.getElementById('meterEvidenceActions');
+    if (!box) return;
+
+    if (currentMeterEvidenceBase64) {
+        const kbText = `${(currentMeterEvidenceSizeBytes / 1024).toFixed(1)} KB`;
+        box.classList.remove('d-none');
+        if (thumb) {
+            thumb.src = currentMeterEvidenceBase64;
+            thumb.classList.remove('d-none');
+        }
+        if (titleEl) titleEl.textContent = '📸 รูปหลักฐานมิเตอร์ (พร้อมอัปโหลด)';
+        if (badgeEl) {
+            badgeEl.textContent = kbText;
+            badgeEl.className = 'badge bg-success-subtle text-success border border-success-subtle rounded-pill';
+        }
+        if (noteEl) {
+            noteEl.textContent = statusNote || 'อ่านเลขมิเตอร์แล้ว สามารถตรวจสอบ/แก้ไขตัวเลขด้านล่างได้';
+        }
+        if (actionsEl) actionsEl.classList.remove('d-none');
+        return;
+    }
+
+    if (currentMeterEvidenceExistingUrl === 'complete') {
+        box.classList.remove('d-none');
+        if (thumb) {
+            thumb.src = '';
+            thumb.classList.add('d-none');
+        }
+        if (titleEl) titleEl.textContent = '🗂️ หลักฐานภาพเกิน 2 รอบบิล';
+        if (badgeEl) {
+            badgeEl.textContent = 'complete';
+            badgeEl.className = 'badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill';
+        }
+        if (noteEl) noteEl.textContent = 'ลบรูปหลักฐานเก่าอัตโนมัติแล้ว (บันทึกสถานะ complete)';
+        if (actionsEl) actionsEl.classList.add('d-none');
+        return;
+    }
+
+    if (currentMeterEvidenceExistingUrl) {
+        box.classList.remove('d-none');
+        if (thumb) {
+            thumb.src = resolveMeterEvidenceDisplayUrl(currentMeterEvidenceExistingUrl);
+            thumb.classList.remove('d-none');
+        }
+        if (titleEl) titleEl.textContent = '🖼️ รูปหลักฐานที่บันทึกไว้';
+        if (badgeEl) {
+            badgeEl.textContent = 'Saved';
+            badgeEl.className = 'badge bg-info-subtle text-info border border-info-subtle rounded-pill';
+        }
+        if (noteEl) noteEl.textContent = statusNote || 'หากถ่ายใหม่จะแทนที่รูปหลักฐานเดิม';
+        if (actionsEl) actionsEl.classList.remove('d-none');
+        return;
+    }
+
+    box.classList.add('d-none');
+}
+
+function clearMeterEvidencePhoto() {
+    currentMeterEvidenceBase64 = null;
+    currentMeterEvidenceSizeBytes = 0;
+    renderMeterEvidencePreview();
+}
+
+async function getMeterOcrWorker() {
+    if (!meterOcrWorkerPromise) {
+        meterOcrWorkerPromise = (async () => {
+            const worker = await Tesseract.createWorker('eng');
+            await worker.setParameters({
+                tessedit_char_whitelist: '0123456789',
+                tessedit_pageseg_mode: Tesseract.PSM.SINGLE_LINE
+            });
+            return worker;
+        })().catch((err) => {
+            meterOcrWorkerPromise = null;
+            throw err;
         });
-    };
-    reader.readAsDataURL(file);
+    }
+    return meterOcrWorkerPromise;
 }
 
 function preprocessCanvasForOcr(sourceCanvas) {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-
-    canvas.width = sourceCanvas.width * 2;
-    canvas.height = sourceCanvas.height * 2;
+    const scale = 2;
+    canvas.width = Math.max(1, sourceCanvas.width * scale);
+    canvas.height = Math.max(1, sourceCanvas.height * scale);
 
     ctx.drawImage(sourceCanvas, 0, 0, canvas.width, canvas.height);
-
     const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const data = imgData.data;
 
-    for (let i = 0; i < data.length; i += 4) {
-        const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
-        const color = avg > 130 ? 255 : 0;
+    let sum = 0;
+    const grays = new Uint8Array(canvas.width * canvas.height);
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        const g = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+        grays[p] = g;
+        sum += g;
+    }
+    const mean = sum / Math.max(1, grays.length);
+    const threshold = Math.max(70, Math.min(185, mean * 0.92));
+
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        const color = grays[p] > threshold ? 255 : 0;
         data[i] = color;
         data[i + 1] = color;
         data[i + 2] = color;
@@ -1780,47 +2216,289 @@ function preprocessCanvasForOcr(sourceCanvas) {
     return canvas;
 }
 
-async function processCroppedOcrWithClientSide() {
-    if (!cropper) {
-        alert('กรุณาเลือกพื้นที่ตัวเลขบนรูปภาพก่อนครับ');
+function applyOcrDigitsToModal(cleanedNumber) {
+    if (!cleanedNumber) return false;
+    const finalDigits = cleanedNumber.slice(-4);
+    const numVal = parseInt(finalDigits, 10) || 0;
+    atmMeterUntouched = false;
+    atmMeterBuffer = numVal > 0 ? String(numVal).slice(-4) : '0';
+    renderMeterDigitsFromNumber(finalDigits.padStart(4, '0'), false);
+    if (meterInputMode === 'atm') {
+        syncHiddenAtmCatcher();
+    }
+    return true;
+}
+
+async function runOcrAndEvidenceFromCanvases(fullEvidenceCanvas, roiCropCanvas) {
+    const compressed = compressCanvasToTargetBytes(fullEvidenceCanvas, METER_EVIDENCE_TARGET_BYTES);
+    currentMeterEvidenceBase64 = compressed.dataUrl;
+    currentMeterEvidenceSizeBytes = compressed.byteSize;
+    renderMeterEvidencePreview('⏳ กำลังอ่านตัวเลขจากช่องสแกน (OCR)...');
+
+    try {
+        const processedRoi = preprocessCanvasForOcr(roiCropCanvas);
+        const worker = await getMeterOcrWorker();
+        const { data: { text } } = await worker.recognize(processedRoi);
+        const cleanedNumber = (text || '').replace(/[^0-9]/g, '');
+
+        if (cleanedNumber) {
+            applyOcrDigitsToModal(cleanedNumber);
+            const displayVal = cleanedNumber.slice(-4).padStart(4, '0');
+            renderMeterEvidencePreview(`✅ OCR อ่านได้: ${displayVal} (แตะแก้ไขตัวเลขด้านล่างได้)`);
+            showSuccessToast(`📷 อ่านเลขได้ ${displayVal} (${(compressed.byteSize / 1024).toFixed(1)} KB)`);
+        } else {
+            renderMeterEvidencePreview('⚠️ อ่านเลขจากภาพไม่ชัด กรุณากรอก/แก้ไขตัวเลขด้านล่างด้วยตนเอง (แนบรูปหลักฐานแล้ว)');
+        }
+    } catch (err) {
+        console.error('OCR Error:', err);
+        meterOcrWorkerPromise = null;
+        renderMeterEvidencePreview('⚠️ ประมวลผล OCR ไม่สำเร็จ กรุณากรอกตัวเลขด้านล่างด้วยตนเอง (แนบรูปหลักฐานแล้ว)');
+    }
+}
+
+function computeGuideCropRectFromVideo(videoEl, guideBoxEl) {
+    const vw = videoEl.videoWidth || 1280;
+    const vh = videoEl.videoHeight || 720;
+    const vRect = videoEl.getBoundingClientRect();
+    const gRect = guideBoxEl.getBoundingClientRect();
+
+    // object-fit: cover mapping from displayed CSS coordinates to native video pixels
+    const displayW = Math.max(1, vRect.width);
+    const displayH = Math.max(1, vRect.height);
+    const videoAspect = vw / vh;
+    const displayAspect = displayW / displayH;
+
+    let renderedW, renderedH, offsetX, offsetY;
+    if (videoAspect > displayAspect) {
+        renderedH = displayH;
+        renderedW = displayH * videoAspect;
+        offsetX = (renderedW - displayW) / 2;
+        offsetY = 0;
+    } else {
+        renderedW = displayW;
+        renderedH = displayW / videoAspect;
+        offsetX = 0;
+        offsetY = (renderedH - displayH) / 2;
+    }
+
+    const scaleX = vw / renderedW;
+    const scaleY = vh / renderedH;
+
+    const relLeft = (gRect.left - vRect.left) + offsetX;
+    const relTop = (gRect.top - vRect.top) + offsetY;
+
+    const sx = Math.max(0, Math.round(relLeft * scaleX));
+    const sy = Math.max(0, Math.round(relTop * scaleY));
+    const sw = Math.max(20, Math.min(vw - sx, Math.round(gRect.width * scaleX)));
+    const sh = Math.max(20, Math.min(vh - sy, Math.round(gRect.height * scaleY)));
+
+    return { sx, sy, sw, sh, vw, vh };
+}
+
+function stopMeterOcrStream() {
+    if (meterOcrStream) {
+        try {
+            meterOcrStream.getTracks().forEach(t => t.stop());
+        } catch (_) {}
+        meterOcrStream = null;
+    }
+    meterOcrTorchEnabled = false;
+    const videoEl = document.getElementById('meterOcrVideo');
+    if (videoEl) {
+        videoEl.srcObject = null;
+    }
+}
+
+function closeMeterOcrScanner() {
+    stopMeterOcrStream();
+    if (cropper) {
+        cropper.destroy();
+        cropper = null;
+    }
+    document.getElementById('meterOcrCameraOverlay')?.classList.add('is-hidden');
+    document.getElementById('btnToggleOcrTorch')?.classList.add('is-hidden');
+}
+
+async function toggleMeterOcrTorch() {
+    if (!meterOcrStream) return;
+    const track = meterOcrStream.getVideoTracks()[0];
+    if (!track || typeof track.applyConstraints !== 'function') return;
+    meterOcrTorchEnabled = !meterOcrTorchEnabled;
+    try {
+        await track.applyConstraints({ advanced: [{ torch: meterOcrTorchEnabled }] });
+        const btn = document.getElementById('btnToggleOcrTorch');
+        if (btn) btn.textContent = meterOcrTorchEnabled ? '🔦 ปิดไฟ' : '🔦 ไฟฉาย';
+    } catch (e) {
+        console.warn('Torch toggle not supported:', e);
+    }
+}
+
+async function openMeterOcrScanner() {
+    const overlay = document.getElementById('meterOcrCameraOverlay');
+    const liveStage = document.getElementById('meterOcrLiveStage');
+    const fallbackStage = document.getElementById('meterOcrFallbackStage');
+    const btnCapture = document.getElementById('btnCaptureMeterOcr');
+    const btnFallbackOcr = document.getElementById('btnProcessFallbackOcr');
+    const btnTorch = document.getElementById('btnToggleOcrTorch');
+    const videoEl = document.getElementById('meterOcrVideo');
+
+    if (!overlay || !videoEl) return;
+
+    liveStage?.classList.remove('is-hidden');
+    fallbackStage?.classList.add('is-hidden');
+    btnCapture?.classList.remove('is-hidden');
+    btnFallbackOcr?.classList.add('is-hidden');
+    btnTorch?.classList.add('is-hidden');
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        triggerMeterCamera();
         return;
     }
 
-    const btn = document.getElementById('btnProcessOcr');
-    const originalBtnText = btn ? btn.innerText : '🔍 อ่านตัวเลขจากพื้นที่ที่เลือก';
+    overlay.classList.remove('is-hidden');
 
-    const rawCanvas = cropper.getCroppedCanvas({ width: 400 });
-    const processedCanvas = preprocessCanvasForOcr(rawCanvas);
+    try {
+        stopMeterOcrStream();
+        meterOcrStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                facingMode: { ideal: 'environment' },
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
+            },
+            audio: false
+        });
+        videoEl.srcObject = meterOcrStream;
+        await videoEl.play();
+
+        const track = meterOcrStream.getVideoTracks()[0];
+        const caps = track?.getCapabilities ? track.getCapabilities() : {};
+        if (caps && caps.torch && btnTorch) {
+            btnTorch.classList.remove('is-hidden');
+            btnTorch.textContent = '🔦 ไฟฉาย';
+        }
+    } catch (err) {
+        console.warn('Live camera unavailable, falling back to file capture:', err);
+        closeMeterOcrScanner();
+        triggerMeterCamera();
+    }
+}
+
+async function captureAndReadMeterOcr() {
+    const videoEl = document.getElementById('meterOcrVideo');
+    const guideBoxEl = document.getElementById('meterOcrGuideBox');
+    const btn = document.getElementById('btnCaptureMeterOcr');
+    if (!videoEl || !guideBoxEl || !videoEl.videoWidth) {
+        alert('กล้องยังไม่พร้อม กรุณารอสักครู่');
+        return;
+    }
 
     if (btn) {
-        btn.innerText = '⏳ กำลังประมวลผลตัวเลข...';
+        btn.disabled = true;
+        btn.textContent = '⏳ กำลังจับภาพ...';
+    }
+
+    try {
+        const crop = computeGuideCropRectFromVideo(videoEl, guideBoxEl);
+
+        const fullCanvas = document.createElement('canvas');
+        fullCanvas.width = crop.vw;
+        fullCanvas.height = crop.vh;
+        fullCanvas.getContext('2d').drawImage(videoEl, 0, 0, crop.vw, crop.vh);
+
+        const roiCanvas = document.createElement('canvas');
+        roiCanvas.width = crop.sw;
+        roiCanvas.height = crop.sh;
+        roiCanvas.getContext('2d').drawImage(
+            fullCanvas,
+            crop.sx, crop.sy, crop.sw, crop.sh,
+            0, 0, crop.sw, crop.sh
+        );
+
+        closeMeterOcrScanner();
+        await runOcrAndEvidenceFromCanvases(fullCanvas, roiCanvas);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '📸 กดถ่าย & อ่านเลข';
+        }
+    }
+}
+
+function triggerMeterCamera() {
+    const input = document.getElementById('meterCameraInput');
+    if (input) {
+        input.value = '';
+        input.click();
+    }
+}
+
+function handleImageCapture(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function (e) {
+        const overlay = document.getElementById('meterOcrCameraOverlay');
+        const liveStage = document.getElementById('meterOcrLiveStage');
+        const fallbackStage = document.getElementById('meterOcrFallbackStage');
+        const btnCapture = document.getElementById('btnCaptureMeterOcr');
+        const btnFallbackOcr = document.getElementById('btnProcessFallbackOcr');
+        const image = document.getElementById('imageToCrop');
+        if (!image) return;
+
+        stopMeterOcrStream();
+        if (overlay) overlay.classList.remove('is-hidden');
+        if (liveStage) liveStage.classList.add('is-hidden');
+        if (fallbackStage) {
+            fallbackStage.classList.remove('is-hidden');
+            fallbackStage.classList.add('d-flex');
+        }
+        if (btnCapture) btnCapture.classList.add('is-hidden');
+        if (btnFallbackOcr) btnFallbackOcr.classList.remove('is-hidden');
+
+        image.src = e.target.result;
+        if (cropper) cropper.destroy();
+
+        cropper = new Cropper(image, {
+            viewMode: 1,
+            aspectRatio: 4.2,
+            autoCropArea: 0.72,
+            movable: true,
+            zoomable: true,
+            rotatable: false,
+            scalable: false
+        });
+    };
+    reader.readAsDataURL(file);
+}
+
+async function processCroppedOcrWithClientSide() {
+    if (!cropper) {
+        alert('กรุณาเลื่อนกรอบครอบแถบเลขมิเตอร์ก่อนครับ');
+        return;
+    }
+
+    const btn = document.getElementById('btnProcessFallbackOcr');
+    const originalBtnText = btn ? btn.innerText : '🔍 อ่านเลขจากกรอบที่เลือก';
+    if (btn) {
+        btn.innerText = '⏳ กำลังประมวลผล...';
         btn.disabled = true;
     }
 
     try {
-        const worker = await Tesseract.createWorker('eng');
-        await worker.setParameters({
-            tessedit_char_whitelist: '0123456789',
-            tessedit_pageseg_mode: Tesseract.PSM.SINGLE_LINE
-        });
-
-        const { data: { text } } = await worker.recognize(processedCanvas);
-        await worker.terminate();
-
-        const cleanedNumber = text.replace(/[^0-9]/g, '');
-        if (cleanedNumber) {
-            const padded = cleanedNumber.slice(-4).padStart(4, '0');
-            ['digit1', 'digit2', 'digit3', 'digit4'].forEach((id, idx) => {
-                const digitEl = document.getElementById(id);
-                if (digitEl) digitEl.value = padded[idx] || '0';
-            });
-            updateMeterDigitsAndCalculate();
+        const roiCanvas = cropper.getCroppedCanvas({ width: 480 });
+        const imgEl = document.getElementById('imageToCrop');
+        const fullCanvas = document.createElement('canvas');
+        fullCanvas.width = imgEl?.naturalWidth || roiCanvas.width;
+        fullCanvas.height = imgEl?.naturalHeight || roiCanvas.height;
+        if (imgEl && imgEl.naturalWidth) {
+            fullCanvas.getContext('2d').drawImage(imgEl, 0, 0, fullCanvas.width, fullCanvas.height);
         } else {
-            alert('อ่านตัวเลขไม่ชัดเจน กรุณากรอกตัวเลขด้วยตนเอง');
+            fullCanvas.getContext('2d').drawImage(roiCanvas, 0, 0);
         }
-    } catch (err) {
-        console.error('Client-side OCR Error:', err);
-        alert('เกิดข้อผิดพลาดในการประมวลผลรูปภาพ');
+
+        closeMeterOcrScanner();
+        await runOcrAndEvidenceFromCanvases(fullCanvas, roiCanvas);
     } finally {
         if (btn) {
             btn.innerText = originalBtnText;
@@ -1862,6 +2540,12 @@ function openRecordMeterModal(meterId, userName, lastMeter, invoiceId, existingC
     atmMeterBuffer = initialInt > 0 ? String(initialInt).slice(-4) : '';
     renderMeterDigitsFromNumber(initialInt, atmMeterUntouched);
     applyMeterInputModeUI();
+
+    currentMeterEvidenceBase64 = null;
+    currentMeterEvidenceSizeBytes = 0;
+    const cachedMember = currentMembersMap[String(invoiceId)] || null;
+    currentMeterEvidenceExistingUrl = cachedMember?.invoice_currrent_inv_period?.meter_photo_url || null;
+    renderMeterEvidencePreview();
 
     const recordModalEl = document.getElementById('recordMeterModal');
     if (recordModalEl) {
@@ -1953,8 +2637,11 @@ async function saveMeterRecord(isPrint = false) {
                 meter_id: cachedMember.meter_id || cachedMember.id,
                 current_reading: currentReading,
                 recorder_id: recorderId ? Number(recorderId) : null,
-                recorded_at: recordedAtIso
+                recorded_at: recordedAtIso,
+                meter_photo_base64: currentMeterEvidenceBase64 || null
             });
+            currentMeterEvidenceBase64 = null;
+            currentMeterEvidenceSizeBytes = 0;
 
             if (isPrint && typeof printReceipt === 'function') {
                 generateWaterBillHTML(localBill);
@@ -1986,7 +2673,8 @@ async function saveMeterRecord(isPrint = false) {
                 invoice_id: invoiceId,
                 current_reading: currentReading,
                 recorder_id: recorderId ? Number(recorderId) : null,
-                recorded_at: recordedAtIso
+                recorded_at: recordedAtIso,
+                meter_photo_base64: currentMeterEvidenceBase64 || null
             })
         }).finally(() => {
             if (timeoutTimer) clearTimeout(timeoutTimer);
@@ -2027,7 +2715,12 @@ async function saveMeterRecord(isPrint = false) {
             if (cachedMember && cachedMember.invoice_currrent_inv_period) {
                 cachedMember.invoice_currrent_inv_period.status = 'invoice';
                 cachedMember.invoice_currrent_inv_period.currentmeter = currentReading;
+                if (resData?.data?.meter_photo_url) {
+                    cachedMember.invoice_currrent_inv_period.meter_photo_url = resData.data.meter_photo_url;
+                }
             }
+            currentMeterEvidenceBase64 = null;
+            currentMeterEvidenceSizeBytes = 0;
             await closeModalAndCleanup();
             showSuccessToast('✅ บันทึกข้อมูลเรียบร้อย');
         } else if (networkFailed && cachedMember) {
@@ -2037,8 +2730,11 @@ async function saveMeterRecord(isPrint = false) {
                 meter_id: cachedMember.meter_id || cachedMember.id,
                 current_reading: currentReading,
                 recorder_id: recorderId ? Number(recorderId) : null,
-                recorded_at: recordedAtIso
+                recorded_at: recordedAtIso,
+                meter_photo_base64: currentMeterEvidenceBase64 || null
             });
+            currentMeterEvidenceBase64 = null;
+            currentMeterEvidenceSizeBytes = 0;
             await closeModalAndCleanup();
             showSuccessToast('⚠️ สัญญาณขัดข้อง — เก็บเข้าคิวรออัปโหลดให้อัตโนมัติแล้ว');
         } else {
@@ -2083,7 +2779,9 @@ function generateWaterBillHTML(data) {
             <ul style="padding-left:15px; margin:2px 0;font-size: 1.7rem">`;
 
         data.owes.forEach(item => {
-            oweHtml += `<li>${item.invoice_period} <span style="float:right;">${parseFloat(item.totalpaid || 0).toFixed(2)} <sup>บาท</sup></span></li>`;
+            const oweRef = item.invoice_ref || (item.invoice_id ? formatInvoiceRef(item.invoice_id, null, null) : '');
+            const periodLabel = oweRef ? `${item.invoice_period} (${oweRef})` : item.invoice_period;
+            oweHtml += `<li>${periodLabel} <span style="float:right;">${parseFloat(item.totalpaid || 0).toFixed(2)} <sup>บาท</sup></span></li>`;
         });
         oweHtml += `</ul>`;
     }
@@ -2131,7 +2829,7 @@ function generateWaterBillHTML(data) {
             <div class="text-center my-1">
                 <div class="style-header">ใบแจ้งหนี้ / ใบชำระค่าน้ำประปา</div>
                 <div class="style-body">รอบบิล: ${data.inv_period_name || '-'}</div>
-                <div class="style-small">เลขที่: ${data.inv_no || data.invoice_id || '-'}</div>
+                <div class="style-small">เลขใบแจ้งหนี้: ${formatInvoiceRef(data.invoice_id, null, data.invoice_ref)}</div>
             </div>
             <div class="border-top border-dark border-1 my-1"></div>
             <div class="style-body mb-1">
@@ -3465,7 +4163,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // รองรับ Capacitor Android `resume` event
     document.addEventListener('resume', handleAppResumeLifecycle);
 
-    // 2. ผูกฟอร์ม Login
+    // 2. ผูกฟอร์ม Login และแป้น PIN 6 หลัก
     const loginForm = document.getElementById('loginForm');
     if (loginForm) {
         loginForm.addEventListener('submit', (e) => {
@@ -3473,6 +4171,60 @@ document.addEventListener('DOMContentLoaded', () => {
             handleStaffLogin();
         });
     }
+
+    document.querySelectorAll('.pin-key-btn[data-pin-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            handlePinKeyInput(btn.getAttribute('data-pin-key'));
+        });
+    });
+
+    document.getElementById('btnPinBackspace')?.addEventListener('click', () => {
+        if (isPinSubmitting || pinBuffer.length === 0) return;
+        pinBuffer = pinBuffer.slice(0, -1);
+        renderPinDots();
+    });
+
+    document.getElementById('btnPinClear')?.addEventListener('click', () => {
+        if (isPinSubmitting) return;
+        pinBuffer = '';
+        renderPinDots();
+    });
+
+    document.getElementById('btnSwitchToPasswordLogin')?.addEventListener('click', () => {
+        pendingAuthSessionData = null;
+        $('#loginError').text('').hide();
+        showPasswordLoginScreen();
+    });
+
+    document.getElementById('btnSwitchToPinLogin')?.addEventListener('click', () => {
+        pendingAuthSessionData = null;
+        $('#loginError').text('').hide();
+        showPinPadScreen('login');
+    });
+
+    document.getElementById('btnCancelPinChange')?.addEventListener('click', () => {
+        pendingAuthSessionData = null;
+        $('#loginError').text('').hide();
+        navigateTo('mainScreen');
+    });
+
+    document.addEventListener('keydown', (e) => {
+        const pinSec = document.getElementById('pinPadSection');
+        if (!pinSec || pinSec.style.display === 'none') return;
+        const loginScreen = document.getElementById('loginScreen');
+        if (!loginScreen || loginScreen.classList.contains('is-hidden')) return;
+
+        if (/^\d$/.test(e.key)) {
+            e.preventDefault();
+            handlePinKeyInput(e.key);
+        } else if (e.key === 'Backspace') {
+            e.preventDefault();
+            if (!isPinSubmitting && pinBuffer.length > 0) {
+                pinBuffer = pinBuffer.slice(0, -1);
+                renderPinDots();
+            }
+        }
+    });
 
     // 3. ปุ่ม Logout
     const btnLogout = document.getElementById('btnLogout');

@@ -95,16 +95,15 @@
                                 <p class="text-xs text-secondary mb-0">ประจำปีงบประมาณ {{ $fiscalYear }}</p>
                             </div>
                             
-                            <div class="d-flex align-items-center gap-2">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
                                 {{-- Search Input --}}
-                                <div class="input-group input-group-outline input-group-sm" style="width: 350px;">
-                                    <label class="form-label">ค้นหา ชื่อ / รหัสถัง</label>
-                                    <input type="text" name="search" class="form-control" value="{{ $search }}" onfocus="focused(this)" onfocusout="defocused(this)">
+                                <div class="flex-grow-1" style="min-width: 200px; max-width: 320px;">
+                                    <input type="search" name="search" class="form-control form-control-sm" value="{{ $search }}" placeholder="ค้นหา ชื่อ / รหัสถัง...">
                                 </div>
 
                                 {{-- Status Filter --}}
-                                <div class="input-group input-group-static input-group-sm" style="width: 140px;">
-                                    <select name="status" class="form-control" onchange="this.form.submit()">
+                                <div style="min-width: 130px;">
+                                    <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
                                         <option value="all" {{ $statusFilter == 'all' ? 'selected' : '' }}>ทุกสถานะ</option>
                                         <option value="pending" {{ $statusFilter == 'pending' ? 'selected' : '' }}>ค้างชำระ</option>
                                         <option value="paid" {{ $statusFilter == 'paid' ? 'selected' : '' }}>ชำระแล้ว</option>
@@ -112,15 +111,15 @@
                                 </div>
 
                                 {{-- Year Filter --}}
-                                <div class="input-group input-group-static input-group-sm" style="width: 100px;">
-                                    <select name="fy" class="form-control font-weight-bold text-primary" onchange="this.form.submit()">
+                                <div style="min-width: 95px;">
+                                    <select name="fy" class="form-select form-select-sm font-weight-bold text-primary" onchange="this.form.submit()">
                                         @foreach($availableFiscalYears as $year)
                                             <option value="{{ $year }}" {{ $year == $fiscalYear ? 'selected' : '' }}>{{ $year }}</option>
                                         @endforeach
                                     </select>
                                 </div>
 
-                                <button type="submit" class="btn btn-icon btn-sm btn-primary mb-0">
+                                <button type="submit" class="btn btn-sm btn-primary mb-0">
                                     <i class="fas fa-search"></i>
                                 </button>
                             </div>
@@ -170,8 +169,8 @@
                                     <tr>
                                         <td class="align-top" style="width: 30%;">
                                             <div class="d-flex px-2 py-1">
-                                                <div class="avatar avatar-sm me-3 bg-gradient-secondary rounded-circle">
-                                                    <span class="text-white text-xs">{{ substr($member->firstname ?? 'U', 0, 1) }}</span>
+                                                <div class="avatar avatar-sm me-3 bg-gradient-secondary rounded-circle flex-shrink-0">
+                                                    <span class="text-white text-xs">{{ mb_substr($member->firstname ?? 'U', 0, 1) }}</span>
                                                 </div>
                                                 <div class="d-flex flex-column justify-content-center">
                                                     <h6 class="mb-0 text-sm">{{ $member->firstname ?? '-' }} {{ $member->lastname ?? '' }}</h6>
@@ -250,6 +249,7 @@
                                                                 </div>
                                                                 <form method="POST" action="{{ route('keptkayas.annual_payments.create_subscription_for_bin', $bin) }}">
                                                                     @csrf
+                                                                    <input type="hidden" name="fy" value="{{ $fiscalYear }}">
                                                                     <button class="btn btn-sm btn-outline-primary mb-0" type="submit">
                                                                         <i class="fas fa-file-invoice me-1" aria-hidden="true"></i> สร้างรายการชำระ
                                                                     </button>
@@ -289,8 +289,8 @@
         </div>
     </div>
 
-    <div class="modal fade modal-lg" id="paymentConfirmModal" tabindex="-1" aria-labelledby="paymentConfirmModalTitle" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
+    <div class="modal fade" id="paymentConfirmModal" tabindex="-1" aria-labelledby="paymentConfirmModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content">
                 <form method="POST" action="{{ route('keptkayas.annual_payments.bulk_payments') }}" id="bulkPaymentForm">
                     @csrf

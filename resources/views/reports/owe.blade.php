@@ -243,6 +243,11 @@
                 </table>
             </form>
         </div>
+        @if(!empty($documentSignatories['slots']))
+            <div class="card-footer bg-white border-top">
+                @include('components.document_signatories', ['signatoryData' => $documentSignatories])
+            </div>
+        @endif
     </div>
     @else
         <div class="card mt-4">

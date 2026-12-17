@@ -192,6 +192,7 @@
                         'signerName' => $batch->signer_name,
                         'signerPosition' => $batch->signer_position,
                         'signerSignatureImg' => $batch->signer_signature_img,
+                        'documentSignatories' => $documentSignatories ?? null,
                         'isApproved' => $isApproved,
                         'showDraftWatermark' => !$isApproved,
                         'qrSuffix' => ($meter->meter_id ?? $idx) . '_' . $idx,

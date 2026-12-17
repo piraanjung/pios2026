@@ -28,17 +28,22 @@
                         <label class="form-label">ปีงบประมาณ</label>
                         <select class="form-control" name="budgetyear_id" id="budgetyear_id">
                             <option value="all">ทั้งหมด</option>
-                            {{-- ใช้ Loop หรือ Logic selected ที่นี่ --}}
-                            <option value="1" selected>2567</option>
+                            @foreach ($budgetyears ?? [] as $by)
+                                <option value="{{ $by->id }}" {{ (string) request('budgetyear_id', $selected_budgetYear->id ?? '') === (string) $by->id ? 'selected' : '' }}>
+                                    {{ $by->budgetyear_name }}
+                                </option>
+                            @endforeach
                         </select>
                     </div>
                     <div class="col-md-2">
                         <label class="form-label">หมู่ที่</label>
                         <select class="form-control" name="zone_id" id="zone_id">
-                            <option value="all" selected>ทั้งหมด</option>
-                            @for($i=1; $i<=12; $i++)
-                                <option value="{{ $i }}">หมู่ {{ $i }}</option>
-                            @endfor
+                            <option value="all" {{ request('zone_id', 'all') === 'all' ? 'selected' : '' }}>ทั้งหมด</option>
+                            @foreach ($zones ?? [] as $z)
+                                <option value="{{ $z->id }}" {{ (string) request('zone_id') === (string) $z->id ? 'selected' : '' }}>
+                                    {{ $z->zone_name }}
+                                </option>
+                            @endforeach
                         </select>
                     </div>
                     <div class="col-md-2">
@@ -95,8 +100,8 @@
         <div class="card-header bg-light">
             <h5 class="mb-0">
                 ตารางสรุปปริมาณการใช้น้ำ
-                {{ $zone_and_subzone_selected_text == 'ทั้งหมด' ? 'หมู่ที่ 1 - 12' : $zone_and_subzone_selected_text }}
-                ปีงบประมาณ {{ $selected_budgetYear->budgetyear_name }}
+                {{ $zone_and_subzone_selected_text == 'ทั้งหมด' ? 'ทุกหมู่' : $zone_and_subzone_selected_text }}
+                ปีงบประมาณ {{ $selected_budgetYear->budgetyear_name ?? '-' }}
             </h5>
         </div>
         <div class="card-body">
@@ -148,6 +153,11 @@
                     </tfoot>
                 </table>
             </div>
+            @if(!empty($documentSignatories['slots']))
+                <div id="waterUsedSignatoriesBlock" class="mt-4 pt-2 border-top">
+                    @include('components.document_signatories', ['signatoryData' => $documentSignatories])
+                </div>
+            @endif
         </div>
     </div>
 @endsection
@@ -187,6 +197,9 @@
                         customize: function (win) {
                             $(win.document.body).css('font-size', '10pt');
                             $(win.document.body).find('table').addClass('compact').css('font-size', 'inherit');
+                            if ($('#waterUsedSignatoriesBlock').length) {
+                                $(win.document.body).append($('#waterUsedSignatoriesBlock')[0].outerHTML);
+                            }
                         }
                     }
                 ],

@@ -111,6 +111,11 @@
                 </table>
             </div>
         </div>
+        @if(!empty($documentSignatories['slots']))
+            <div class="card-footer bg-white border-top">
+                @include('components.document_signatories', ['signatoryData' => $documentSignatories])
+            </div>
+        @endif
     </div>
 </div>
 @endsection

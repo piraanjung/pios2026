@@ -23,6 +23,7 @@ class Organization extends Model
         'org_route',
         'org_zipcode',
         'org_phone',
+        'org_tax_id',
         'org_dept_name',
         'org_dept_short_name',
         'org_dept_phone',

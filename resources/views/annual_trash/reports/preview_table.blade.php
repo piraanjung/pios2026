@@ -1,16 +1,27 @@
-@extends('annual_trash.layout') 
+@extends('annual_trash.layout')
+
+@section('nav-header', 'รายงาน')
+@section('nav-main', 'รายงานการจัดเก็บค่าขยะรายปี')
+@section('nav-current', $title)
+@section('page-topic', $title)
 
 @section('content')
-<div class="container-fluid py-4 bg-white">
-   <div id="print-section"> 
+<div class="container-fluid py-4 bg-white rounded-3 shadow-sm">
+   <div id="print-section">
     {{-- Header รายงาน --}}
     <div class="text-center mb-4">
-        <h5>{{ $title }}</h5>
+        @if(!empty($orgPrint['org_name']))
+            <div class="fw-bold fs-6">{{ $orgPrint['org_name'] }}</div>
+            @if(!empty($orgPrint['full_address']))
+                <div class="text-xs text-secondary mb-2">{{ $orgPrint['full_address'] }}</div>
+            @endif
+        @endif
+        <h5 class="mb-1">{{ $title }}</h5>
         <p class="text-sm text-secondary">พิมพ์เมื่อ: {{ \Carbon\Carbon::now()->addYears(543)->format('d/m/Y H:i') }}</p>
         
         <div class="no-print mt-3">
-            <button onclick="window.print()" class="btn btn-outline-dark btn-sm"><i class="fas fa-print"></i> พิมพ์</button>
-            <button onclick="exportTableToExcel('reportTable')" class="btn btn-outline-success btn-sm"><i class="fas fa-file-excel"></i> Excel</button>
+            <button onclick="window.print()" class="btn btn-outline-dark btn-sm"><i class="fas fa-print me-1"></i> พิมพ์</button>
+            <button onclick="exportTableToExcel('reportTable')" class="btn btn-outline-success btn-sm"><i class="fas fa-file-excel me-1"></i> Excel</button>
         </div>
     </div>
 
@@ -270,8 +281,8 @@
                             <td>{{ \Carbon\Carbon::parse($row->updated_at)->addYears(543)->format('d/m/Y') }}</td>
                             <td class="fw-bold text-danger">{{ $row->bin_code }}</td>
                             <td>
-                                {{ $row->user->firstname }} {{ $row->user->lastname }}<br>
-                                <span class="text-xs">{{ $row->user->address }} ({{ $row->user->user_zone->zone_name ?? '-' }})</span>
+                                {{ $row->user->firstname ?? '-' }} {{ $row->user->lastname ?? '' }}<br>
+                                <span class="text-xs">{{ $row->user->address ?? '-' }} ({{ $row->user->user_zone->zone_name ?? '-' }})</span>
                             </td>
                             <td>{{ $row->location_description ?? '-' }}</td>
                             <td class="text-center">
@@ -286,20 +297,10 @@
 
             @endif {{-- ปิด if ใหญ่ทีเดียวตรงนี้ --}}
         </table>
-        
-        {{-- ลายเซ็น ย้ายออกมาอยู่นอก Table แต่อยู่ใน div table-responsive หรือ print-section --}}
-        @if($type == 'remittance')
-            <div class="row mt-5 p-3">
-                <div class="col-6 text-center">
-                    <p>ลงชื่อ ..................................................... ผู้นำส่ง</p>
-                    <p>( ..................................................... )</p>
-                    <p>ตำแหน่ง .....................................................</p>
-                </div>
-                <div class="col-6 text-center">
-                    <p>ลงชื่อ ..................................................... ผู้รับเงิน</p>
-                    <p>( ..................................................... )</p>
-                    <p>วันที่ ........../........../..........</p>
-                </div>
+
+        @if(!empty($documentSignatories['slots']))
+            <div class="mt-4 pt-2 border-top">
+                @include('components.document_signatories', ['signatoryData' => $documentSignatories])
             </div>
         @endif
 
@@ -320,14 +321,18 @@
 
 <style>
     @media print {
-        body * { visibility: hidden; }
-        #print-section, #print-section * { visibility: visible; }
-        #print-section {
-            position: absolute; left: 0; top: 0; width: 100%;
-            margin: 0; padding: 0; background-color: white;
+        .sidenav, .navbar-main, .page-header, .annual-trash-hero-card, .no-print {
+            display: none !important;
         }
-        .no-print { display: none !important; }
-        .container-fluid { width: 100%; margin: 0; padding: 0; }
+        .main-content {
+            margin-left: 0 !important;
+        }
+        .container-fluid {
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+        }
     }
 </style>
 @endsection

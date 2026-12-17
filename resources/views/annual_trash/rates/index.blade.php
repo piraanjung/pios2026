@@ -17,30 +17,17 @@
 @endsection
 
 @section('style')
-    {{-- DataTables CSS (ถ้าใช้) --}}
-    <link rel="stylesheet" href="https://cdn.datatables.net/2.3.0/css/dataTables.dataTables.css">
     <style>
-        /* สไตล์เพิ่มเติมสำหรับตาราง หรือ overrides */
         .table thead th {
             text-align: center;
         }
-
         .table tbody td {
             vertical-align: middle;
             text-align: center;
-            /* จัดให้อยู่ตรงกลางตามต้องการ */
         }
-
-        .table tbody td:nth-child(2),
-        /* กลุ่มผู้ใช้ */
-        .table tbody td:nth-child(4)
-
-        /* อัตราค่าบริการ */
-            {
+        .table tbody td:nth-child(2) {
             text-align: left;
-            /* จัดชิดซ้ายสำหรับข้อความ */
         }
-
         .badge {
             font-size: 0.75rem;
             padding: 0.4em 0.7em;
@@ -138,36 +125,18 @@
 @endsection
 
 @section('script')
-    <script src="https://cdn.datatables.net/2.3.0/js/dataTables.js"></script>
     <script>
         $(document).ready(function () {
-            // Optional: Initialize DataTable if you want client-side features like search/sort
-            // Otherwise, rely on server-side pagination from Controller
             $('#payratesTable').DataTable({
-                "paging": true, // Enable pagination
-                "searching": true, // Enable search box
-                "ordering": true, // Enable sorting
-                "info": true, // Show "Showing X to Y of Z entries"
-                "lengthMenu": [
-                    [10, 25, 50, -1],
-                    [10, 25, 50, "ทั้งหมด"]
-                ],
+                "paging": false,
+                "searching": true,
+                "ordering": true,
+                "info": false,
                 "language": {
                     "search": "ค้นหา:",
-                    "lengthMenu": "แสดง _MENU_ แถว",
-                    "info": "แสดง _START_ ถึง _END_ จาก _TOTAL_ แถว",
-                    "infoEmpty": "แสดง 0 ถึง 0 จาก 0 แถว",
-                    "paginate": {
-                        "previous": "ก่อนหน้า",
-                        "next": "ถัดไป",
-                    },
                     "zeroRecords": "ไม่พบข้อมูลที่ตรงกับการค้นหา"
                 },
-                "responsive": true, // Make table responsive
-                "autoWidth": false, // Disable auto width adjustment
-                // columnDefs: [
-                //     { targets: [5], orderable: false } // Disable sorting for 'การจัดการ' column
-                // ]
+                "autoWidth": false
             });
         });
     </script>

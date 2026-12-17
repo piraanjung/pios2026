@@ -5,6 +5,8 @@ namespace App\Http\Controllers\KeptKaya;
 use App\Http\Controllers\Controller;
 use App\Models\Admin\BudgetYear;
 use App\Models\AnnualTrash\AnnualTrash;
+use App\Models\AnnualTrash\AnnualTrashMember;
+use App\Models\AnnualTrash\AnnualTrashPayratePerMonth;
 use App\Models\KeptKaya\KpUserGroup;
 use App\Models\Keptkaya\KpUserKeptkayaInfos;
 use Illuminate\Http\Request;
@@ -44,7 +46,7 @@ class KpUserGroupController extends Controller
             'created_at'  => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s')
         ]);
-        return redirect()->route("keptkayas.kp_usergroup.index")->with(["message" => "บันทึกข้อมูลเรียบร้อยแล้ว", 'color' => 'success']);
+        return redirect()->route("keptkayas.kp_usergroup.index")->with("success", "บันทึกข้อมูลเรียบร้อยแล้ว");
     }
 
 
@@ -70,18 +72,26 @@ class KpUserGroupController extends Controller
             'updated_at' => date('Y-m-d H:i:s')
         ]);
 
-        return redirect()->route("keptkayas.kp_usergroup.index")->with(["message" => "บันทึกการแก้ไขแล้ว", 'color' => 'success']);
+        return redirect()->route("keptkayas.kp_usergroup.index")->with("success", "บันทึกการแก้ไขแล้ว");
     }
     public function destroy(KpUserGroup $kp_usergroup)
     {
-        //check ว่ามีการใช้งานออยู่ไหม ถ้ามีห้ามรบ
-        // $checkUsing = KpUserKeptkayaInfos::where('kp_usergroup_idfk', $kp_usergroup->id)->count();
-        // if($checkUsing > 0){
-        //     return redirect()->route("keptkayas.kp_usergroup.index")->with(["message" => "มีการใข้งานอยู่ ไม่สามารถทำการลบข้อมูลได้", 'color' => 'warning']);
-        // }
-        // $usergroup = KpUserGroup::find($kp_usergroup->id);
-        // $usergroup->delete();
-        // return redirect()->route("keptkayas.kp_usergroup.index")->with(["message" => "ทำการลบข้อมูลเรียบร้อย", 'color' => 'success']);
+        $usedInMembers = AnnualTrashMember::where('user_group_id_fk', $kp_usergroup->id)->exists();
+        $usedInRates = AnnualTrashPayratePerMonth::where('kp_usergroup_idfk', $kp_usergroup->id)->where('deleted', 0)->exists();
+        $usedInBins = AnnualTrash::where('bin_type', $kp_usergroup->id)->exists();
+
+        if ($usedInMembers || $usedInRates || $usedInBins) {
+            return redirect()->route("keptkayas.kp_usergroup.index")
+                ->with("error", "กลุ่มผู้ใช้งานนี้มีการใช้งานอยู่ในระบบแล้ว ไม่สามารถลบได้");
+        }
+
+        $kp_usergroup->update([
+            'deleted' => '1',
+            'status' => 'inactive',
+        ]);
+
+        return redirect()->route("keptkayas.kp_usergroup.index")
+            ->with("success", "ลบกลุ่มผู้ใช้งานเรียบร้อยแล้ว");
     }
     public function infos($id)
     {

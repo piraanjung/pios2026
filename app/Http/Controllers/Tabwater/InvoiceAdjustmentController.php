@@ -12,6 +12,7 @@ use App\Models\Tabwater\TwAdjustmentAuditLog;
 use App\Models\Tabwater\TwInvoice;
 use App\Models\Tabwater\TwInvoiceAdjustmentRequest;
 use App\Models\Tabwater\TwMeterInfos;
+use App\Services\DocumentSignatoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -28,17 +29,9 @@ class InvoiceAdjustmentController extends Controller
      */
     public function resolveOrgWorkflow(int $orgId): ?ApprovalWorkflow
     {
-        $org = Organization::find($orgId);
-        if ($org && !empty($org->tabwater_adjust_workflow_id)) {
-            $wf = ApprovalWorkflow::with(['steps' => function ($q) {
-                $q->orderBy('step_order', 'asc')->with('specificUser');
-            }])->where('id', $org->tabwater_adjust_workflow_id)
-                ->where('org_id_fk', $orgId)
-                ->where('is_active', 1)
-                ->first();
-            if ($wf && $wf->steps->isNotEmpty()) {
-                return $wf;
-            }
+        $cfg = (new DocumentSignatoryService())->resolveWorkflowConfig($orgId, 'invoice_adjust');
+        if ($cfg['workflow']) {
+            return $cfg['workflow'];
         }
 
         return ApprovalWorkflow::with(['steps' => function ($q) {
@@ -174,7 +167,21 @@ class InvoiceAdjustmentController extends Controller
         $wfStep = $adj->workflow?->steps?->firstWhere('step_order', $currentApp?->step_order);
         $permission = $this->evaluateStepPermission($user, $adj, $currentApp, $wfStep);
 
-        return view('tabwater.adjustments.show', compact('adj', 'currentApp', 'wfStep', 'permission'));
+        $docSigService = new DocumentSignatoryService();
+        $reqUser = $adj->requester;
+        $reqName = $reqUser ? trim(($reqUser->prefix ?? '') . ($reqUser->firstname ?? '') . ' ' . ($reqUser->lastname ?? '')) : '';
+        $documentSignatories = $docSigService->resolveDocumentSignatories((int) $adj->org_id_fk, 'invoice_adjust', [
+            'requester' => [
+                'name' => $reqName,
+                'position' => '',
+                'signature_img' => $reqUser?->signature_img ?? null,
+                'date_text' => $docSigService->formatThaiShortDate($adj->created_at),
+            ],
+            'approvals' => $adj->approvalSteps,
+            'is_approved' => ($adj->status === 'approved'),
+        ]);
+
+        return view('tabwater.adjustments.show', compact('adj', 'currentApp', 'wfStep', 'permission', 'documentSignatories'));
     }
 
     /**

@@ -1,19 +1,15 @@
-@php
-    $infos_count = App\Http\Controllers\FunctionsController::keptkaya_nav_infos();
-@endphp
 <ul class="navbar-nav">
     <li class="nav-item">
-        <a href="{{route('accessmenu')}}" class="nav-link active w-50 bg-info mb-2">
+        <a href="{{ route('accessmenu') }}" class="nav-link bg-info text-white border-radius-md mb-2 mx-2">
             <div
-                class="icon icon-sm shadow-sm border-radius-md bg-yellow text-center d-flex align-items-center justify-content-center  me-2">
+                class="icon icon-sm shadow-sm border-radius-md bg-white text-dark text-center d-flex align-items-center justify-content-center me-2">
                 <i class="ni ni-compass-04" aria-hidden="true"></i>
             </div>
             <span class="nav-link-text ms-1">กลับไปหน้าหลัก</span>
         </a>
-
     </li>
     <li class="nav-item">
-        <a class="nav-link active show  @yield('nav-dashboard')" href="{{route('annual_trash.index')}}">
+        <a class="nav-link {{ request()->routeIs('annual_trash.index') ? 'active' : '' }}" href="{{ route('annual_trash.index') }}">
             <div
                 class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                 <svg width="12px" height="12px" viewBox="0 0 45 40" version="1.1" xmlns="http://www.w3.org/2000/svg"
@@ -68,7 +64,7 @@
                 </a> --}}
 
                 <div class="x show" id="receipt">
-                    <ul class="nav ms-4 ps-3">
+                    <ul class="nav ms-3">
 
                         <li class="nav-item mt-2 mb-1">
                             <h6 class="ps-2 ms-2 text-uppercase text-xs font-weight-bolder opacity-6">ปฏิบัติงาน</h6>
@@ -129,7 +125,7 @@
                         </li>
 
                         <li class="nav-item">
-                            <a class="nav-link @yield('nav-daily')" href="{{ route('keptkayas.reports.daily_collection') }}">
+                            <a class="nav-link {{ request()->routeIs('keptkayas.reports.daily_collection') ? 'active' : '' }}" href="{{ route('keptkayas.reports.daily_collection') }}">
                                 <div
                                     class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                                     <i class="fa fa-clipboard-list text-warning text-gradient text-lg"></i>
@@ -138,16 +134,17 @@
                             </a>
                         </li>
 
-                        @php($annualTrashReportsOpen = request()->routeIs('keptkayas.reports.*'))
+                        @php($annualTrashReportsOpen = request()->routeIs('keptkayas.reports.index', 'keptkayas.reports.generate'))
                         <li class="nav-item">
-                            <a class="nav-link {{ $annualTrashReportsOpen ? '' : 'collapsed' }}" data-bs-toggle="collapse" href="#annualTrashReports" role="button" aria-controls="annualTrashReports" aria-expanded="{{ $annualTrashReportsOpen ? 'true' : 'false' }}">
+                            <a class="nav-link {{ $annualTrashReportsOpen ? 'active' : 'collapsed' }}" data-bs-toggle="collapse" href="#annualTrashReports" role="button" aria-controls="annualTrashReports" aria-expanded="{{ $annualTrashReportsOpen ? 'true' : 'false' }}">
                                 <div class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                                     <i class="fa fa-chart-bar text-warning text-gradient text-lg" aria-hidden="true"></i>
                                 </div>
-                                <span class="sidenav-normal">รายงานเพิ่มเติม</span>
+                                <span class="sidenav-normal">ศูนย์รวมรายงาน (7 แบบ)</span>
                             </a>
                             <div class="collapse {{ $annualTrashReportsOpen ? 'show' : '' }}" id="annualTrashReports">
-                                <ul class="nav ms-4 ps-3">
+                                <ul class="nav ms-3">
+                                    <li class="nav-item"><a class="nav-link" href="{{ route('keptkayas.reports.index') }}"><span class="sidenav-mini-icon">ALL</span><span class="sidenav-normal">หน้ารวมรายงานทั้งหมด</span></a></li>
                                     <li class="nav-item"><a class="nav-link" href="{{ route('keptkayas.reports.index') }}#report-arrears"><span class="sidenav-mini-icon">AR</span><span class="sidenav-normal">ลูกหนี้ค้างชำระ</span></a></li>
                                     <li class="nav-item"><a class="nav-link" href="{{ route('keptkayas.reports.index') }}#report-zone-summary"><span class="sidenav-mini-icon">ZN</span><span class="sidenav-normal">สรุปยอดจัดเก็บรายโซน</span></a></li>
                                     <li class="nav-item"><a class="nav-link" href="{{ route('keptkayas.reports.index') }}#report-receipt-control"><span class="sidenav-mini-icon">RC</span><span class="sidenav-normal">ทะเบียนคุมใบเสร็จ</span></a></li>
@@ -159,7 +156,7 @@
                         </li>
 
                         <li class="nav-item">
-                            <a class="nav-link @yield('nav-user_payment_per_month-table')"
+                            <a class="nav-link {{ request()->routeIs('keptkayas.korkor3.*') ? 'active' : '' }}"
                                 href="{{ route('keptkayas.korkor3.index') }}">
                                 <div
                                     class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
@@ -169,22 +166,12 @@
                             </a>
                         </li>
 
-                        <li class="nav-item">
-                            <a class="nav-link @yield('nav-cart')" href="{{ route('keptkayas.reports.index') }}">
-                                <div
-                                    class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
-                                    <i class="fa fa-chart-pie text-warning text-gradient text-lg"></i>
-                                </div>
-                                <span class="sidenav-normal">รวมรายงานทั้งหมด</span>
-                            </a>
-                        </li>
-
                         <li class="nav-item mt-3 mb-1">
                             <h6 class="ps-2 ms-2 text-uppercase text-xs font-weight-bolder opacity-6">ตั้งค่าระบบ</h6>
                         </li>
 
                         <li class="nav-item">
-                            <a class="nav-link @yield('nav-keptkayas.users')" href="{{route('keptkayas.annual-members.index')}}">
+                            <a class="nav-link {{ request()->routeIs('keptkayas.annual-members.*') ? 'active' : '' }}" href="{{ route('keptkayas.annual-members.index') }}">
                                 <div
                                     class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                                     <i class="fa fa-user-friends text-dark text-gradient text-lg"></i>
@@ -193,10 +180,9 @@
                             </a>
                         </li>
 
-
-                        <li class="nav-item @yield('nav-staff')">
-                            <a class="nav-link @yield('nav-keptkayas.kp_usergroup')"
-                                href="{{route('keptkayas.kp_usergroup.index')}}">
+                        <li class="nav-item">
+                            <a class="nav-link {{ request()->routeIs('keptkayas.kp_usergroup.*') ? 'active' : '' }}"
+                                href="{{ route('keptkayas.kp_usergroup.index') }}">
                                 <div
                                     class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                                     <i class="fa fa-layer-group text-secondary text-gradient text-lg"></i>
@@ -206,7 +192,7 @@
                         </li>
 
                         <li class="nav-item">
-                            <a class="nav-link @yield('nav-cart')"
+                            <a class="nav-link {{ request()->routeIs('keptkayas.wbin_payrate_per_months.*') ? 'active' : '' }}"
                                 href="{{ route('keptkayas.wbin_payrate_per_months.index') }}">
                                 <div
                                     class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
@@ -217,7 +203,17 @@
                         </li>
 
                         <li class="nav-item">
-                            <a class="nav-link @yield('nav-cart')" href="{{ route('keptkayas.annual_batch.index') }}">
+                            <a class="nav-link {{ request()->routeIs('keptkayas.bins.*') ? 'active' : '' }}" href="{{ route('keptkayas.bins.index') }}">
+                                <div
+                                    class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
+                                    <i class="fa fa-trash-alt text-secondary text-gradient text-lg"></i>
+                                </div>
+                                <span class="sidenav-normal">ลงทะเบียนสต็อกถังขยะ</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link {{ request()->routeIs('keptkayas.annual_batch.*') ? 'active' : '' }}" href="{{ route('keptkayas.annual_batch.index') }}">
                                 <div
                                     class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
                                     <i class="fa fa-cogs text-secondary text-gradient text-lg"></i>
@@ -227,12 +223,12 @@
                         </li>
 
                         <li class="nav-item">
-                            <a class="nav-link @yield('nav-cart')" href="{{ route('keptkayas.bins.index') }}">
+                            <a class="nav-link {{ request()->routeIs('admin.workflows.*') ? 'active' : '' }}" href="{{ route('admin.workflows.index') }}">
                                 <div
                                     class="icon icon-shape icon-sm shadow border-radius-md bg-white text-center me-2 d-flex align-items-center justify-content-center">
-                                    <i class="fa fa-cogs text-secondary text-gradient text-lg"></i>
+                                    <i class="fa fa-signature text-primary text-gradient text-lg"></i>
                                 </div>
-                                <span class="sidenav-normal">ลงทะเบียนถังขยะ</span>
+                                <span class="sidenav-normal">สายงานอนุมัติ / ผู้ลงนาม</span>
                             </a>
                         </li>
 
@@ -245,9 +241,10 @@
 
 
     <li class="nav-item">
-        <a href="{{ route('logout') }}" class="nav-link active mt-4" style="border: 1px solid red">
+        <a href="{{ route('logout') }}" class="nav-link mt-4 border-radius-md mx-2" style="border: 1px solid #f5365c;">
             <div
-                class="fab fa-ubuntu icon-sm shadow border-radius-md bg-danger text-center d-flex align-items-center justify-content-center  me-2">
+                class="icon icon-sm shadow border-radius-md bg-danger text-white text-center d-flex align-items-center justify-content-center me-2">
+                <i class="fas fa-sign-out-alt"></i>
             </div>
             <span class="nav-link-text ms-1 text-danger">Log Out</span>
         </a>

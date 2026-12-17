@@ -5,15 +5,31 @@
 
 @section('content')
 <div class="card mb-4 border-0 shadow-sm rounded-4">
-    <div class="card-header bg-white border-0 pb-0 d-flex justify-content-between align-items-center">
+    <div class="card-header bg-white border-0 pb-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
             <h6 class="mb-0 fw-bold"><i class="fas fa-file-invoice-dollar text-primary me-2"></i>ใบแจ้งหนี้ค้างชำระ (ปีงบประมาณ {{ $fiscalYear }})</h6>
             <small class="text-muted">รายการสมาชิกที่ยังชำระเงินไม่ครบตามกำหนด</small>
         </div>
+        <form action="{{ route('keptkayas.annual_payments.invoice') }}" method="GET" class="d-flex align-items-center gap-2">
+            <label for="fyFilter" class="form-label mb-0 text-xs fw-bold text-nowrap">ปีงบประมาณ:</label>
+            <select id="fyFilter" name="fy" class="form-select form-select-sm" style="width: 110px;" onchange="this.form.submit()">
+                @foreach($availableFiscalYears ?? [$fiscalYear] as $year)
+                    <option value="{{ $year }}" @selected((int) $year === (int) $fiscalYear)>{{ $year }}</option>
+                @endforeach
+            </select>
+        </form>
     </div>
 
     <div class="card-body">
-        <form action="{{ route('keptkayas.annual_payments.print_selected_invoices') }}" method="POST" target="_blank">
+        @if(session('error'))
+            <div class="alert alert-danger text-white py-2 px-3 text-sm mb-3">{{ session('error') }}</div>
+        @endif
+        @if($errors->any())
+            <div class="alert alert-danger text-white py-2 px-3 text-sm mb-3">
+                @foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach
+            </div>
+        @endif
+        <form action="{{ route('keptkayas.annual_payments.print_selected_invoices') }}" method="POST" target="_blank" id="invoicePrintForm">
             @csrf
             
             <div class="d-flex justify-content-between align-items-center mb-3 p-2 bg-light rounded-3">
@@ -52,7 +68,7 @@
                             <tr>
                                 <td class="ps-4">
                                     @foreach($userInvoices as $inv)
-                                        <input type="checkbox" name="invoice_ids[]" value="{{ $inv->id }}" class="form-check-input invoice-checkbox d-none" checked>
+                                        <input type="checkbox" name="invoice_ids[]" value="{{ $inv->id }}" class="d-none invoice-checkbox user-invoice-{{ $userId }}">
                                     @endforeach
                                     <input type="checkbox" class="form-check-input user-group-checkbox" data-user-id="{{ $userId }}">
                                 </td>
@@ -85,8 +101,44 @@
 </div>
 
 <script>
-    document.getElementById('selectAllInvoices')?.addEventListener('change', function() {
-        document.querySelectorAll('.user-group-checkbox').forEach(cb => cb.checked = this.checked);
+    document.addEventListener('DOMContentLoaded', function () {
+        const selectAll = document.getElementById('selectAllInvoices');
+        const groupCheckboxes = Array.from(document.querySelectorAll('.user-group-checkbox'));
+        const form = document.getElementById('invoicePrintForm');
+
+        function syncUserInvoices(groupCb) {
+            const userId = groupCb.dataset.userId;
+            document.querySelectorAll(`.user-invoice-${userId}`).forEach(cb => {
+                cb.checked = groupCb.checked;
+            });
+        }
+
+        function updateSelectAllState() {
+            if (!selectAll || groupCheckboxes.length === 0) return;
+            selectAll.checked = groupCheckboxes.every(cb => cb.checked);
+        }
+
+        groupCheckboxes.forEach(cb => {
+            syncUserInvoices(cb);
+            cb.addEventListener('change', function () {
+                syncUserInvoices(this);
+                updateSelectAllState();
+            });
+        });
+
+        selectAll?.addEventListener('change', function () {
+            groupCheckboxes.forEach(cb => {
+                cb.checked = this.checked;
+                syncUserInvoices(cb);
+            });
+        });
+
+        form?.addEventListener('submit', function (e) {
+            if (!document.querySelector('.invoice-checkbox:checked')) {
+                e.preventDefault();
+                alert('กรุณาเลือกรายการใบแจ้งหนี้ที่ต้องการพิมพ์อย่างน้อย 1 รายการ');
+            }
+        });
     });
 </script>
 @endsection

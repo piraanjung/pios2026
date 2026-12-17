@@ -17,6 +17,7 @@ use App\Models\UserMeterInfoOld;
 use App\Models\UserOld;
 use App\Models\Admin\Organization;
 use App\Models\Admin\OrganizationSignatory;
+use App\Models\Admin\OrgDocumentWorkflow;
 use App\Models\Admin\OrganizationType;
 use App\Models\Admin\Province;
 use App\Models\Admin\District;
@@ -197,6 +198,7 @@ class SettingsController extends Controller
             'org_route' => 'nullable|string|max:255',
             'org_zipcode' => 'nullable|string|max:10',
             'org_phone' => 'nullable|string|max:50',
+            'org_tax_id' => 'nullable|string|max:30',
             'org_dept_name' => 'nullable|string|max:255',
             'org_dept_short_name' => 'nullable|string|max:100',
             'org_dept_phone' => 'nullable|string|max:50',
@@ -272,7 +274,7 @@ class SettingsController extends Controller
         $data = collect($validated)->only([
             'org_code', 'org_type_id', 'org_name', 'org_address', 'org_zone_id_fk',
             'org_tambon_id_fk', 'org_district_id_fk', 'org_province_id_fk', 'org_route',
-            'org_zipcode', 'org_phone', 'org_dept_name', 'org_dept_short_name', 'org_dept_phone',
+            'org_zipcode', 'org_phone', 'org_tax_id', 'org_dept_name', 'org_dept_short_name', 'org_dept_phone',
             'org_head_name', 'fin_head_name', 'tw_head_name', 'meternumbercode',
             'cutmeter_count', 'cutmeter_workflow_id', 'owepaper_workflow_id', 'owepaper_doc_prefix',
             'payment_expired_days', 'vat',
@@ -431,6 +433,31 @@ class SettingsController extends Controller
 
             $organization->fill($data);
             $organization->save();
+
+            if (Schema::connection('envsogo_main')->hasTable('org_document_workflows')) {
+                OrgDocumentWorkflow::updateOrCreate(
+                    ['org_id_fk' => $orgId, 'doc_type' => 'cutmeter_cut'],
+                    [
+                        'workflow_id' => $data['cutmeter_workflow_id'] ?? null,
+                        'require_online_approval' => (bool) ($data['cutmeter_require_workflow'] ?? false),
+                        'include_requester' => true,
+                        'requester_label' => OrgDocumentWorkflow::DOC_TYPES['cutmeter_cut']['default_requester_label'],
+                        'sign_layout' => 'horizontal',
+                        'is_active' => true,
+                    ]
+                );
+                OrgDocumentWorkflow::updateOrCreate(
+                    ['org_id_fk' => $orgId, 'doc_type' => 'owepaper'],
+                    [
+                        'workflow_id' => $data['owepaper_workflow_id'] ?? null,
+                        'require_online_approval' => (bool) ($data['owepaper_require_workflow'] ?? false),
+                        'include_requester' => false,
+                        'requester_label' => OrgDocumentWorkflow::DOC_TYPES['owepaper']['default_requester_label'],
+                        'sign_layout' => 'vertical',
+                        'is_active' => true,
+                    ]
+                );
+            }
         });
 
         return redirect()->route('admin.settings.index')->with('organization_success', 'บันทึกข้อมูลทะเบียนองค์กรและลายเซ็นผู้รับผิดชอบเรียบร้อยแล้ว');

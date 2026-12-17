@@ -18,6 +18,7 @@ use App\Models\Tabwater\TwAccTransactions;
 use App\Models\Tabwater\TwCutmeter;
 use App\Models\Tabwater\TwInvoice;
 use App\Models\Tabwater\TwInvoiceHistory;
+use App\Support\OrgPrintHelper;
 
 class PaymentController extends Controller
 {
@@ -126,7 +127,7 @@ class PaymentController extends Controller
         $usermeterinfos = TwMeterInfos::whereIn('status', ['active', 'inactive'])
             ->with([
                 'invoice' => function ($query) {
-                    return $query->select('meter_id_fk', 'inv_id', 'inv_period_id_fk', 'status')
+                    return $query->select('id', 'meter_id_fk', 'inv_period_id_fk', 'status')
                         ->whereIn('status', ['owe', 'invoice']);
                 },
                 'meter_type' => function ($query) {
@@ -309,14 +310,16 @@ class PaymentController extends Controller
                 },
                 'tw_acc_transactions' => function ($query) {
                     $query->select('id', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'updated_at')
-                        ->with('cashier_info:id,prefix,firstname,lastname');
+                        ->with('cashier_info:id,prefix,firstname,lastname,signature_img');
                 }
             ])
             ->get();
 
+        $orgId = (int) ($invoicesPaidForPrint->first()?->org_id_fk ?? Auth::user()?->org_id_fk ?? 0);
+        $orgCtx = OrgPrintHelper::resolve($orgId ?: null);
         $type = 'paid_receipt';
         $from_blade = 'payment.index';
-        return view('payment.receipt_print', compact('invoicesPaidForPrint', 'type', 'from_blade'));
+        return view('payment.receipt_print', compact('invoicesPaidForPrint', 'type', 'from_blade', 'orgCtx'));
     }
     public function store_by_inv_no(Request $request)
     {
@@ -351,8 +354,8 @@ class PaymentController extends Controller
             $acc_trans->totalpaidsum      = $totalpaid_sum;
             $acc_trans->status            = '1';
             $acc_trans->cashier           = Auth::id();
-            $acc_trans->created_at        = ($req_meter_id >= 7001 && $req_meter_id <= 7600) ? '2026-10-16 09:53:12' : now();
-            $acc_trans->updated_at        = ($req_meter_id >= 7001 && $req_meter_id <= 7600) ? '2026-10-16 09:53:12' : now();
+            $acc_trans->created_at        = ($req_meter_id >= 7001 && $req_meter_id <= 7600) ? '2026-10-29 09:53:12' : now();
+            $acc_trans->updated_at        = ($req_meter_id >= 7001 && $req_meter_id <= 7600) ? '2026-10-29 09:53:12' : now();
             $acc_trans->save();
 
             foreach ($inv_infos as $inv) {
@@ -391,7 +394,7 @@ class PaymentController extends Controller
                     },
                     'tw_acc_transactions' => function ($query) {
                         $query->select('id', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'updated_at')
-                              ->with('cashier_info:id,prefix,firstname,lastname');
+                              ->with('cashier_info:id,prefix,firstname,lastname,signature_img');
                     }
                 ])
                 ->get();
@@ -401,9 +404,10 @@ class PaymentController extends Controller
             }
         }
 
+        $orgCtx = OrgPrintHelper::resolve((int) (Auth::user()?->org_id_fk ?? 0) ?: null);
         $type = 'paid_receipt';
         $from_blade = 'payment.index';
-        return view('payment.receipt_print_multi', compact('arr', 'type', 'from_blade'));
+        return view('payment.receipt_print_multi', compact('arr', 'type', 'from_blade', 'orgCtx'));
     }
 
 
@@ -418,55 +422,37 @@ class PaymentController extends Controller
 
         return redirect()->route('payment.index');
     }
-   public function receipt_print_history($id)
-{
-    $receipt_id = $id;
-
-    // ตาราง tw_invoice ไม่มีคอลัมน์ inv_no
-    $invoiceTable = TwInvoice::where('acc_trans_id_fk', $receipt_id)
-        ->with([
+    private function getReceiptPrintRelations(): array
+    {
+        return [
             'invoice_period:id,inv_p_name',
             'tw_meter_infos' => function ($query) {
                 $query->select('meter_id', 'org_id_fk', 'user_id', 'meter_address', 'undertake_zone_id', 'undertake_subzone_id', 'submeter_name')
-                      ->with([
-                          // ดึงข้อมูล User พร้อมความสัมพันธ์ ตำบล อำเภอ จังหวัด ที่อยู่ใน Model User
-                          'user:id,prefix,firstname,lastname,phone,address,tambon_code,district_code,province_code',
-                          'user.user_tambon:id,tambon_name,zipcode', // ชื่อฟังก์ชันความสัมพันธ์ใน Model User
-                          'user.user_district:id,district_name',
-                          'user.user_province:id,province_name',
-                          'undertake_subzone:id,subzone_name',
-                          'undertake_zone:id,zone_name',
-                      ]);
+                    ->with([
+                        'user:id,prefix,firstname,lastname,phone,address,tambon_code,district_code,province_code',
+                        'user.user_tambon:id,tambon_name,zipcode',
+                        'user.user_district:id,district_name',
+                        'user.user_province:id,province_name',
+                        'undertake_subzone:id,subzone_name',
+                        'undertake_zone:id,zone_name',
+                    ]);
             },
             'tw_acc_transactions' => function ($query) {
                 return $query->select('id', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'updated_at')
                     ->where('status', 1)
-                    ->with('cashier_info:id,prefix,firstname,lastname');
-            }
-        ])
-        ->get(['id', 'inv_no', 'org_id_fk', 'inv_period_id_fk', 'meter_id_fk', 'lastmeter', 'currentmeter', 'status', 'acc_trans_id_fk', 'recorder_id', 'meter_recorded_at', 'updated_at', 'created_at', 'vat', 'reserve_meter', 'paid', 'totalpaid']);
-
-    $invoiceHistoryTable = TwInvoiceHistory::where('acc_trans_id_fk', $receipt_id)
-        ->with([
-            'invoice_period:id,inv_p_name',
-            'tw_meter_infos' => function ($query) {
-                $query->select('meter_id', 'org_id_fk', 'user_id', 'meter_address', 'undertake_zone_id', 'undertake_subzone_id', 'submeter_name')
-                      ->with([
-                          'user:id,prefix,firstname,lastname,phone,address,tambon_code,district_code,province_code',
-                          'user.user_tambon:id,tambon_name,zipcode',
-                          'user.user_district:id,district_name',
-                          'user.user_province:id,province_name',
-                          'undertake_subzone:id,subzone_name',
-                          'undertake_zone:id,zone_name',
-                      ]);
+                    ->with('cashier_info:id,prefix,firstname,lastname,signature_img');
             },
-            'tw_acc_transactions' => function ($query) {
-                return $query->select('id', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'updated_at')
-                    ->where('status', 1)
-                    ->with('cashier_info:id,prefix,firstname,lastname');
-            }
-        ])
-        ->get([
+        ];
+    }
+
+    private function loadPaidInvoicesByTransactionIds(array $accTransIds): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $accTransIds), fn ($v) => $v > 0)));
+        if (empty($cleanIds)) {
+            return [];
+        }
+
+        $columns = [
             'id',
             'inv_no',
             'org_id_fk',
@@ -474,6 +460,8 @@ class PaymentController extends Controller
             'meter_id_fk',
             'lastmeter',
             'currentmeter',
+            'water_used',
+            'inv_type',
             'status',
             'acc_trans_id_fk',
             'recorder_id',
@@ -484,24 +472,93 @@ class PaymentController extends Controller
             'reserve_meter',
             'paid',
             'totalpaid',
-        ]);
+        ];
 
-    $invoicesPaidForPrint = collect($invoiceTable)->merge($invoiceHistoryTable);
+        $relations = $this->getReceiptPrintRelations();
+        $invoiceTable = TwInvoice::whereIn('acc_trans_id_fk', $cleanIds)->with($relations)->get($columns);
+        $invoiceHistoryTable = TwInvoiceHistory::whereIn('acc_trans_id_fk', $cleanIds)->with($relations)->get($columns);
 
-    $newId = (new FunctionsController())->createInvoiceNumberString($receipt_id);
-    $type = 'payment_search';
-    $from_blade = 'payment.history';
+        $groupedByTrans = collect($invoiceTable)
+            ->merge($invoiceHistoryTable)
+            ->groupBy('acc_trans_id_fk');
 
-    return view('payment.receipt_print', compact('invoicesPaidForPrint', 'newId', 'type', 'from_blade'));
-}
+        $result = [];
+        foreach ($cleanIds as $transId) {
+            $group = $groupedByTrans->get($transId);
+            if ($group && $group->isNotEmpty()) {
+                $first = $group->first();
+                if ($first->tw_acc_transactions && $first->tw_meter_infos) {
+                    $result[] = $group->sortBy('inv_period_id_fk')->values();
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    public function receipt_print_history($id)
+    {
+        $groups = $this->loadPaidInvoicesByTransactionIds([(int) $id]);
+        $invoicesPaidForPrint = $groups[0] ?? collect();
+
+        $orgId = (int) ($invoicesPaidForPrint->first()?->org_id_fk ?? Auth::user()?->org_id_fk ?? 0);
+        $orgCtx = OrgPrintHelper::resolve($orgId ?: null);
+        $newId = (new FunctionsController())->createInvoiceNumberString($id);
+        $type = 'payment_search';
+        $from_blade = 'payment.history';
+
+        return view('payment.receipt_print', compact('invoicesPaidForPrint', 'newId', 'type', 'from_blade', 'orgCtx'));
+    }
+
+    public function receipt_print_multi(Request $request)
+    {
+        $rawIds = $request->input('acc_trans_ids', []);
+        if (is_string($rawIds)) {
+            $rawIds = explode(',', $rawIds);
+        }
+
+        $arr = $this->loadPaidInvoicesByTransactionIds(is_array($rawIds) ? $rawIds : []);
+        if (empty($arr)) {
+            return redirect()->route('payment.search')->with([
+                'color' => 'warning',
+                'message' => 'ไม่พบข้อมูลใบเสร็จรับเงินที่เลือกสำหรับพิมพ์',
+            ]);
+        }
+
+        $firstOrgId = (int) ($arr[0]->first()?->org_id_fk ?? Auth::user()?->org_id_fk ?? 0);
+        $orgCtx = OrgPrintHelper::resolve($firstOrgId ?: null);
+        $type = 'history_receipt';
+        $from_blade = 'payment.search';
+
+        return view('payment.receipt_print_multi', compact('arr', 'type', 'from_blade', 'orgCtx'));
+    }
+
     public function search(Request $request)
     {
         // 1. ดึงชื่อองค์กร
         $orgId = Auth::user()->org_id_fk;
         $orgInfos = Organization::getOrgName($orgId);
 
-        // 2. รับค่า Filter: รอบบิล (inv_period_id_fk), เลขใบเสร็จ (inv_no), หรือผู้ใช้น้ำ (user_info)
+        // 2. รับค่า Filter: รอบบิล (inv_period_id_fk), เลขใบเสร็จ (inv_no), สถานะ (status_filter), หรือผู้ใช้น้ำ (user_info)
         $inv_by_budgetyear = [];
+        $periodReceipts = collect();
+        $periodSubzones = collect();
+        $deletedRecords = collect();
+        $deletedSubzones = collect();
+        $selectedPeriod = null;
+        $searchedMeter = null;
+        $searchMode = 'user';
+
+        $statusFilter = $request->input('status_filter', 'paid');
+        if (!in_array($statusFilter, ['paid', 'deleted', 'all'], true)) {
+            $statusFilter = 'paid';
+        }
+        $targetInvoiceStatuses = match ($statusFilter) {
+            'deleted' => ['deleted'],
+            'all' => ['paid', 'deleted'],
+            default => ['paid'],
+        };
+
         $selected_user_info = trim((string) $request->input('user_info', ''));
         if ($selected_user_info === 'all') {
             $selected_user_info = '';
@@ -512,32 +569,246 @@ class PaymentController extends Controller
             : null;
         $rawInvNoInput = trim((string) $request->input('inv_no', ''));
 
-        // กรณีค้นหาด้วย inv_no (คอลัมน์เดียวในรูปแบบ {org_code}{yy}{00001}) และ/หรือ inv_period_id_fk
-        if ($rawInvNoInput !== '' || ($filterPeriodId !== null && $selected_user_info === '')) {
-            $directQuery = TwInvoice::where('status', 'paid');
+        // โหมด C: เลือกดูสถานะ deleted โดยไม่ได้ระบุเลขใบเสร็จ/ผู้ใช้น้ำ -> แสดงรายการมิเตอร์และบิลที่ status = deleted ย้อนหลัง
+        if ($statusFilter === 'deleted' && $rawInvNoInput === '' && $selected_user_info === '') {
+            $searchMode = 'deleted';
+            $selectedPeriod = $filterPeriodId ? InvoicePeriod::find($filterPeriodId) : null;
+
+            $deletedMeters = TwMeterInfos::with([
+                'user:id,prefix,firstname,lastname,address',
+                'undertake_zone:id,zone_name',
+                'undertake_subzone:id,subzone_name',
+            ])
+                ->where('status', 'deleted')
+                ->get();
+
+            $deletedInvQuery = TwInvoice::with([
+                'invoice_period:id,inv_p_name,budgetyear_id',
+                'tw_meter_infos.user:id,prefix,firstname,lastname,address',
+                'tw_meter_infos.undertake_zone:id,zone_name',
+                'tw_meter_infos.undertake_subzone:id,subzone_name',
+            ])->where('status', 'deleted');
+
+            $deletedHistQuery = TwInvoiceHistory::with([
+                'invoice_period:id,inv_p_name,budgetyear_id',
+                'tw_meter_infos.user:id,prefix,firstname,lastname,address',
+                'tw_meter_infos.undertake_zone:id,zone_name',
+                'tw_meter_infos.undertake_subzone:id,subzone_name',
+            ])->where('status', 'deleted');
+
             if ($filterPeriodId) {
-                $directQuery->where('inv_period_id_fk', $filterPeriodId);
-            }
-            if ($rawInvNoInput !== '') {
-                TwInvoice::applyInvNoFilter($directQuery, $rawInvNoInput);
-            }
-            if ($selected_user_info !== '' && (int) $selected_user_info > 0) {
-                $directQuery->where('meter_id_fk', (int) $selected_user_info);
+                $deletedInvQuery->where('inv_period_id_fk', $filterPeriodId);
+                $deletedHistQuery->where('inv_period_id_fk', $filterPeriodId);
             }
 
-            $matchedInvoices = $directQuery->get(['id', 'inv_no', 'meter_id_fk']);
+            $allDeletedInvs = $deletedInvQuery->get()->merge($deletedHistQuery->get());
+            $deletedInvsByMeter = $allDeletedInvs->groupBy('meter_id_fk');
+
+            $meterPool = $deletedMeters->keyBy('meter_id');
+            foreach ($deletedInvsByMeter as $mId => $invGroup) {
+                if (!$meterPool->has($mId) && $invGroup->first()?->tw_meter_infos) {
+                    $meterPool->put($mId, $invGroup->first()->tw_meter_infos);
+                }
+            }
+
+            if ($filterPeriodId) {
+                // ถ้าเลือกรอบบิลด้วย ให้โฟกัสมิเตอร์ที่มีบิล deleted ในรอบบิลนั้นเป็นหลัก
+                $meterPool = $meterPool->filter(fn ($m, $mId) => $deletedInvsByMeter->has($mId));
+            }
+
+            $meterIdsForPaidCount = $meterPool->keys()->map(fn ($id) => (int) $id)->all();
+            $paidCountsByMeter = !empty($meterIdsForPaidCount)
+                ? TwInvoice::whereIn('meter_id_fk', $meterIdsForPaidCount)
+                    ->where('status', 'paid')
+                    ->selectRaw('meter_id_fk, COUNT(*) as cnt')
+                    ->groupBy('meter_id_fk')
+                    ->pluck('cnt', 'meter_id_fk')
+                : collect();
+
+            $deletedRecords = $meterPool->map(function ($meter) use ($deletedInvsByMeter, $paidCountsByMeter) {
+                $mId = (int) $meter->meter_id;
+                $u = $meter->user;
+                $fullName = trim(($u?->prefix ?? '') . ($u?->firstname ?? '') . ' ' . ($u?->lastname ?? ''));
+                $address = trim((string) ($meter->meter_address ?: ($u?->address ?? '')));
+                $zoneName = $meter->undertake_zone?->zone_name ?? '-';
+                $subzoneId = (int) ($meter->undertake_subzone_id ?? 0);
+                $subzoneName = $meter->undertake_subzone?->subzone_name ?? '-';
+                $delInvs = $deletedInvsByMeter->get($mId, collect());
+                $latestUpdated = $delInvs->max('updated_at') ?: $meter->updated_at;
+
+                return [
+                    'meter_id' => $mId,
+                    'meternumber' => (string) ($meter->meternumber ?? $mId),
+                    'submeter_name' => (string) ($meter->submeter_name ?? ''),
+                    'meter_status' => (string) ($meter->status ?? 'active'),
+                    'user_name' => $fullName !== '' ? $fullName : '-',
+                    'address' => $address !== '' ? $address : '-',
+                    'zone_id' => (int) ($meter->undertake_zone_id ?? 0),
+                    'zone_name' => $zoneName,
+                    'subzone_id' => $subzoneId,
+                    'subzone_name' => $subzoneName,
+                    'last_meter_recording' => (float) ($meter->last_meter_recording ?? 0),
+                    'deleted_invoice_count' => $delInvs->count(),
+                    'paid_invoice_count' => (int) ($paidCountsByMeter[$mId] ?? 0),
+                    'deleted_total' => (float) $delInvs->sum('totalpaid'),
+                    'updated_at' => $latestUpdated ? date('d/m/Y H:i', strtotime((string) $latestUpdated)) : '-',
+                    'items' => $delInvs->map(fn ($inv) => [
+                        'id' => (int) $inv->id,
+                        'inv_no' => (string) ($inv->full_inv_no ?? $inv->inv_no ?? $inv->id),
+                        'period_name' => (string) ($inv->invoice_period?->inv_p_name ?? '-'),
+                        'lastmeter' => (float) ($inv->lastmeter ?? 0),
+                        'currentmeter' => (float) ($inv->currentmeter ?? 0),
+                        'water_used' => (float) ($inv->water_used ?? 0),
+                        'totalpaid' => (float) ($inv->totalpaid ?? 0),
+                    ])->values()->all(),
+                ];
+            })
+                ->sortBy(fn ($r) => sprintf('%s|%s|%s', $r['zone_name'], $r['subzone_name'], $r['meternumber']))
+                ->values();
+
+            $deletedSubzones = $deletedRecords
+                ->filter(fn ($r) => $r['subzone_id'] > 0)
+                ->unique('subzone_id')
+                ->map(fn ($r) => [
+                    'id' => $r['subzone_id'],
+                    'label' => trim(($r['zone_name'] !== '-' ? $r['zone_name'] . ' / ' : '') . $r['subzone_name']),
+                ])
+                ->sortBy('label')
+                ->values();
+        }
+        // โหมด A: เลือกรอบบิล (inv_period) อย่างเดียว -> แสดงผู้ใช้น้ำทุกคนที่ชำระแล้วในรอบบิลนั้น พร้อมเลือกพิมพ์หลายใบเสร็จ
+        elseif ($filterPeriodId !== null && $rawInvNoInput === '' && $selected_user_info === '') {
+            $searchMode = 'period';
+            $selectedPeriod = InvoicePeriod::find($filterPeriodId);
+
+            $transIds = TwInvoice::where('status', 'paid')
+                ->where('inv_period_id_fk', $filterPeriodId)
+                ->whereNotNull('acc_trans_id_fk')
+                ->where('acc_trans_id_fk', '>', 0)
+                ->pluck('acc_trans_id_fk')
+                ->merge(
+                    TwInvoiceHistory::where('status', 'paid')
+                        ->where('inv_period_id_fk', $filterPeriodId)
+                        ->whereNotNull('acc_trans_id_fk')
+                        ->where('acc_trans_id_fk', '>', 0)
+                        ->pluck('acc_trans_id_fk')
+                )
+                ->map(fn ($v) => (int) $v)
+                ->unique()
+                ->values()
+                ->all();
+
+            if (!empty($transIds)) {
+                $groupedReceipts = $this->loadPaidInvoicesByTransactionIds($transIds);
+
+                $periodReceipts = collect($groupedReceipts)->map(function ($group) use ($filterPeriodId) {
+                    $periodRow = $group->first(fn ($inv) => (int) $inv->inv_period_id_fk === $filterPeriodId) ?? $group->first();
+                    $meter = $periodRow->tw_meter_infos;
+                    $user = $meter?->user;
+                    $accTrans = $periodRow->tw_acc_transactions;
+
+                    $fullName = trim(($user?->prefix ?? '') . ($user?->firstname ?? '') . ' ' . ($user?->lastname ?? ''));
+                    $address = trim((string) ($meter?->meter_address ?: ($user?->address ?? '')));
+                    $zoneId = (int) ($meter?->undertake_zone_id ?? 0);
+                    $zoneName = $meter?->undertake_zone?->zone_name ?? '-';
+                    $subzoneId = (int) ($meter?->undertake_subzone_id ?? 0);
+                    $subzoneName = $meter?->undertake_subzone?->subzone_name ?? '-';
+                    $paidTimestamp = $accTrans?->updated_at ?? $periodRow->updated_at;
+
+                    return [
+                        'acc_trans_id' => (int) $periodRow->acc_trans_id_fk,
+                        'receipt_no' => (string) ($periodRow->full_inv_no ?? $periodRow->inv_no ?? $periodRow->acc_trans_id_fk),
+                        'paid_date' => $paidTimestamp ? date('d/m/Y', strtotime((string) $paidTimestamp)) : '-',
+                        'meter_id' => (int) ($meter?->meter_id ?? $periodRow->meter_id_fk ?? 0),
+                        'meternumber' => (string) ($meter?->meternumber ?? '-'),
+                        'submeter_name' => (string) ($meter?->submeter_name ?? ''),
+                        'meter_status' => (string) ($meter?->status ?? 'active'),
+                        'user_name' => $fullName !== '' ? $fullName : '-',
+                        'address' => $address !== '' ? $address : '-',
+                        'zone_id' => $zoneId,
+                        'zone_name' => $zoneName,
+                        'subzone_id' => $subzoneId,
+                        'subzone_name' => $subzoneName,
+                        'lastmeter' => (float) ($periodRow->lastmeter ?? 0),
+                        'currentmeter' => (float) ($periodRow->currentmeter ?? 0),
+                        'water_used' => (float) ($group->sum('water_used')),
+                        'totalpaid' => (float) ($group->sum('totalpaid')),
+                        'invoice_count' => $group->count(),
+                        'items' => $group->map(fn ($inv) => [
+                            'id' => (int) $inv->id,
+                            'inv_no' => (string) ($inv->full_inv_no ?? $inv->inv_no ?? $inv->id),
+                            'status' => (string) ($inv->status ?? 'paid'),
+                            'period_name' => (string) ($inv->invoice_period?->inv_p_name ?? '-'),
+                            'lastmeter' => (float) ($inv->lastmeter ?? 0),
+                            'currentmeter' => (float) ($inv->currentmeter ?? 0),
+                            'water_used' => (float) ($inv->water_used ?? 0),
+                            'paid' => (float) ($inv->paid ?? 0),
+                            'reserve_meter' => (float) ($inv->reserve_meter ?? 0),
+                            'vat' => (float) ($inv->vat ?? 0),
+                            'totalpaid' => (float) ($inv->totalpaid ?? 0),
+                        ])->values()->all(),
+                    ];
+                })
+                ->sortBy(fn ($r) => sprintf('%s|%s|%s', $r['zone_name'], $r['subzone_name'], $r['receipt_no']))
+                ->values();
+
+                $periodSubzones = $periodReceipts
+                    ->filter(fn ($r) => $r['subzone_id'] > 0)
+                    ->unique('subzone_id')
+                    ->map(fn ($r) => [
+                        'id' => $r['subzone_id'],
+                        'label' => trim(($r['zone_name'] !== '-' ? $r['zone_name'] . ' / ' : '') . $r['subzone_name']),
+                    ])
+                    ->sortBy('label')
+                    ->values();
+            }
+        } elseif ($rawInvNoInput !== '') {
+            // โหมด B1: ค้นหาจากเลขใบเสร็จ (และ/หรือ รอบบิล / ผู้ใช้น้ำ / สถานะ) — รองรับทั้ง tw_invoice และ tw_invoice_history
+            $buildInvNoQuery = function ($modelClass) use ($filterPeriodId, $rawInvNoInput, $selected_user_info, $targetInvoiceStatuses) {
+                $q = $modelClass::whereIn('status', $targetInvoiceStatuses);
+                if ($filterPeriodId) {
+                    $q->where('inv_period_id_fk', $filterPeriodId);
+                }
+                TwInvoice::applyInvNoFilter($q, $rawInvNoInput);
+                if ($selected_user_info !== '' && (int) $selected_user_info > 0) {
+                    $q->where('meter_id_fk', (int) $selected_user_info);
+                }
+                return $q;
+            };
+
+            $matchedInvoices = $buildInvNoQuery(TwInvoice::class)->get(['id', 'inv_no', 'meter_id_fk']);
+            if ($matchedInvoices->isEmpty()) {
+                $matchedInvoices = $buildInvNoQuery(TwInvoiceHistory::class)->get(['id', 'inv_no', 'meter_id_fk']);
+            }
             $matchedInvNos   = $matchedInvoices->pluck('inv_no')->map(fn($v) => (string) $v)->all();
             $matchedMeterId  = (int) ($matchedInvoices->first()->meter_id_fk ?? 0);
 
             if ($matchedMeterId > 0) {
+                $searchedMeter = TwMeterInfos::withoutGlobalScope('org')
+                    ->with([
+                        'user:id,prefix,firstname,lastname,address,tambon_code,district_code,province_code',
+                        'user.user_tambon:id,tambon_name',
+                        'user.user_district:id,district_name',
+                        'user.user_province:id,province_name',
+                        'undertake_zone:id,zone_name as undertake_zone_name',
+                        'undertake_subzone:id,subzone_name as undertake_subzone_name',
+                    ])
+                    ->where('meter_id', $matchedMeterId)
+                    ->first();
+
                 $invoiceCtrl = new InvoiceController();
                 $invoice_infos = json_decode($invoiceCtrl->get_invoice_and_invoice_history(
                     $matchedMeterId,
-                    'paid'
+                    $statusFilter === 'paid' ? 'paid' : ''
                 )->content(), true);
 
                 $invoice_infos = is_array($invoice_infos) ? $invoice_infos : [];
-                $filteredInfos = collect($invoice_infos)->filter(function ($inv) use ($filterPeriodId, $rawInvNoInput, $matchedInvNos) {
+                $fallbackMeterArr = $searchedMeter ? $searchedMeter->toArray() : null;
+
+                $filteredInfos = collect($invoice_infos)->filter(function ($inv) use ($filterPeriodId, $rawInvNoInput, $matchedInvNos, $targetInvoiceStatuses) {
+                    if (!in_array((string) ($inv['status'] ?? ''), $targetInvoiceStatuses, true)) {
+                        return false;
+                    }
                     if ($filterPeriodId && (int) ($inv['inv_period_id_fk'] ?? 0) !== $filterPeriodId) {
                         return false;
                     }
@@ -545,6 +816,11 @@ class PaymentController extends Controller
                         return false;
                     }
                     return isset($inv['invoice_period']['budgetyear_id']);
+                })->map(function ($inv) use ($fallbackMeterArr) {
+                    if (empty($inv['tw_meter_infos']) && $fallbackMeterArr) {
+                        $inv['tw_meter_infos'] = $fallbackMeterArr;
+                    }
+                    return $inv;
                 });
 
                 $inv_by_budgetyear = $filteredInfos
@@ -554,31 +830,56 @@ class PaymentController extends Controller
         } elseif ($selected_user_info !== '') {
             $meter_id = (int) $selected_user_info;
 
-            if ($meter_id > 0 && TwMeterInfos::where('meter_id', $meter_id)->exists()) {
-                $invoiceCtrl = new InvoiceController();
-                $invoice_infos = json_decode($invoiceCtrl->get_invoice_and_invoice_history(
-                    $meter_id,
-                    'paid'
-                )->content(), true);
+            if ($meter_id > 0) {
+                $searchedMeter = TwMeterInfos::withoutGlobalScope('org')
+                    ->with([
+                        'user:id,prefix,firstname,lastname,address,tambon_code,district_code,province_code',
+                        'user.user_tambon:id,tambon_name',
+                        'user.user_district:id,district_name',
+                        'user.user_province:id,province_name',
+                        'undertake_zone:id,zone_name as undertake_zone_name',
+                        'undertake_subzone:id,subzone_name as undertake_subzone_name',
+                    ])
+                    ->where('meter_id', $meter_id)
+                    ->first();
 
-                $invoice_infos = is_array($invoice_infos) ? $invoice_infos : [];
-                $inv_by_budgetyear = collect($invoice_infos)
-                    ->filter(function ($invoice_info) use ($filterPeriodId) {
-                        if ($filterPeriodId && (int) ($invoice_info['inv_period_id_fk'] ?? 0) !== $filterPeriodId) {
-                            return false;
-                        }
-                        return isset($invoice_info['invoice_period']['budgetyear_id']);
-                    })
-                    ->groupBy(fn ($invoice_info) => $invoice_info['invoice_period']['budgetyear_id'])
-                    ->values();
+                if ($searchedMeter) {
+                    $invoiceCtrl = new InvoiceController();
+                    $invoice_infos = json_decode($invoiceCtrl->get_invoice_and_invoice_history(
+                        $meter_id,
+                        $statusFilter === 'paid' ? 'paid' : ''
+                    )->content(), true);
+
+                    $invoice_infos = is_array($invoice_infos) ? $invoice_infos : [];
+                    $fallbackMeterArr = $searchedMeter->toArray();
+
+                    $inv_by_budgetyear = collect($invoice_infos)
+                        ->filter(function ($invoice_info) use ($filterPeriodId, $targetInvoiceStatuses) {
+                            if (!in_array((string) ($invoice_info['status'] ?? ''), $targetInvoiceStatuses, true)) {
+                                return false;
+                            }
+                            if ($filterPeriodId && (int) ($invoice_info['inv_period_id_fk'] ?? 0) !== $filterPeriodId) {
+                                return false;
+                            }
+                            return isset($invoice_info['invoice_period']['budgetyear_id']);
+                        })
+                        ->map(function ($inv) use ($fallbackMeterArr) {
+                            if (empty($inv['tw_meter_infos'])) {
+                                $inv['tw_meter_infos'] = $fallbackMeterArr;
+                            }
+                            return $inv;
+                        })
+                        ->groupBy(fn ($invoice_info) => $invoice_info['invoice_period']['budgetyear_id'])
+                        ->values();
+                }
             }
         }
 
-        // 3. Query User: รองรับการค้นหาตามชื่อ, ที่อยู่, เลขมิเตอร์ (TW-xxx-xxxx)
+        // 3. Query User: รองรับการค้นหาตามชื่อ, ที่อยู่, เลขมิเตอร์ (TW-xxx-xxxx) และแสดงสถานะมิเตอร์ (รวม deleted)
         $usersQuery = User::with([
             'user_zone:id,zone_name',
             'usermeterinfos' => function ($query) {
-                $query->select('meter_id', 'user_id', 'org_id_fk');
+                $query->select('meter_id', 'user_id', 'org_id_fk', 'status', 'meter_address');
             }
         ])
             ->role('User')
@@ -606,7 +907,22 @@ class PaymentController extends Controller
         $invoice_period = InvoicePeriod::where('status', 'active')->orderByDesc('id')->first();
         $inv_periods = InvoicePeriod::orderByDesc('id')->get(['id', 'inv_p_name', 'budgetyear_id']);
 
-        return view('payment.search', compact('zones', 'invoice_period', 'inv_periods', 'users', 'inv_by_budgetyear', 'orgInfos'));
+        return view('payment.search', compact(
+            'zones',
+            'invoice_period',
+            'inv_periods',
+            'users',
+            'inv_by_budgetyear',
+            'orgInfos',
+            'searchMode',
+            'statusFilter',
+            'searchedMeter',
+            'periodReceipts',
+            'periodSubzones',
+            'deletedRecords',
+            'deletedSubzones',
+            'selectedPeriod'
+        ));
     }
     public function paymenthistory($inv_period = '', $subzone_id = '')
     {

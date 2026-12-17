@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Auth;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Http\Controllers\Controller;
 use App\Models\Tabwater\TwMeterInfos;
+use App\Services\DocumentSignatoryService;
 
 class WaterLedgerController extends Controller
 {
@@ -135,9 +136,11 @@ class WaterLedgerController extends Controller
             $invoice->computed_carried_forward = max(0, $invoice->computed_total_due - $invoice->computed_paid_amount);
         }
 
+        $documentSignatories = (new DocumentSignatoryService())->resolveDocumentSignatories((int) $orgId, 'p17_report');
+
         return view('reports.p17', compact(
             'invoices', 'periods', 'periodId', 'search', 'userId', 'meterNumber',
-            'zones', 'subzones', 'zoneId', 'subzoneId'
+            'zones', 'subzones', 'zoneId', 'subzoneId', 'documentSignatories'
         ));
     }
 }

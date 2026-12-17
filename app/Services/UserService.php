@@ -273,32 +273,35 @@ class UserService
             ]);
         }
 
-        // 4.2 ซิงค์ตารางสิทธิ์และค่าธรรมเนียมรายปี (annual_trash_subscriptions)
-        $payRate = AnnualTrashPayratePerMonth::where('org_id_fk', $orgId)
-            ->where('status', 'active')
-            ->latest()
-            ->first();
-        $monthFee = $payRate ? $payRate->payrate_permonth : 20.00;
-        $isRecycleMember = $options['is_recycle_member']
-            ?? $user->recycleBankAccount()->where('status', 'active')->exists();
-        $billingStatus = $isRecycleMember ? 'waived' : 'active';
+        // 4.2 ซิงค์ตารางสิทธิ์และค่าธรรมเนียมรายปี เฉพาะเมื่อมีการระบุ waste_bin_id (ไม่สร้างหนี้ลอยที่ waste_bin_id = null)
+        if (!empty($options['waste_bin_id'])) {
+            $fiscalYear = AnnualTrashSubscription::calculateFiscalYear();
+            $payRate = AnnualTrashPayratePerMonth::where('org_id_fk', $orgId)
+                ->where('kp_usergroup_idfk', $userGroupId)
+                ->where('status', 'active')
+                ->where('deleted', 0)
+                ->whereHas('budgetyear', fn($query) => $query->where('budgetyear_name', $fiscalYear))
+                ->first();
 
-        $fiscalYear = AnnualTrashSubscription::calculateFiscalYear();
-
-        AnnualTrashSubscription::updateOrCreate(
-            [
-                'user_id' => $user->id,
-                'org_id_fk' => $orgId,
-                'fiscal_year' => $fiscalYear,
-            ],
-            [
-                'waste_bin_id' => $options['waste_bin_id'] ?? null,
-                'payrate_permonth_id_fk' => $payRate->id ?? null,
-                'month_fee' => $monthFee,
-                'annual_fee' => $monthFee * 12,
-                'status' => 'pending',
-            ]
-        );
+            if ($payRate) {
+                $monthFee = $payRate->payrate_permonth;
+                AnnualTrashSubscription::firstOrCreate(
+                    [
+                        'org_id_fk' => $orgId,
+                        'waste_bin_id' => $options['waste_bin_id'],
+                        'fiscal_year' => $fiscalYear,
+                    ],
+                    [
+                        'user_id' => $user->id,
+                        'payrate_permonth_id_fk' => $payRate->id,
+                        'month_fee' => $monthFee,
+                        'annual_fee' => $monthFee * 12,
+                        'total_paid_amt' => 0,
+                        'status' => 'pending',
+                    ]
+                );
+            }
+        }
 
 
         // 4.3 ซิงค์ตาราง Preference (kp_user_waste_preferences)

@@ -8,33 +8,31 @@
     <link rel="apple-touch-icon" sizes="76x76" href="{{ asset('slogo/ko_envsogo.png') }}">
     <link rel="icon" type="image/png" href="{{ asset('logo/ko_envsogo.png') }}">
     <title>
-        EnvSoGo::จัดเกี่ยวถังขยะรายปี
+        EnvSoGo::จัดเก็บถังขยะรายปี
     </title>
 
-
-
     <link href="https://fonts.googleapis.com/css?family=Open+Sans:300,400,600,700" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css"
-        integrity="sha512-..." crossorigin="anonymous" referrerpolicy="no-referrer" />
+        crossorigin="anonymous" referrerpolicy="no-referrer" />
 
-    {{-- DataTables CSS --}}
-    <link rel="stylesheet" href="https://cdn.datatables.net/2.3.0/css/dataTables.dataTables.css">
-
+    {{-- DataTables Bootstrap 5 CSS (ตรงกับ JS 1.13.6) --}}
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css">
 
     <link href="{{ asset('soft-ui/assets/css/nucleo-icons.css') }}" rel="stylesheet" />
     <link href="{{ asset('soft-ui/assets/css/nucleo-svg.css') }}" rel="stylesheet" />
-
-    <link href="{{ asset('soft-ui/assets/css/nucleo-svg.css') }}" rel="stylesheet" />
-
     <link id="pagestyle" href="{{ asset('soft-ui/assets/css/soft-ui-dashboard.min.css') }}" rel="stylesheet" />
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
 
     <style>
+        body, .btn, .form-control, .form-select, .dropdown-menu, .table {
+            font-family: "Open Sans", "Sarabun", sans-serif;
+        }
         @media (max-width: 767px) {
             .navbar-vertical.navbar-expand-xs {
-                max-width: 14.625rem !important;
+                max-width: 15.625rem !important;
             }
-
             .container,
             .container-fluid,
             .container-lg,
@@ -42,16 +40,21 @@
             .container-sm,
             .container-xl,
             .container-xxl {
-                padding-left: 5px;
-                padding-right: 5px;
+                padding-left: 8px;
+                padding-right: 8px;
             }
         }
         .navbar-vertical.navbar-expand-xs .navbar-collapse {
             display: block;
-            overflow: auto;
-            height: calc(100vh) !important;
+            overflow-y: auto;
+            overflow-x: hidden;
+            height: calc(100vh - 5.5rem) !important;
         }
-
+        .navbar-vertical.navbar-expand-xs .navbar-nav .nav .nav-link {
+            padding-top: .417rem;
+            padding-bottom: .417rem;
+            padding-left: 0;
+        }
         #overlay {
             position: fixed;
             top: 0;
@@ -61,43 +64,25 @@
             display: none;
             background: rgba(0, 0, 0, 0.6);
         }
-
-        .table thead th {
-            padding: 0.2rem 0.2rem !important;
-        }
-
-        .form-control {
-            display: block;
-            width: 100%;
-            padding: 0.2rem 0.2rem !important;
-            font-size: .875rem;
-            font-weight: 400;
-            line-height: 1.4rem;
-            color: #495057;
-            background-color: #fff;
-            background-clip: padding-box;
-            border: 1px solid #d2d6da;
-            appearance: none;
-            transition: box-shadow .15s ease, border-color .15s ease;
-        }
-
-        .navbar-vertical.navbar-expand-xs .navbar-nav .nav .nav-link {
-            padding-top: .417rem;
-            padding-bottom: .417rem;
-            padding-left: 0;
-        }
-        .ps-3 {
-            padding-left: 0rem !important;
-        }
         .btn-group-sm>.btn i, .btn.btn-sm i {
-            font-size: 1rem
+            font-size: 0.95rem;
         }
-
-        .disabled{
+        .disabled {
             cursor: not-allowed;
-            opacity: 0.1;
+            opacity: 0.5;
         }
-
+        @media print {
+            .sidenav, .navbar-main, .page-header, .annual-trash-hero-card, .no-print {
+                display: none !important;
+            }
+            .main-content {
+                margin-left: 0 !important;
+                max-height: none !important;
+            }
+            .container-fluid {
+                padding: 0 !important;
+            }
+        }
     </style>
     <script src="https://code.jquery.com/jquery-3.7.0.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
@@ -116,16 +101,15 @@
             </button>
         </div>
     </div>
-    <aside class="sidenav navbar navbar-vertical navbar-expand-xs border-0 border-radius-xl my-3 fixed-start ms-3 "
+    <aside class="sidenav navbar navbar-vertical navbar-expand-xs border-0 border-radius-xl my-3 fixed-start ms-3 bg-white"
         id="sidenav-main">
         <div class="sidenav-header">
             <i class="fas fa-times p-3 cursor-pointer text-secondary opacity-5 position-absolute end-0 top-0 d-none d-xl-none"
                 aria-hidden="true" id="iconSidenav"></i>
-            <a class="navbar-brand m-0" href=" https://demos.creative-tim.com/soft-ui-dashboard/pages/dashboard.html "
-                target="_blank">
+            <a class="navbar-brand m-0" href="{{ route('annual_trash.index') }}">
                 <img src="{{ asset('logo/ko_envsogo.png') }}" class="navbar-brand-img h-100"
                     alt="main_logo">
-                <span class="ms-1 font-weight-bold">Ensogo::Kept Kaya</span>
+                <span class="ms-1 font-weight-bold">Envsogo::จัดเก็บขยะรายปี</span>
             </a>
         </div>
         <hr class="horizontal dark mt-0">
@@ -141,11 +125,11 @@
                 <nav aria-label="breadcrumb">
                     <ol class="breadcrumb bg-transparent mb-0 pb-0 pt-1 ps-2 me-sm-6 me-5">
                         <li class="breadcrumb-item text-sm"><a class="text-white opacity-8"
-                                href="@yield('route-header')">@yield('nav-header')</a></li>
-                        <li class="breadcrumb-item text-sm text-white active" aria-current="page">@yield('nav-main')
+                                href="@yield('route-header', route('annual_trash.index'))">@yield('nav-header', 'จัดเก็บค่าขยะรายปี')</a></li>
+                        <li class="breadcrumb-item text-sm text-white active" aria-current="page">@yield('nav-main', 'ขยะรายปี')
                         </li>
                     </ol>
-                    <h6 class="text-white font-weight-bolder ms-2">@yield('nav-current')</h6>
+                    <h6 class="text-white font-weight-bolder ms-2">@yield('nav-current', 'ภาพรวม')</h6>
                 </nav>
                 <div class="sidenav-toggler sidenav-toggler-inner d-xl-block d-none">
                     <a href="javascript:;" class="nav-link text-white p-0">
@@ -167,30 +151,46 @@
                                 {{ Auth::user()->firstname." ".Auth::user()->lastname }}
                             </a>
                         </li>
-
+                        <li class="nav-item d-xl-none ps-3 d-flex align-items-center">
+                            <a href="javascript:;" class="nav-link text-white p-0" id="iconNavbarSidenav">
+                                <div class="sidenav-toggler-inner">
+                                    <i class="sidenav-toggler-line bg-white"></i>
+                                    <i class="sidenav-toggler-line bg-white"></i>
+                                    <i class="sidenav-toggler-line bg-white"></i>
+                                </div>
+                            </a>
+                        </li>
                     </ul>
                 </div>
             </div>
         </nav>
 
+        @php
+            $layoutOrgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+            $layoutOrg = App\Models\Admin\Organization::getOrgName($layoutOrgId);
+            $layoutOrgLogo = $layoutOrg['org_logo_img'] ?? 'ko_envsogo.png';
+        @endphp
         <div class="container-fluid">
-            <div class="page-header min-height-200 border-radius-xl mt-4"
+            <div class="page-header min-height-150 border-radius-xl mt-4"
                 style="background-image: url('{{ asset('soft-ui/assets/img/curved-images/curved0.jpg') }}'); background-position-y: 50%;">
                 <span class="mask bg-gradient-primary opacity-6"></span>
             </div>
-            <div class="card card-body blur shadow-blur mx-1 mt-n7 overflow-hidden">
+            <div class="card card-body blur shadow-blur mx-1 mt-n6 overflow-hidden annual-trash-hero-card">
                 <div class="row gx-4">
                     <div class="col-auto">
                         <div class="avatar avatar-xl position-relative">
-                            <img src="{{asset('logo/'.App\Models\Admin\Organization::getOrgName(Auth::user()->org_id_fk)['org_logo_img'])}}" alt="profile_image"
+                            <img src="{{ asset('logo/' . $layoutOrgLogo) }}" alt="profile_image"
                                 class="w-100 border-radius-lg shadow-sm">
                         </div>
                     </div>
                     <div class="col-auto my-auto">
                         <div class="h-100">
                             <h5 class="mb-1">
-                                @yield('page-topic')
+                                @yield('page-topic', 'ระบบจัดเก็บค่าขยะรายปี')
                             </h5>
+                            @if(!empty($layoutOrg['org_name']))
+                                <p class="mb-0 text-xs text-secondary">{{ ($layoutOrg['org_short_type_name'] ?? '') . ($layoutOrg['org_name'] ?? '') }}</p>
+                            @endif
                         </div>
                     </div>
                     <div class="col-lg-4 col-md-6 my-sm-auto ms-sm-auto me-sm-0 mx-auto mt-3">
@@ -212,8 +212,7 @@
             @yield('content')
         </div>
     </main>
-    <script src="https://code.jquery.com/jquery-1.12.4.js"
-        integrity="sha256-Qw82+bXyGq6MydymqBxNPYTaUXXq7c8v3CwiYwLLNXU=" crossorigin="anonymous"></script>
+    <span data-class="bg-white" class="d-none" aria-hidden="true"></span>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 
     <script src="{{ asset('soft-ui/assets/js/core/popper.min.js') }}"></script>
@@ -224,6 +223,7 @@
 
     @include('layouts.partials.sidenav-active')
     @yield('script')
+    @yield('scripts')
 
     <script>
         // $(document).ready(function () {

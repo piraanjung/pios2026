@@ -34,6 +34,7 @@ class TwInvoiceHistory extends Model
         'acc_trans_id_fk',
         'currentmeter',
         'recorder_id',
+        'meter_photo_url',
         'status',
         'created_at',
         'updated_at',

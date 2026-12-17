@@ -13,8 +13,11 @@ class ApprovalWorkflowStep extends Model
     protected $fillable = [
         'workflow_id',
         'step_order', // 👈 เพิ่มตรงนี้เข้าไปครับ
+        'action_label',
         'role_name',
         'specific_user_id',
+        'position_title',
+        'signature_mode',
     ];
 
     public function workflow()

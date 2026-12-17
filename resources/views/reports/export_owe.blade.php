@@ -92,28 +92,29 @@
                         <?php $a = 0;  $sumwater_used=0; $sumpaid=0; $sumvat= 0; $sumreserve_meter=0; $sumtotalpaid = 0;?>
                          @foreach ($owes as $owe)
                          @php
-                             $userInfos = App\Models\Tabwater\TwUsersInfo::with('user')
-                            ->where('meter_id', $owe['meter_id_fk'])->get();
-                            
-                            $sumpaid += str_replace( ',', '', $owe['paid'] ) ;;
-                            $sumvat  += $owe['vat'];
-                            $sumreserve_meter += $owe['reserve_meter'];
-                            $sumtotalpaid +=  str_replace( ',', '', $owe['totalpaid'] ) ;
+                             $meterInfoRow = App\Models\Tabwater\TwMeterInfos::with(['user.user_zone', 'undertake_subzone'])
+                                 ->where('meter_id', $owe['meter_id_fk'])
+                                 ->first();
+                             $meterUser = $meterInfoRow?->user;
+                             $subzoneLabel = $meterInfoRow?->undertake_subzone?->subzone_name ?? '-';
+
+                             $sumpaid += str_replace(',', '', $owe['paid']);
+                             $sumvat += $owe['vat'];
+                             $sumreserve_meter += $owe['reserve_meter'];
+                             $sumtotalpaid += str_replace(',', '', $owe['totalpaid']);
                          @endphp
                             @if (!$show_details)
                                 <tr>
                                     <td style="border:1px solid blue;">{{ ++$index_row }}</td>
                                     <td style="border:1px solid blue;">{{ $owe['meter_id_fk'] }}</td>
                                     <td style="border:1px solid blue;" >
-                                       {{ $userInfos[0]->user->prefix."".$userInfos[0]->user->firstname.
-                                        " ".$userInfos[0]->user->lastname}}
-                    
+                                       {{ trim(($meterUser?->prefix ?? '') . ($meterUser?->firstname ?? '') . ' ' . ($meterUser?->lastname ?? '')) ?: '-' }}
                                     </td>
                 
-                                    <td style="border:1px solid blue;">{{ $userInfos[0]->user->address }}</td>
-                                    <td style="border:1px solid blue;">{{ $userInfos[0]->user->user_zone->zone_name }}</td>
-                                    <td style="border:1px solid blue;">{{ $userInfos[0]->undertake_subzone_id == 13 ? 'เส้นหมู่13' :  $userInfos[0]->undertake_subzone->subzone_name }}</td>
-                                    <td style="border:1px solid blue;">{{ $userInfos[0]->undertake_subzone_id == 13 ? 'เส้นหมู่13' :  $userInfos[0]->undertake_subzone->subzone_name }}</td>
+                                    <td style="border:1px solid blue;">{{ $meterInfoRow?->meter_address ?: ($meterUser?->address ?? '-') }}</td>
+                                    <td style="border:1px solid blue;">{{ $meterUser?->user_zone?->zone_name ?? '-' }}</td>
+                                    <td style="border:1px solid blue;">{{ $subzoneLabel }}</td>
+                                    <td style="border:1px solid blue;">{{ $subzoneLabel }}</td>
                                 
                                 
                                     <td style="border:1px solid blue;" class="text-end">{{ $owe['owe_count'] }}</td>
@@ -133,14 +134,13 @@
                                         <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{ ++$index_row }}</td>
                                         <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{ $owe['meter_id_fk'] }}</td>
                                         <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}" >
-                                            {{ $userInfos[0]->user->prefix."".$userInfos[0]->user->firstname.
-                                        " ".$userInfos[0]->user->lastname}}
+                                            {{ trim(($meterUser?->prefix ?? '') . ($meterUser?->firstname ?? '') . ' ' . ($meterUser?->lastname ?? '')) ?: '-' }}
                                         </td>
                     
-                                        <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{  $userInfos[0]->user->address }}</td>
-                                        <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{ $userInfos[0]->user->user_zone->zone_name }}</td>
-                                        <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{  $userInfos[0]->undertake_subzone_id == 13 ? 'เส้นหมู่13' :  $userInfos[0]->undertake_subzone->subzone_name }}</td>
-                                        <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{  $userInfos[0]->undertake_subzone_id == 13 ? 'เส้นหมู่13' :  $userInfos[0]->undertake_subzone->subzone_name }}</td>
+                                        <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{ $meterInfoRow?->meter_address ?: ($meterUser?->address ?? '-') }}</td>
+                                        <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{ $meterUser?->user_zone?->zone_name ?? '-' }}</td>
+                                        <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{ $subzoneLabel }}</td>
+                                        <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}">{{ $subzoneLabel }}</td>
                                     
                                     
                                         <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}" class="text-end">{{ $owe['owe_count'] }}</td>
@@ -150,7 +150,7 @@
                                         <td style="border:1px solid blue;" rowspan="{{$rowspanNum}}" class="text-end">{{ str_replace( ',', '', $owe['totalpaid'] )  }}</td>
                                         @endif
                                         @if ($show_details)
-                                        <td style="border:1px solid black; background-color: yellow;">{{$infos->inv_id}}</td>
+                                        <td style="border:1px solid black; background-color: yellow;">{{ \App\Models\Tabwater\TwInvoice::formatInvoiceRef($infos) }}</td>
                                         <td style="border:1px solid black; background-color: yellow;">{{$infos->invoice_period->inv_p_name}}</td>
 
                                         <td style="border:1px solid black; background-color: yellow;">{{$infos->lastmeter}}</td>

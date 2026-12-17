@@ -20,33 +20,14 @@ use Illuminate\Support\Facades\Schema;
 
 class CutmeterWorkflowService
 {
-    public function resolveWorkflowConfig(int $orgId): array
+    public function resolveWorkflowConfig(int $orgId, string $docType = 'cutmeter_cut'): array
     {
-        $org = Organization::on('envsogo_main')->find($orgId);
-        $requireWorkflow = (bool) ($org?->cutmeter_require_workflow ?? false);
-        $workflow = null;
-
-        if ($requireWorkflow) {
-            if (!empty($org->cutmeter_workflow_id)) {
-                $workflow = ApprovalWorkflow::with(['steps' => fn ($q) => $q->orderBy('step_order', 'asc')->with('specificUser')])
-                    ->where('id', $org->cutmeter_workflow_id)
-                    ->where('is_active', 1)
-                    ->first();
-            }
-            if (!$workflow || $workflow->steps->isEmpty()) {
-                $workflow = ApprovalWorkflow::with(['steps' => fn ($q) => $q->orderBy('step_order', 'asc')->with('specificUser')])
-                    ->where('org_id_fk', $orgId)
-                    ->where('is_active', 1)
-                    ->whereHas('steps')
-                    ->orderBy('id', 'asc')
-                    ->first();
-            }
-        }
+        $cfg = (new DocumentSignatoryService())->resolveWorkflowConfig($orgId, $docType);
 
         return [
-            'organization' => $org,
-            'require_workflow' => $requireWorkflow,
-            'workflow' => $workflow,
+            'organization' => $cfg['organization'],
+            'require_workflow' => (bool) $cfg['require_online_approval'],
+            'workflow' => $cfg['workflow'],
         ];
     }
 
@@ -287,7 +268,7 @@ class CutmeterWorkflowService
     ): TwCutmeter {
         $meter = TwMeterInfos::findOrFail($cutmeter->meter_id_fk);
         $orgId = (int) ($cutmeter->org_id_fk ?? $meter->org_id_fk ?? 1);
-        $cfg = $this->resolveWorkflowConfig($orgId);
+        $cfg = $this->resolveWorkflowConfig($orgId, 'cutmeter_reconnect');
         $requireWorkflow = $cfg['require_workflow'] && $cfg['workflow'] && $cfg['workflow']->steps->isNotEmpty();
 
         return DB::transaction(function () use ($cutmeter, $orgId, $cfg, $requireWorkflow, $actorId, $installedReading, $newFactoryNo, $reconnectFee, $reason, $executeNow, $staffIds) {
@@ -522,22 +503,20 @@ class CutmeterWorkflowService
     {
         // ล้างคิวเดิมของเฟสนี้หากมี
         TwCutmeterApproval::where('cutmeter_id', $cutmeter->id)->where('phase', $phase)->delete();
+        $signatoryService = new DocumentSignatoryService();
 
         $firstApproval = null;
         foreach ($workflow->steps->sortBy('step_order') as $step) {
-            $approverId = !empty($step->specific_user_id)
-                ? (int) $step->specific_user_id
-                : (int) (
-                    User::role($step->role_name)->where('org_id_fk', $orgId)->value('id')
-                    ?? User::role($step->role_name)->value('id')
-                );
+            $approverId = $signatoryService->findApproverIdForStep($orgId, $step);
+            $stepLabel = trim((string) ($step->action_label ?? ''))
+                ?: ($step->role_name ?: ($step->specificUser ? trim(($step->specificUser->firstname ?? '') . ' ' . ($step->specificUser->lastname ?? '')) : 'ผู้อนุมัติขั้นที่ ' . $step->step_order));
 
             $row = TwCutmeterApproval::create([
                 'cutmeter_id' => $cutmeter->id,
                 'phase' => $phase,
                 'approval_workflow_id' => $workflow->id,
                 'step_order' => (int) $step->step_order,
-                'step_name' => $step->role_name ?: ($step->specificUser ? trim($step->specificUser->firstname . ' ' . $step->specificUser->lastname) : 'ผู้อนุมัติขั้นที่ ' . $step->step_order),
+                'step_name' => $stepLabel,
                 'approver_id' => $approverId ?: null,
                 'status' => 'PENDING',
             ]);

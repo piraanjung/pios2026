@@ -17,6 +17,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use PhpParser\Node\Expr\AssignOp\Concat;
 
@@ -194,6 +196,33 @@ class UsersController extends Controller
         return response()->json($request);
     }
 
+    private function getStaffActiveProfiles(int $userId)
+    {
+        return Staff::where('user_id', $userId)
+            ->where('deleted', '0')
+            ->with('organization:id,org_name,org_logo_img')
+            ->get();
+    }
+
+    private function buildStaffAuthPayload(User $user): ?User
+    {
+        $staffRecords = $this->getStaffActiveProfiles((int) $user->id);
+        if ($staffRecords->isEmpty()) {
+            return null;
+        }
+
+        $user->remember_token = base64_encode(Str::random(40));
+        $user->updated_at = now();
+        $user->save();
+
+        $user->logged = true;
+        $user->staff_profiles = $staffRecords;
+        $user->token = $user->remember_token;
+        $user->has_staff_pin = !empty($user->staff_pin);
+
+        return $user;
+    }
+
     public function staff_login_core(Request $request)
     {
         $username = $request->input('username', '');
@@ -203,33 +232,152 @@ class UsersController extends Controller
             return response()->json(['code' => 400, 'message' => 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน'], 400);
         }
 
-        $user = User::where('username', $username)->first();
+        $user = User::on('envsogo_main')->where('username', $username)->first();
 
         if (!$user || !Hash::check($passwords, $user->password)) {
             return response()->json(['code' => 401, 'message' => 'ชื่อผู้ใช้ หรือ รหัสผ่าน ไม่ถูกต้อง'], 401);
         }
 
-        // 🟢 ดึง Staff ทุก Org พร้อม Join ข้อมูลองค์กรด้วยฟิลด์จริง (org_name, org_logo_img)
-        $staffRecords = Staff::where('user_id', $user->id)
-            ->where('deleted', '0')
-            ->with('organization:id,org_name,org_logo_img')
-            ->get();
+        RateLimiter::clear('staff_pin_login:' . $user->id);
 
-        if ($staffRecords->isEmpty()) {
+        $payload = $this->buildStaffAuthPayload($user);
+        if (!$payload) {
             return response()->json(['code' => 403, 'message' => 'ผู้ใช้งานนี้ไม่มีสิทธิ์เป็นเจ้าหน้าที่ (Staff)'], 403);
         }
 
-        $user->remember_token = base64_encode(Str::random(40));
-        $user->save();
-        $user->logged = true;
-
-        // ส่งรายการ Staff profiles ที่มีข้อมูลองค์กรติดไปด้วย
-        $user->staff_profiles = $staffRecords;
-        $user->token = $user->remember_token;
         return response()->json([
             'code' => 200,
             'message' => 'เข้าสู่ระบบสำเร็จ',
-            'data' => $user
+            'data' => $payload
+        ], 200);
+    }
+
+    public function staff_set_pin(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'user_id' => 'nullable|integer',
+            'pin' => ['required', 'regex:/^\d{6}$/'],
+            'pin_confirmation' => 'required|same:pin',
+        ], [
+            'pin.required' => 'กรุณากรอกรหัส PIN 6 หลัก',
+            'pin.regex' => 'รหัส PIN ต้องเป็นตัวเลข 6 หลักเท่านั้น',
+            'pin_confirmation.same' => 'การยืนยันรหัส PIN ไม่ตรงกัน',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'code' => 422,
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $token = $request->header('X-Staff-Token')
+            ?: ($request->bearerToken() ?: $request->input('remember_token'));
+        $userId = $request->input('user_id');
+
+        if (empty($token)) {
+            return response()->json(['code' => 401, 'message' => 'กรุณาเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่านก่อนตั้ง PIN'], 401);
+        }
+
+        $user = User::on('envsogo_main')
+            ->where('remember_token', $token)
+            ->when($userId, fn ($q) => $q->where('id', (int) $userId))
+            ->first();
+
+        if (!$user) {
+            return response()->json(['code' => 401, 'message' => 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'], 401);
+        }
+
+        if ($this->getStaffActiveProfiles((int) $user->id)->isEmpty()) {
+            return response()->json(['code' => 403, 'message' => 'ผู้ใช้งานนี้ไม่มีสิทธิ์เป็นเจ้าหน้าที่ (Staff)'], 403);
+        }
+
+        $user->staff_pin = Hash::make($request->input('pin'));
+        $user->staff_pin_updated_at = now();
+        $user->save();
+
+        RateLimiter::clear('staff_pin_login:' . $user->id);
+
+        return response()->json([
+            'code' => 200,
+            'status' => 'success',
+            'message' => 'ตั้งค่ารหัส PIN 6 หลักเรียบร้อยแล้ว',
+            'data' => [
+                'has_staff_pin' => true,
+            ],
+        ], 200);
+    }
+
+    public function staff_login_pin(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'user_id' => 'nullable|integer',
+            'username' => 'nullable|string',
+            'pin' => ['required', 'regex:/^\d{6}$/'],
+        ], [
+            'pin.required' => 'กรุณากรอกรหัส PIN 6 หลัก',
+            'pin.regex' => 'รหัส PIN ต้องเป็นตัวเลข 6 หลัก',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'code' => 422,
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $userId = $request->input('user_id');
+        $username = trim((string) $request->input('username', ''));
+
+        $user = null;
+        if ($userId) {
+            $user = User::on('envsogo_main')->find((int) $userId);
+        } elseif ($username !== '') {
+            $user = User::on('envsogo_main')->where('username', $username)->first();
+        }
+
+        if (!$user || empty($user->staff_pin)) {
+            return response()->json([
+                'code' => 401,
+                'requires_password_login' => true,
+                'message' => 'ยังไม่ได้ตั้งค่ารหัส PIN กรุณาเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน',
+            ], 401);
+        }
+
+        $rateKey = 'staff_pin_login:' . $user->id;
+        if (RateLimiter::tooManyAttempts($rateKey, 5)) {
+            $seconds = RateLimiter::availableIn($rateKey);
+            return response()->json([
+                'code' => 429,
+                'requires_password_login' => true,
+                'message' => "กรอก PIN ผิดเกินกำหนด กรุณารอ {$seconds} วินาที หรือเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน",
+            ], 429);
+        }
+
+        if (!Hash::check($request->input('pin'), $user->staff_pin)) {
+            RateLimiter::hit($rateKey, 300);
+            $remaining = RateLimiter::remaining($rateKey, 5);
+            return response()->json([
+                'code' => 401,
+                'message' => $remaining > 0
+                    ? "รหัส PIN ไม่ถูกต้อง (เหลือโอกาสอีก {$remaining} ครั้ง)"
+                    : 'รหัส PIN ไม่ถูกต้องครบจำนวนครั้งที่กำหนด กรุณาเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน',
+                'requires_password_login' => $remaining <= 0,
+            ], 401);
+        }
+
+        RateLimiter::clear($rateKey);
+
+        $payload = $this->buildStaffAuthPayload($user);
+        if (!$payload) {
+            return response()->json(['code' => 403, 'message' => 'ผู้ใช้งานนี้ไม่มีสิทธิ์เป็นเจ้าหน้าที่ (Staff)'], 403);
+        }
+
+        return response()->json([
+            'code' => 200,
+            'message' => 'เข้าสู่ระบบด้วย PIN สำเร็จ',
+            'data' => $payload,
         ], 200);
     }
 
@@ -282,6 +430,7 @@ class UsersController extends Controller
             'data' => [
                 'id' => $staff->id,
                 'name' => $staff->name ?? $staff->username,
+                'has_staff_pin' => !empty($staff->staff_pin),
                 'valid' => true
             ],
             'code' => 200

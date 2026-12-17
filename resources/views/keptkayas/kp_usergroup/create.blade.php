@@ -1,46 +1,37 @@
-@extends('layouts.annual_trash')
-@section('mainheader')
-    สร้างประเภทผู้ใช้งาน
-@endsection
-@section('nav-header')
-    <a href="{{ url('tabwatermeter') }}"> ประเภทผู้ใช้งาน</a>
-@endsection
-@section('tabwatermeter')
-    active
-@endsection
-@section('content')
+@extends('annual_trash.layout')
 
-<div class="card card-outline card-danger">
-    <div class="card-header">
-      <h3 class="card-title">ประเภทผู้ใช้งาน</h3>
+@section('nav-header', 'ตั้งค่าระบบ')
+@section('nav-main', 'กลุ่มผู้ใช้งาน')
+@section('nav-current', 'สร้างกลุ่มผู้ใช้งาน')
+@section('page-topic', 'สร้างกลุ่มผู้ใช้งาน')
+
+@section('content')
+<div class="card border-0 shadow-sm col-lg-8 mx-auto">
+    <div class="card-header bg-white">
+        <h6 class="mb-0 fw-bold">เพิ่มประเภท / กลุ่มผู้ใช้งาน</h6>
     </div>
     <div class="card-body">
         <form action="{{ route('keptkayas.kp_usergroup.store') }}" method="POST">
             @csrf
-            <div class="col-sm-12 col-md-10">
-                <div class="form-row">
-                    <div class="form-group col-md-4">
-                        <strong class="text-muted d-block mb-2">ชื่อประเภทผู้ใช้งาน
-                            @error('usergroup_name')
-                                <span class="text-danger h-8">({{ $message }})</span>
-                            @enderror
-                        </strong>
-                        <input type="text" class="form-control" id="usergroup_name"
-                            placeholder="ตัวอย่าง :ครัวเรือน" name="usergroup_name">
-                    </div>
-
-                   
-                    <div class="form-group col-md-2">
-                        <strong class="text-muted d-block mb-2">&nbsp;</strong>
-                        <input type="hidden" name="budgetyear_id" value="{{$budgetyear[0]->id}}">
-                        <button type="submit" class="btn btn-primary">บันทึก</button>
-                    </div>
+            <div class="row g-3 align-items-end">
+                <div class="col-md-8">
+                    <label for="usergroup_name" class="form-label fw-bold">
+                        ชื่อประเภทผู้ใช้งาน <span class="text-danger">*</span>
+                    </label>
+                    <input type="text" class="form-control @error('usergroup_name') is-invalid @enderror"
+                        id="usergroup_name" name="usergroup_name" value="{{ old('usergroup_name') }}"
+                        placeholder="ตัวอย่าง: ครัวเรือน, ร้านค้า" required>
+                    @error('usergroup_name')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+                <div class="col-md-4 d-flex gap-2">
+                    <input type="hidden" name="budgetyear_id" value="{{ optional($budgetyear->first())->id }}">
+                    <button type="submit" class="btn btn-primary mb-0 flex-grow-1">บันทึก</button>
+                    <a href="{{ route('keptkayas.kp_usergroup.index') }}" class="btn btn-secondary mb-0">ยกเลิก</a>
                 </div>
             </div>
         </form>
     </div>
-    <!-- /.card-body -->
-  </div>
-
-
+</div>
 @endsection

@@ -5,16 +5,19 @@
     $fnc = new FunctionsController();
 
     $orgTypeName = $org?->orgType?->name ?? '';
-    $orgName = trim($orgTypeName . ($org->org_name ?? 'องค์การบริหารส่วนตำบลขามป้อม'));
+    $orgName = trim($orgTypeName . ($org->org_name ?? ''));
     $orgDeptName = $org->org_dept_name ?? 'กิจการประปา';
-    $orgAddress = $org->zones?->zone_name . ' ' . ($org->org_address ?? 'หมู่ 1');
-    $orgTambon = $org?->tambons?->tambon_name ?? 'ขามป้อม';
-    $orgDistrict = $org?->districts?->district_name ?? 'พระยืน';
-    $orgProvince = $org?->provinces?->province_name ?? 'ขอนแก่น';
-    $orgZipcode = $org->org_zipcode ?? '40320';
-    $orgPhone = $org->org_dept_phone ?: ($org->org_phone ?? '043-002389');
-    $orgHeadName = $org->org_head_name ?: 'ร้อยตำรวจตรีชวรินทร์ อบสุกลิ่น';
-    $orgLogo = !empty($org->org_logo_img) ? asset('logo/' . $org->org_logo_img) : asset('/logo/khampom.png');
+    $orgAddress = trim(($org?->zones?->zone_name ?? '') . ' ' . ($org->org_address ?? ''));
+    $orgTambon = $org?->tambons?->tambon_name ?? '-';
+    $orgDistrict = $org?->districts?->district_name ?? '-';
+    $orgProvince = $org?->provinces?->province_name ?? '-';
+    $orgZipcode = $org->org_zipcode ?? '';
+    $orgPhone = $org->org_dept_phone ?: ($org->org_phone ?? '-');
+    $orgHeadName = $org->org_head_name ?: '........................................';
+    $finHeadSig = $orgCtx['signatories']['fin_head'] ?? ['name' => ($org->fin_head_name ?? ''), 'position' => 'ผู้อำนวยการกองคลัง'];
+    $authUserFullName = auth()->user() ? trim((auth()->user()->prefix ?? '') . (auth()->user()->firstname ?? '') . ' ' . (auth()->user()->lastname ?? '')) : '';
+    $collectorDisplayName = !empty($finHeadSig['name']) ? $finHeadSig['name'] : ($authUserFullName ?: '........................................');
+    $orgLogo = !empty($org->org_logo_img) ? asset('logo/' . $org->org_logo_img) : asset('logo/ko_envsogo.png');
 
     $currentYearThai = (int) date('Y') + 543;
     $currentMonthThai = $fnc->fullThaiMonth(date('m'));
@@ -240,8 +243,8 @@
                     $user = $meter?->user;
 
                     $fullName = trim(($user->prefix ?? '') . ($user->firstname ?? '-') . ' ' . ($user->lastname ?? ''));
-                    $memberCode = 'U' . str_pad((string) ($meter->user_id ?? 0), 4, '0', STR_PAD_LEFT);
-                    $address = $meter->meter_address ?: ($user->address ?? '-');
+                    $memberCode = 'U' . str_pad((string) ($meter?->user_id ?? 0), 4, '0', STR_PAD_LEFT);
+                    $address = $meter?->meter_address ?: ($user->address ?? '-');
                     $zoneName = $meter?->undertake_zone?->zone_name ?? ($user?->user_zone?->zone_name ?? '-');
                     $subzoneName = $meter?->undertake_subzone?->subzone_name ?? '-';
 
@@ -261,7 +264,7 @@
                         $invRecordedStr = $todayThaiStr;
                         $invDueDateStr = $defaultDueDateStr;
                     }
-                    $meterNumberDisplay = 'TW-' . ($org->org_tambon_id_fk ?? '') . '-' . ($meter->meter_id ?? '-');
+                    $meterNumberDisplay = 'TW-' . ($org->org_tambon_id_fk ?? '') . '-' . ($meter?->meter_id ?? '-');
                 @endphp
 
                 <div class="bill-card">
@@ -295,7 +298,7 @@
                                 </div>
                                 <div class="col-5 text-right">
                                     <div><strong>เลขมิเตอร์:</strong> <span class="text-primary font-weight-bold">{{ $meterNumberDisplay }}</span></div>
-                                    <div><strong>เส้นทาง:</strong> {{ $subzoneName }} @if($meter->factory_no) | <strong>เลขโรงงาน:</strong> {{ $meter->factory_no }} @endif</div>
+                                    <div><strong>เส้นทาง:</strong> {{ $subzoneName }} @if(!empty($meter?->factory_no)) | <strong>เลขโรงงาน:</strong> {{ $meter->factory_no }} @endif</div>
                                 </div>
                             </div>
 
@@ -303,28 +306,28 @@
                             <table class="bill-table">
                                 <thead>
                                     <tr>
-                                        <th>เลขบิล</th>
+                                        <th>เลขใบ<div>แจ้งหนี้</div></th>
                                         <th>รอบบิล</th>
                                         <th>สถานะ</th>
                                         <th>มิเตอร์ก่อน</th>
                                         <th>มิเตอร์หลัง</th>
-                                        <th>ใช้น้ำ (หน่วย)</th>
+                                        <th>ใช้น้ำ<div>(หน่วย)</div></th>
                                         <th>ค่าน้ำ</th>
                                         <th>ค่ารักษามาตร</th>
-                                        <th>VAT</th>
-                                        <th>รวม (บาท)</th>
+                                        <th>VAT<div>(บาท)</div></th>
+                                        <th>รวม<div>(บาท)</div></th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @foreach ($invoices as $inv)
                                         <tr>
-                                            <td class="text-center">#{{ $inv->id }}</td>
-                                            <td class="text-center font-weight-bold">{{ $inv->invoice_period->inv_p_name ?? '-' }}</td>
+                                            <td class="text-center text-nowrap">{{ \App\Models\Tabwater\TwInvoice::formatInvoiceRef($inv) }}</td>
+                                            <td class="text-center">{{ $inv->invoice_period->inv_p_name ?? '-' }}</td>
                                             <td class="text-center">
                                                 @if ($inv->status === 'owe')
-                                                    <span class="text-danger font-weight-bold">ค้างชำระ</span>
+                                                    <span class="text-danger  text-sm">ค้างชำระ</span>
                                                 @else
-                                                    <span class="text-primary font-weight-bold">งวดปัจจุบัน</span>
+                                                    <span class="text-primary  text-sm">งวดปัจจุบัน</span>
                                                 @endif
                                             </td>
                                             <td class="text-right">{{ number_format((float) $inv->lastmeter) }}</td>
@@ -360,18 +363,19 @@
                             </div>
 
                             <!-- ลายเซ็น -->
-                            <div class="row no-gutters bill-sign mt-3">
-                                <div class="col-12 text-center">
-                                    <div class="sign-line">ลงชื่อ ..........................................................</div>
-                                    <div class="sign-name">( นางสาวธนฤทัย ธนภัควงศ์ )</div>
-                                    <div class="sign-role">ผู้รับเงิน</div>
+                            @if(!empty($documentSignatories['has_workflow']) && !empty($documentSignatories['slots']))
+                                <div class="bill-sign mt-3">
+                                    @include('components.document_signatories', ['signatoryData' => $documentSignatories, 'compact' => true, 'showDate' => false])
                                 </div>
-                                {{-- <div class="col-6 text-center">
-                                    <div class="sign-line">ลงชื่อ ..........................................................</div>
-                                    <div class="sign-name">( นางสาววิไลภรณ์ เวชกามา )</div>
-                                    <div class="sign-role">ผู้อำนวยการกองคลัง</div>
-                                </div> --}}
-                            </div>
+                            @else
+                                <div class="row no-gutters bill-sign mt-3">
+                                    <div class="col-12 text-center">
+                                        <div class="sign-line">ลงชื่อ ..........................................................</div>
+                                        <div class="sign-name">( {{ $collectorDisplayName }} )</div>
+                                        <div class="sign-role">ผู้รับเงิน</div>
+                                    </div>
+                                </div>
+                            @endif
                         </div>
 
                         <!-- ฝั่งขวา: ต้นขั้วสำหรับเจ้าหน้าที่เก็บเงิน -->
@@ -453,6 +457,7 @@
                     'signerName' => $noticeSignerName,
                     'signerPosition' => $noticeSignerPos,
                     'signerSignatureImg' => $noticeSignerSig,
+                    'documentSignatories' => $documentSignatories ?? null,
                     'isApproved' => true,
                     'showDraftWatermark' => false,
                     'qrSuffix' => ($meter->meter_id ?? $idx) . '_' . $idx,
@@ -471,9 +476,13 @@
             // สร้าง QR Code ทุกจุด
             $('.qrcode_text').each(function () {
                 const targetId = $(this).data('target');
-                const qrText = $(this).val();
+                const qrText = ($(this).val() || '').trim();
                 const $target = $('#' + targetId);
                 if ($target.length) {
+                    if (!qrText) {
+                        $target.html('<div class="text-muted small">ยังไม่ได้ตั้งค่า QR ชำระเงิน</div>');
+                        return;
+                    }
                     $target.css({
                         padding: '6px',
                         background: '#ffffff',

@@ -13,6 +13,7 @@ use App\Models\Tabwater\TwOwePaperApproval;
 use App\Models\Tabwater\TwOwePaperBatch;
 use App\Models\Tabwater\TwOwePaperBatchItem;
 use App\Models\User;
+use App\Support\OrgPrintHelper;
 use App\Support\PaymentQrBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -23,31 +24,12 @@ class OwePaperWorkflowService
 {
     public function resolveWorkflowConfig(int $orgId): array
     {
-        $org = Organization::on('envsogo_main')->with(['provinces', 'districts', 'tambons', 'zones', 'orgType'])->find($orgId)
-            ?? Organization::on('envsogo_main')->with(['provinces', 'districts', 'tambons', 'zones', 'orgType'])->first();
-
-        $requireWorkflow = (bool) ($org?->owepaper_require_workflow ?? false);
-        $workflow = null;
-
-        if (!empty($org?->owepaper_workflow_id)) {
-            $workflow = ApprovalWorkflow::with(['steps' => fn ($q) => $q->orderBy('step_order', 'asc')->with('specificUser')])
-                ->where('id', $org->owepaper_workflow_id)
-                ->where('is_active', 1)
-                ->first();
-        }
-        if ((!$workflow || $workflow->steps->isEmpty()) && $requireWorkflow) {
-            $workflow = ApprovalWorkflow::with(['steps' => fn ($q) => $q->orderBy('step_order', 'asc')->with('specificUser')])
-                ->where('org_id_fk', $orgId)
-                ->where('is_active', 1)
-                ->whereHas('steps')
-                ->orderBy('id', 'asc')
-                ->first();
-        }
+        $cfg = (new DocumentSignatoryService())->resolveWorkflowConfig($orgId, 'owepaper');
 
         return [
-            'organization' => $org,
-            'require_workflow' => $requireWorkflow,
-            'workflow' => $workflow,
+            'organization' => $cfg['organization'],
+            'require_workflow' => (bool) $cfg['require_online_approval'],
+            'workflow' => $cfg['workflow'],
         ];
     }
 
@@ -78,21 +60,60 @@ class OwePaperWorkflowService
             $user = $signatory->user;
             $fullName = $signatory->display_name
                 ?: ($user ? (trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? '')) ?: $user->username) : '');
+            if ($fullName !== '') {
+                return [
+                    'id' => $signatory->id,
+                    'user_id' => $signatory->user_id,
+                    'name' => $fullName,
+                    'position' => $signatory->position_title ?: ('ผู้บริหาร' . ($org?->org_name ?? '')),
+                    'signature_img' => $signatory->signature_img ?: ($user?->signature_img ?: null),
+                ];
+            }
+        }
+
+        if (!empty($org?->org_head_name)) {
             return [
-                'id' => $signatory->id,
-                'user_id' => $signatory->user_id,
-                'name' => $fullName !== '' ? $fullName : ($org?->org_head_name ?? '-'),
-                'position' => $signatory->position_title ?: ('ผู้บริหาร' . ($org?->org_name ?? '')),
-                'signature_img' => $signatory->signature_img ?: ($user?->signature_img ?: null),
+                'id' => null,
+                'user_id' => null,
+                'name' => $org->org_head_name,
+                'position' => 'ผู้บริหาร' . ($org?->org_name ?? ''),
+                'signature_img' => $org?->org_head_license_img ?: null,
             ];
         }
 
+        // ถ้าเชื่อมสายงานอนุมัติ (Workflow) ไว้ ให้ลองดึงผู้อนุมัติขั้นสุดท้ายจาก Role หรือ Specific User ของ Workflow ก่อน
+        $cfg = $this->resolveWorkflowConfig($orgId);
+        $lastStep = $cfg['workflow']?->steps?->sortByDesc('step_order')->first();
+        if ($lastStep) {
+            $wfUser = $lastStep->specific_user_id
+                ? User::on('envsogo_main')->find($lastStep->specific_user_id)
+                : ($lastStep->role_name
+                    ? User::on('envsogo_main')->where('org_id_fk', $orgId)->where('status', 'active')
+                        ->whereHas('roles', fn ($q) => $q->where('name', $lastStep->role_name))
+                        ->orderByRaw('CASE WHEN signature_img IS NOT NULL AND signature_img != "" THEN 0 ELSE 1 END')
+                        ->orderBy('id')
+                        ->first()
+                    : null);
+            if ($wfUser) {
+                $wfFull = trim(($wfUser->prefix ?? '') . ($wfUser->firstname ?? '') . ' ' . ($wfUser->lastname ?? ''));
+                return [
+                    'id' => $signatory?->id,
+                    'user_id' => $wfUser->id,
+                    'name' => $wfFull !== '' ? $wfFull : $wfUser->username,
+                    'position' => $signatory?->position_title ?: ($lastStep->role_name ?: ('ผู้บริหาร' . ($org?->org_name ?? ''))),
+                    'signature_img' => $wfUser->signature_img ?: ($org?->org_head_license_img ?: null),
+                ];
+            }
+        }
+
+        $roleFallback = OrgPrintHelper::resolve($orgId, $org)['signatories']['org_head'] ?? [];
+
         return [
-            'id' => null,
+            'id' => $signatory?->id,
             'user_id' => null,
-            'name' => $org?->org_head_name ?: '-',
-            'position' => 'ผู้บริหาร' . ($org?->org_name ?? ''),
-            'signature_img' => $org?->org_head_license_img ?: null,
+            'name' => !empty($roleFallback['name']) ? $roleFallback['name'] : '-',
+            'position' => $roleFallback['position'] ?? ('ผู้บริหาร' . ($org?->org_name ?? '')),
+            'signature_img' => $roleFallback['signature_img'] ?? ($org?->org_head_license_img ?: null),
         ];
     }
 
@@ -409,6 +430,7 @@ class OwePaperWorkflowService
 
             $periodBreakdown = $invoices->isNotEmpty()
                 ? $invoices->map(fn ($inv) => [
+                    'invoice_ref' => TwInvoice::formatInvoiceRef($inv),
                     'period_name' => (string) ($inv->invoice_period->inv_p_name ?? '-'),
                     'amount' => (float) $inv->totalpaid,
                 ])->values()->all()
@@ -431,21 +453,19 @@ class OwePaperWorkflowService
     private function seedApprovals(TwOwePaperBatch $batch, ApprovalWorkflow $workflow, int $orgId): ?TwOwePaperApproval
     {
         TwOwePaperApproval::where('batch_id', $batch->id)->delete();
+        $signatoryService = new DocumentSignatoryService();
 
         $firstApproval = null;
         foreach ($workflow->steps->sortBy('step_order') as $step) {
-            $approverId = !empty($step->specific_user_id)
-                ? (int) $step->specific_user_id
-                : (int) (
-                    User::role($step->role_name)->where('org_id_fk', $orgId)->value('id')
-                    ?? User::role($step->role_name)->value('id')
-                );
+            $approverId = $signatoryService->findApproverIdForStep($orgId, $step);
+            $stepLabel = trim((string) ($step->action_label ?? ''))
+                ?: ($step->role_name ?: ($step->specificUser ? trim(($step->specificUser->firstname ?? '') . ' ' . ($step->specificUser->lastname ?? '')) : 'ผู้อนุมัติขั้นที่ ' . $step->step_order));
 
             $row = TwOwePaperApproval::create([
                 'batch_id' => $batch->id,
                 'approval_workflow_id' => $workflow->id,
                 'step_order' => (int) $step->step_order,
-                'step_name' => $step->role_name ?: ($step->specificUser ? trim($step->specificUser->firstname . ' ' . $step->specificUser->lastname) : 'ผู้อนุมัติขั้นที่ ' . $step->step_order),
+                'step_name' => $stepLabel,
                 'approver_id' => $approverId ?: null,
                 'status' => 'PENDING',
             ]);

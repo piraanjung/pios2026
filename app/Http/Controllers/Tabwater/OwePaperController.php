@@ -12,7 +12,9 @@ use App\Models\Tabwater\TwCutmeter;
 use App\Models\Tabwater\TwInvoice;
 use App\Models\Tabwater\TwMeterInfos;
 use App\Models\Tabwater\TwOwePaperBatch;
+use App\Services\DocumentSignatoryService;
 use App\Services\OwePaperWorkflowService;
+use App\Support\OrgPrintHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
@@ -56,6 +58,7 @@ class OwePaperController extends Controller
                     ->orderBy('inv_period_id_fk', 'asc');
             },
         ])
+            ->where('status', '!=', 'deleted')
             ->whereHas('tw_invoices', function ($q) use ($status_selected) {
                 if ($status_selected === 'owe') {
                     $q->where('status', 'owe');
@@ -237,16 +240,21 @@ class OwePaperController extends Controller
             if (!empty($qrBuilt['enabled']) && !empty($qrBuilt['payload'])) {
                 $qrcodeStr = $qrBuilt['payload'];
             } else {
-                $init = '000000000000000000';
-                $meter_id_str = substr($init, strlen((string) $meterId)) . $meterId;
-                $accTransId = (string) ($latestInvoice->acc_trans_id_fk ?? 0);
-                $acc_trans_id_fk_str = substr($init, strlen($accTransId)) . $accTransId;
-                $paidVal = str_replace(['.', ','], '', number_format($oweSum, 2));
-                $billerId = preg_replace('/\D+/', '', (string) ($org->payment_qr_id ?? '')) ?: '099400035262000';
-                $qrcodeStr = "|{$billerId}\n" . $meter_id_str . "\n" . $acc_trans_id_fk_str . "\n" . $paidVal;
+                $billerId = preg_replace('/\D+/', '', (string) ($org->payment_qr_id ?? ''));
+                if ($billerId !== '') {
+                    $init = '000000000000000000';
+                    $meter_id_str = substr($init, strlen((string) $meterId)) . $meterId;
+                    $accTransId = (string) ($latestInvoice->acc_trans_id_fk ?? 0);
+                    $acc_trans_id_fk_str = substr($init, strlen($accTransId)) . $accTransId;
+                    $paidVal = str_replace(['.', ','], '', number_format($oweSum, 2));
+                    $qrcodeStr = "|{$billerId}\n" . $meter_id_str . "\n" . $acc_trans_id_fk_str . "\n" . $paidVal;
+                } else {
+                    $qrcodeStr = '';
+                }
             }
 
             $periodBreakdown = $oweByInvoicePeriod->map(fn ($inv) => [
+                'invoice_ref' => TwInvoice::formatInvoiceRef($inv),
                 'period_name' => (string) ($inv->invoice_period->inv_p_name ?? '-'),
                 'amount' => (float) $inv->totalpaid,
             ])->values()->all();
@@ -270,12 +278,27 @@ class OwePaperController extends Controller
         $docPrefix = trim((string) ($request->input('doc_prefix') ?: ($org->owepaper_doc_prefix ?: 'ที่ ')));
         $dueDateInput = trim((string) $request->input('due_date_text', ''));
 
+        $orgCtx = OrgPrintHelper::resolve($orgId, $org);
+        $signerInfo = $this->owePaperService->resolveSignatory(
+            $orgId,
+            $request->filled('signatory_id') ? (int) $request->input('signatory_id') : null,
+            $org
+        );
+        $docPrefix = trim((string) ($request->input('doc_prefix') ?: ($org->owepaper_doc_prefix ?: 'ที่ ')));
+        $dueDateInput = trim((string) ($request->input('due_date_text', '')));
+
+        $documentSignatories = (new DocumentSignatoryService())->resolveDocumentSignatories($orgId, 'owepaper', [
+            'is_approved' => true,
+        ]);
+
         return view('owepaper.print', compact(
             'oweArray',
             'from_view',
             'print_type',
             'org',
+            'orgCtx',
             'signerInfo',
+            'documentSignatories',
             'docPrefix',
             'dueDateInput'
         ));
@@ -330,12 +353,27 @@ class OwePaperController extends Controller
         $permission = $this->owePaperService->evaluateStepPermission(Auth::user(), $batch, $currentApproval);
         $oweArray = $this->owePaperService->buildRenderItems($batch, $org);
 
+        $docSigService = new DocumentSignatoryService();
+        $reqUser = $batch->requester;
+        $reqName = $reqUser ? trim(($reqUser->prefix ?? '') . ($reqUser->firstname ?? '') . ' ' . ($reqUser->lastname ?? '')) : '';
+        $documentSignatories = $docSigService->resolveDocumentSignatories((int) $batch->org_id_fk, 'owepaper', [
+            'requester' => [
+                'name' => $reqName,
+                'position' => '',
+                'signature_img' => $reqUser?->signature_img ?? null,
+                'date_text' => $docSigService->formatThaiShortDate($batch->created_at),
+            ],
+            'approvals' => $batch->approvals,
+            'is_approved' => in_array($batch->status, ['approved', 'printed'], true),
+        ]);
+
         return view('owepaper.approval_page', compact(
             'batch',
             'org',
             'currentApproval',
             'permission',
-            'oweArray'
+            'oweArray',
+            'documentSignatories'
         ));
     }
 

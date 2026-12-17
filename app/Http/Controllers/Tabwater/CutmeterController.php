@@ -13,6 +13,7 @@ use App\Models\Tabwater\TwMeterInfos;
 use App\Models\Tabwater\TwUsersInfos;
 use App\Models\User;
 use App\Services\CutmeterWorkflowService;
+use App\Services\DocumentSignatoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -265,6 +266,44 @@ class CutmeterController extends Controller
         $currentApproval = $phaseApprovals->where('status', 'PENDING')->first();
         $permission = $this->cutmeterService->evaluateStepPermission(Auth::user(), $cutmeter, $currentApproval);
 
+        $docType = $phase === 'reconnect' ? 'cutmeter_reconnect' : 'cutmeter_cut';
+        $reqUser = $cutmeter->requester;
+        $reqName = $reqUser ? trim(($reqUser->prefix ?? '') . ($reqUser->firstname ?? '') . ' ' . ($reqUser->lastname ?? '')) : 'เจ้าหน้าที่';
+        $docSigService = new DocumentSignatoryService();
+        $fallbackSlots = [
+            [
+                'type' => 'requester',
+                'label' => 'ผู้ยื่นคำขอ / เจ้าหน้าที่ประปา',
+                'name' => $reqName,
+                'position' => '',
+                'signature_url' => null,
+                'status' => 'REQUESTED',
+                'date_text' => $docSigService->formatThaiShortDate($cutmeter->created_at),
+            ],
+        ];
+        foreach ($phaseApprovals as $step) {
+            $fallbackSlots[] = [
+                'type' => 'step',
+                'label' => $step->step_name ?? ('ผู้อนุมัติขั้นที่ ' . $step->step_order),
+                'name' => trim((optional($step->approver)->firstname ?? '') . ' ' . (optional($step->approver)->lastname ?? '')),
+                'position' => '',
+                'signature_url' => $step->status === 'APPROVED' ? $docSigService->resolveSignatureUrl(optional($step->approver)->signature_img) : null,
+                'status' => $step->status,
+                'date_text' => $step->action_at ? $docSigService->formatThaiShortDate($step->action_at) : null,
+            ];
+        }
+        $documentSignatories = $docSigService->resolveDocumentSignatories($orgId, $docType, [
+            'requester' => [
+                'name' => $reqName,
+                'position' => '',
+                'signature_img' => $reqUser?->signature_img ?? null,
+                'date_text' => $docSigService->formatThaiShortDate($cutmeter->created_at),
+            ],
+            'approvals' => $phaseApprovals,
+            'is_approved' => in_array($cutmeter->status, ['approved', 'cutmeter', 'install', 'complete'], true),
+            'fallback_slots' => $fallbackSlots,
+        ]);
+
         $unpaidInvoices = TwInvoice::where('meter_id_fk', $cutmeter->meter_id_fk)
             ->whereIn('status', ['owe', 'invoice'])
             ->with('invoice_period')
@@ -278,7 +317,8 @@ class CutmeterController extends Controller
             'phaseApprovals',
             'currentApproval',
             'permission',
-            'unpaidInvoices'
+            'unpaidInvoices',
+            'documentSignatories'
         ));
     }
 
