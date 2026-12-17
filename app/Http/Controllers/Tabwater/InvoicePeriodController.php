@@ -12,6 +12,7 @@ use App\Models\Tabwater\TwInvoice;
 use App\Models\Tabwater\InvoicePeriod;
 use App\Models\Tabwater\TwMeterInfos;
 use App\Models\Tabwater\TwMeterType;
+use App\Services\MeterEvidenceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -151,6 +152,8 @@ class InvoicePeriodController extends Controller
         if ($current_inv_prd->status !== 'active') {
             $current_inv_prd->update(['status' => 'active']);
         }
+
+        MeterEvidenceService::cleanupExpiredEvidenceForOrg((int) $orgId, MeterEvidenceService::KEEP_BILLING_PERIODS);
 
         return redirect()->route('admin.invoice_period.index')
             ->with(['message' => 'สร้างใบแจ้งหนี้ประจำรอบบิล ' . $current_inv_prd->inv_p_name . ' เรียบร้อยแล้ว', 'color' => 'success']);
@@ -318,6 +321,8 @@ class InvoicePeriodController extends Controller
         if (!empty($newInvoiceArray)) {
             TwInvoice::insert($newInvoiceArray);
         }
+
+        MeterEvidenceService::cleanupExpiredEvidenceForOrg((int) $orgId, MeterEvidenceService::KEEP_BILLING_PERIODS);
 
         return redirect()->route('admin.invoice_period.index')
             ->with(['message' => 'ทำการบันทึกข้อมูลแล้ว', 'color' => 'success']);

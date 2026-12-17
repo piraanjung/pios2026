@@ -9,7 +9,7 @@
     $orgDistrict = $org?->districts?->district_name ?? '';
     $orgProvince = $org?->provinces?->province_name ?? '';
     $orgZipcode = $org->org_zipcode ?? '';
-    $orgLogo = !empty($org->org_logo_img) ? asset('logo/' . $org->org_logo_img) : asset('/logo/khampom.png');
+    $orgLogo = !empty($org->org_logo_img) ? asset('logo/' . $org->org_logo_img) : asset('logo/ko_envsogo.png');
     $dateRange = $fromdateTh === $todateTh ? $fromdateTh : $fromdateTh . ' - ' . $todateTh;
 @endphp
 
@@ -219,29 +219,9 @@
 
         <div class="indent mt-3">จึงเรียนมาเพื่อโปรดตรวจรับเงินและลงบัญชีต่อไป</div>
 
-        <div class="row mt-4 sign-box">
-            <div class="col-6 text-center">
-                <div>ลงชื่อ ............................ ผู้นำส่ง</div>
-                <div>(&nbsp;&nbsp;นายทวีชัย สมคะเณย์&nbsp;&nbsp;)</div>
-                <div>ผู้ช่วยนายช่างโยธา</div>
-                <div>วันที่ ........../........../..........</div>
-            </div>
-            <div class="col-6 text-center">
-                <div>ลงชื่อ ............................ ผู้ตรวจสอบ</div>
-                <div>(&nbsp;&nbsp;นางสาวธนฤทัย ธนภัควงศ์&nbsp;&nbsp;)</div>
-                <div>ผู้ช่วยเจ้าหน้าที่การเงินและบัญชี</div>
-                <div>วันที่ ........../........../..........</div>
-            </div>
-           
+        <div class="mt-4 sign-box">
+            @include('components.document_signatories', ['signatoryData' => $documentSignatories ?? []])
         </div>
-         <div class="row mt-4 sign-box">
-             <div class="col-6 text-center">
-                <div>ลงชื่อ ............................ ผู้รับเงิน</div>
-                <div>(&nbsp;&nbsp;นางสาวณาดาว วรมงคลโภคิณ&nbsp;&nbsp;)</div>
-                <div>เจ้าพนักงานจัดเก็บรายได้</div>
-                <div>วันที่ ........../........../..........</div>
-            </div>
-         </div>
 
         <div class="text-muted mt-4" style="font-size: 10pt;">
             เอกสารนี้ใช้ปะหน้ารายงานการรับชำระค่าน้ำประจำวัน (แนบไฟล์ Excel / รายงานประกอบ)

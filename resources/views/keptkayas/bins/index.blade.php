@@ -1,12 +1,9 @@
-@extends('layouts.admin1')
+@extends('annual_trash.layout')
 
 @section('nav-header', 'จัดการถังขยะรายปี')
-@section('nav-current', 'ทะเบียนถังขยะ')
-@section('page-topic', 'ทะเบียนถังขยะรายปี')
-
-@section('navigation')
-    @include('annual_trash.navigation')
-@endsection
+@section('nav-main', 'ตั้งค่าระบบ')
+@section('nav-current', 'ลงทะเบียนสต็อกถังขยะ')
+@section('page-topic', 'ทะเบียนสต็อกถังขยะรายปี')
 
 @section('style')
 <style>

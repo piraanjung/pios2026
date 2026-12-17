@@ -15,11 +15,12 @@ class BinsController extends Controller
 {
     public function index(Request $request)
     {
-        $orgId = (int) Auth::user()->org_id_fk;
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
         $orgInfos = Organization::getOrgName($orgId);
         $binPrefix = trim((string) $request->input('prefix', ($orgInfos['org_code'] ?? 'ORG') . '-B'));
 
         $query = FoodAnnualTrashStocks::with('foodwaste_bin', 'foodwaste_bin.fw_user_preference', 'foodwaste_bin.fw_user_preference.user')
+            ->where('org_id_fk', $orgId)
             ->where('bin_type', 'annual');
 
         if ($request->filled('search')) {
@@ -34,7 +35,7 @@ class BinsController extends Controller
             $query->where('status', $request->input('status'));
         }
 
-        $summaryQuery = FoodAnnualTrashStocks::where('bin_type', 'annual');
+        $summaryQuery = FoodAnnualTrashStocks::where('org_id_fk', $orgId)->where('bin_type', 'annual');
         $summary = [
             'total' => (clone $summaryQuery)->count(),
             'available' => (clone $summaryQuery)->where('status', 'pending')->count(),
@@ -65,8 +66,9 @@ class BinsController extends Controller
         $prefix = $validated['prefix'];
         $quantity = (int) $validated['quantity'];
 
-        $created = DB::transaction(function () use ($validated, $prefix, $quantity) {
-            $startNumber = $this->nextRunNumber($prefix);
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+        $created = DB::transaction(function () use ($validated, $prefix, $quantity, $orgId) {
+            $startNumber = $this->nextRunNumber($prefix, $orgId);
             $codes = collect(range($startNumber, $startNumber + $quantity - 1))
                 ->map(fn($number) => $prefix . str_pad((string) $number, 4, '0', STR_PAD_LEFT));
 
@@ -80,7 +82,7 @@ class BinsController extends Controller
                 FoodAnnualTrashStocks::create([
                     'bin_code' => $code,
                     'bin_type' => 'annual',
-                    'org_id_fk' => Auth::user()->org_id_fk,
+                    'org_id_fk' => $orgId,
                     'description' => $validated['description'] ?? null,
                     'status' => $validated['status'],
                 ]);
@@ -100,7 +102,8 @@ class BinsController extends Controller
             'quantity' => 'required|integer|min:1|max:500',
         ]);
 
-        $startNumber = $this->nextRunNumber($validated['prefix']);
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+        $startNumber = $this->nextRunNumber($validated['prefix'], $orgId);
         $endNumber = $startNumber + (int) $validated['quantity'] - 1;
 
         return response()->json([
@@ -109,11 +112,12 @@ class BinsController extends Controller
         ]);
     }
 
-    private function nextRunNumber(string $prefix): int
+    private function nextRunNumber(string $prefix, ?int $orgId = null): int
     {
         $escapedPrefix = addcslashes($prefix, '%_\\');
 
         return (int) FoodAnnualTrashStocks::where('bin_type', 'annual')
+            ->when($orgId, fn($q) => $q->where('org_id_fk', $orgId))
             ->where('bin_code', 'like', $escapedPrefix . '%')
             ->pluck('bin_code')
             ->map(function ($code) use ($prefix) {
@@ -134,27 +138,35 @@ class BinsController extends Controller
 
     public function edit(FoodAnnualTrashStocks $bin)
     {
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+        abort_unless((int) $bin->org_id_fk === $orgId, 404);
         $iotboxes = FoodwastIotbox::all();
         return view('foodwaste.bins.edit', compact('bin', 'iotboxes'));
     }
 
     public function update(Request $request, FoodAnnualTrashStocks $bin)
     {
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+        abort_unless((int) $bin->org_id_fk === $orgId, 404);
+
         // 1. Validation
         $request->validate([
-            'bin_code' => 'required|string|unique:foodwaste_bins,bin_code,' . $bin->id . '|max:191', // ยกเว้นตัวเอง
-            // ... (ตรวจสอบคอลัมน์อื่น ๆ เช่นเดียวกับ store)
+            'bin_code' => 'required|string|unique:foodwaste_bin_stocks,bin_code,' . $bin->id . '|max:191',
+            'status' => 'nullable|in:active,pending,damaged,removed',
+            'description' => 'nullable|string|max:191',
         ]);
 
         // 2. อัปเดตข้อมูล
-        $bin->update($request->all());
+        $bin->update($request->only(['bin_code', 'status', 'description', 'bin_type']));
 
-        return redirect()->route('foodwaste.bins.index')->with('success', 'อัปเดตข้อมูลสำเร็จ');
+        return redirect()->route('keptkayas.bins.index')->with('success', 'อัปเดตข้อมูลสำเร็จ');
     }
 
     public function destroy(FoodAnnualTrashStocks $bin)
     {
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+        abort_unless((int) $bin->org_id_fk === $orgId, 404);
         $bin->delete();
-        return redirect()->route('foodwaste.bins.index')->with('success', 'ลบข้อมูลสำเร็จ');
+        return redirect()->route('keptkayas.bins.index')->with('success', 'ลบข้อมูลสำเร็จ');
     }
 }

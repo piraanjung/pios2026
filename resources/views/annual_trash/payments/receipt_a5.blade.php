@@ -7,12 +7,12 @@
     <style>
         @font-face {
             font-family: THSarabunNew;
-            src: url("{{ public_path('fonts/THSarabunNew.ttf') }}") format('truetype');
+            src: url("{{ asset('fonts/THSarabunNew.ttf') }}") format('truetype');
             font-weight: 400;
         }
         @font-face {
             font-family: THSarabunNew;
-            src: url("{{ public_path('fonts/THSarabunNew Bold.ttf') }}") format('truetype');
+            src: url("{{ asset('fonts/THSarabunNew Bold.ttf') }}") format('truetype');
             font-weight: 700;
         }
         * { box-sizing: border-box; }
@@ -109,10 +109,14 @@
                         <div class="total-amount">รับเงิน {{ number_format($sheet['amount'], 2) }} บาท</div>
                     </div>
 
-                    <footer class="signature">
-                        <div><div class="signature-line">ผู้ชำระเงิน</div></div>
-                        <div><div class="signature-line">เจ้าหน้าที่ผู้รับเงิน</div>{{ $staff->firstname ?? '' }} {{ $staff->lastname ?? '' }}</div>
-                    </footer>
+                    @if(!empty($documentSignatories['slots']))
+                        @include('components.document_signatories', ['signatoryData' => $documentSignatories, 'compact' => true, 'showDate' => false])
+                    @else
+                        <footer class="signature">
+                            <div><div class="signature-line">ผู้ชำระเงิน</div></div>
+                            <div><div class="signature-line">เจ้าหน้าที่ผู้รับเงิน</div>{{ $staff->firstname ?? '' }} {{ $staff->lastname ?? '' }}</div>
+                        </footer>
+                    @endif
                 </section>
             @endforeach
         </main>

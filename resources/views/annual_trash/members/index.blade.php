@@ -53,6 +53,7 @@
                         <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">ชื่อ - นามสกุล</th>
                         <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">ประเภทกลุ่ม</th>
                         <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">เขต/โซน</th>
+                        <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">ถังขยะ</th>
                         <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">สถานะ</th>
                         <th class="text-end pe-4 text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">จัดการ</th>
                     </tr>
@@ -77,6 +78,11 @@
                                 <p class="text-xs font-weight-bold mb-0">{{ optional($member->zone)->zone_name ?? '-' }}</p>
                             </td>
                             <td class="text-center">
+                                <a href="{{ route('keptkayas.waste_bins.index', $member->user_id) }}" class="badge bg-light text-primary border text-decoration-none" title="จัดการถังขยะของสมาชิก">
+                                    <i class="fas fa-trash-alt me-1"></i>{{ optional($member->user)->AnnualTrashs?->count() ?? 0 }} ถัง
+                                </a>
+                            </td>
+                            <td class="text-center">
                                 @if($member->status == 'active')
                                     <span class="badge bg-success text-xxs">ปกติ</span>
                                 @else
@@ -84,6 +90,9 @@
                                 @endif
                             </td>
                             <td class="text-end pe-4">
+                                <a href="{{ route('keptkayas.waste_bins.index', $member->user_id) }}" class="btn btn-link text-primary p-0 mb-0 me-2" title="จัดการถังขยะ / QR">
+                                    <i class="fas fa-dumpster"></i>
+                                </a>
                                 <a href="{{ route('keptkayas.annual-members.edit', $member->id) }}" class="btn btn-link text-dark p-0 mb-0 me-2" title="แก้ไข">
                                     <i class="fas fa-edit"></i>
                                 </a>
@@ -98,7 +107,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="text-center text-secondary py-4">ไม่พบข้อมูลสมาชิกขยะรายปี</td>
+                            <td colspan="8" class="text-center text-secondary py-4">ไม่พบข้อมูลสมาชิกขยะรายปี</td>
                         </tr>
                     @endforelse
                 </tbody>

@@ -69,7 +69,7 @@ $fnc = new FunctionsController();
             {{ $item['usermeterinfos']['subzone']['subzone_name'] }}<!--dd-->
         </td>
         <td class="text-center pt-1">&nbsp;
-            {{ $item['id'] }}<!--dd-->
+            {{ \App\Models\Tabwater\TwInvoice::formatInvoiceRef((object) $item) }}<!--dd-->
         </td>
         <td class="text-center pt-1">&nbsp;
             {{ $item['usermeterinfos']['meternumber'] }}<!--dd-->
@@ -86,21 +86,24 @@ $fnc = new FunctionsController();
 
     <tr>
         <?php
-            $diff = $item['currentmeter'] - $item['lastmeter'];
-            $diffPlus8 =  $diff == 0 ? 0 : $diff * $item['usermeterinfos']['meter_type']['price_per_unit'];
-            $reserveMeter = $diffPlus8 == 0 ? 10 : 0;
+            $diff = isset($item['water_used']) ? (float) $item['water_used'] : ($item['currentmeter'] - $item['lastmeter']);
+            $unitPrice = (float) ($item['usermeterinfos']['meter_type']['price_per_unit'] ?? 0);
+            $diffPlus8 = isset($item['paid']) ? (float) $item['paid'] : ($diff == 0 ? 0 : $diff * $unitPrice);
+            $reserveMeter = isset($item['reserve_meter']) ? (float) $item['reserve_meter'] : 0;
+            $effectiveRate = $diff > 0 ? round($diffPlus8 / $diff, 2) : $unitPrice;
 
             $oweSum = 0;
-            if(collect($item['owe'])->count() > 0){
-                $currentSum = collect($item['owe'])->sum('currentmeter');
-                $lastSum    = collect($item['owe'])->sum('lastmeter');
-                $oweSum     = ($currentSum - $lastSum) * $item['usermeterinfos']['meter_type']['price_per_unit'];
+            if (collect($item['owe'] ?? [])->count() > 0) {
+                $oweSum = collect($item['owe'])->sum('totalpaid');
+                if ($oweSum <= 0) {
+                    $currentSum = collect($item['owe'])->sum('currentmeter');
+                    $lastSum = collect($item['owe'])->sum('lastmeter');
+                    $oweSum = ($currentSum - $lastSum) * $unitPrice;
+                }
             }
 
-            $owePaid   =  collect($item['owe'])->count() == 0 ? 0 : $oweSum;
-
-
-            $total = $diffPlus8  + $reserveMeter;
+            $owePaid = collect($item['owe'] ?? [])->count() == 0 ? 0 : $oweSum;
+            $total = isset($item['totalpaid']) ? (float) $item['totalpaid'] : ($diffPlus8 + $reserveMeter);
         ?>
         <td class="td_col1 pt-1">
             {{ $fnc->engDateToThaiDateFormat(Str::substr($item['created_at'], 0, 10) ) }}<!--dd-->
@@ -115,9 +118,11 @@ $fnc = new FunctionsController();
             <span id="unit_used">
                 {{number_format($diff)}}<!--dd-->
             </span>
+            @if ($effectiveRate > 0)
             <span class="unit_usedtext">
-                (x 8 บาท)
+                (x {{ rtrim(rtrim(number_format($effectiveRate, 2), '0'), '.') }} บาท)
             </span>
+            @endif
         </td>
         <td class="td_money_col pt-1">
             {{number_format($diffPlus8)}}<!--dd-->
@@ -126,7 +131,7 @@ $fnc = new FunctionsController();
     <tr>
         <td colspan="2" rowspan="3" clas="border-bottom-none border-left-none text-center">
             {{ QrCode::size(40)->generate($item['id']) }}
-            <div class='mt-0'>เลขใบแจ้งหนี้:  {{ $item['id'] }} </div>
+            <div class='mt-0'>เลขใบแจ้งหนี้: {{ \App\Models\Tabwater\TwInvoice::formatInvoiceRef((object) $item) }} </div>
         </td>
         <td class="" colspan="2">&nbsp;</td>
         <td class="td_money_col pt-1">

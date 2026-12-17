@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" />
-    <link rel="stylesheet" href="{{ asset('css/accessmenu.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/accessmenu.css') }}?v={{ filemtime(public_path('css/accessmenu.css')) }}">
 
     <script>
         window.ASSET_URL = "{{ asset('') }}";

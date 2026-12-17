@@ -1,19 +1,24 @@
-       {{-- @dd($umfs[0]->undertake_subzone->undertaker_subzone[0]->twman_info->firstname) --}}
+@php
+    $firstUmf = $umfs->first();
+    $firstInv = $firstUmf?->tw_invoices?->first();
+    $resolvedPeriod = $period ?? $firstInv?->invoice_period;
+    $budgetYearName = $resolvedPeriod?->budgetyear?->budgetyear_name ?? '-';
+    $periodName = $resolvedPeriod?->inv_p_name ?? '-';
+    $firstTwman = $firstUmf?->undertake_subzone?->undertaker_subzone?->first()?->twman_info;
+    $twmanName = $firstTwman ? trim(($firstTwman->prefix ?? '') . ($firstTwman->firstname ?? '') . ' ' . ($firstTwman->lastname ?? '')) : '-';
+@endphp
 
 <table class="table">
     <thead>
         <tr>
-            <th colspan="9" style="text-align: center; font-size: 12px;">
-                {{-- ตารางจดน้ำประปา ขามป้อม {{$umfs[0]->undertake_zone->zone_name}}  --}}
-                ประจำปีงบประมาณ  2568
+            <th colspan="19" style="text-align: center; font-size: 12px;">
+                ประจำปีงบประมาณ {{ $budgetYearName }}
             </th>
         </tr>
         <tr>
-            <th colspan="9" style="text-align: center; font-size: 12px;">
-                ประจำเดือน  {{ $umfs[0]->invoice_currrent_inv_period[0]->invoice_period->inv_p_name }} 
-                  &nbsp;&nbsp;&nbsp;&nbsp;  ( 
-                    {{ $umfs[0]->undertake_subzone->undertaker_subzone[0]->twman_info->prefix.$umfs[0]->undertake_subzone->undertaker_subzone[0]->twman_info->firstname." ".$umfs[0]->undertake_subzone->undertaker_subzone[0]->twman_info->lastname 
-                }} ผู้จดมิเตอร์)
+            <th colspan="19" style="text-align: center; font-size: 12px;">
+                ประจำเดือน {{ $periodName }}
+                &nbsp;&nbsp;&nbsp;&nbsp;( {{ $twmanName }} ผู้จดมิเตอร์)
             </th>
         </tr>
 
@@ -34,6 +39,7 @@
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">คิด<br/>เป็นเงิน</th>
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">ค่าธรรม<br/>เนียม</th>
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">รวมเป็น<br/>เงินบาท</th>
+            <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">เลขใบ<br/>แจ้งหนี้</th>
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">ใบเสร็จ<br/>เลขที่</th>
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">หมายเหตุ</th>
             
@@ -46,54 +52,62 @@
     <tbody>
         @php
             $i = 1;
-        @endphp
-         @php
-            $sum_water_used =0; $sum_paid = 0; $sum_totalpaid = 0;
+            $sum_water_used = 0;
+            $sum_paid = 0;
+            $sum_reserve = 0;
+            $sum_totalpaid = 0;
         @endphp
         @foreach ($umfs as $umf)
-        @if (collect($umf->invoice_currrent_inv_period)->isEmpty())
-            @dd($umf)
-        @endif
             @php
-                 $sum_water_used +=$umf->invoice_currrent_inv_period[0]->water_used; 
-                 $sum_paid += $umf->invoice_currrent_inv_period[0]->paid; 
-                 $sum_totalpaid += $umf->invoice_currrent_inv_period[0]->totalpaid;
+                $inv = $umf->tw_invoices?->first();
+                if (!$inv) continue;
+                $waterUsed = (float) ($inv->water_used ?? 0);
+                $paid = (float) ($inv->paid ?? 0);
+                $reserveMeter = (float) ($inv->reserve_meter ?? 0);
+                $totalPaid = (float) ($inv->totalpaid ?? 0);
+                $unitRate = $waterUsed > 0 ? round($paid / $waterUsed, 2) : 0;
+
+                $sum_water_used += $waterUsed;
+                $sum_paid += $paid;
+                $sum_reserve += $reserveMeter;
+                $sum_totalpaid += $totalPaid;
             @endphp
         <tr>
             <td style="border: 1px solid black;">{{ $i++ }}</td>
              <td style="border: 1px solid black;">
-                {{ $umf->user->prefix."".$umf->user->firstname." ".$umf->user->lastname }}
+                {{ trim(($umf->user->prefix ?? '') . ($umf->user->firstname ?? '') . ' ' . ($umf->user->lastname ?? '')) }}
                 {{ $umf->submeter_name }}
             </td>
-            <td style="border: 1px solid black;text-align: right;">{{ $umf->meter_address}}</td>
-            <td style="border: 1px solid black; text-align: center;">{{ $umf->undertake_zone->zone_name}}</td>
-            <td style="border: 1px solid black; text-align: center;">{{ $umf->undertake_subzone->subzone_name}}</td>
-            <td style="border: 1px solid black;text-align: center;">{{ $umf->meter_id}}</td>
-            <td style="border: 1px solid black;text-align: center;">{{ $umf->user_id}}</td>
-            <td style="border: 1px solid black;text-align: center;">{{ $umf->meternumber}}</td>
-           
-            
+            <td style="border: 1px solid black;text-align: right;">{{ $umf->meter_address ?? '-' }}</td>
+            <td style="border: 1px solid black; text-align: center;">{{ $umf->undertake_zone->zone_name ?? '-' }}</td>
+            <td style="border: 1px solid black; text-align: center;">{{ $umf->undertake_subzone->subzone_name ?? '-' }}</td>
+            <td style="border: 1px solid black;text-align: center;">{{ $umf->meter_id }}</td>
+            <td style="border: 1px solid black;text-align: center;">{{ $umf->user_id }}</td>
+            <td style="border: 1px solid black;text-align: center;">{{ $umf->meternumber }}</td>
             <td style="border: 1px solid black; text-align: right;width:60px">{{ $umf->factory_no }}</td>
-            <td style="border: 1px solid black; font-weight: bold;width:80px; text-align: right;">{{ $umf->invoice_currrent_inv_period[0]->lastmeter }}</td>
-            <td style="border: 1px solid black;width:80px; text-align: right;">{{ $umf->invoice_currrent_inv_period[0]->currentmeter }}</td>
-            <td style="border: 1px solid black; color:black;  text-align: right;">{{$umf->invoice_currrent_inv_period[0]->water_used}}</td>
-            <td style="border: 1px solid black; color:black;  text-align: right;">6.00</td>
-            <td style="border: 1px solid black; color:black;  text-align: right;">{{$umf->invoice_currrent_inv_period[0]->paid}}</td>
-            <td style="border: 1px solid black; color:black;  text-align: right;">10.00</td>
-            <td style="border: 1px solid black; color:black;  text-align: right;">{{$umf->invoice_currrent_inv_period[0]->totalpaid}}</td>
-            <td style="border: 1px solid black; color:black;  text-align: center;">{{$umf->invoice_currrent_inv_period[0]->inv_no}}</td>
+            <td style="border: 1px solid black; font-weight: bold;width:80px; text-align: right;">{{ $inv->lastmeter }}</td>
+            <td style="border: 1px solid black;width:80px; text-align: right;">{{ $inv->currentmeter }}</td>
+            <td style="border: 1px solid black; color:black;  text-align: right;">{{ $waterUsed }}</td>
+            <td style="border: 1px solid black; color:black;  text-align: right;">{{ $waterUsed > 0 ? number_format($unitRate, 2) : '-' }}</td>
+            <td style="border: 1px solid black; color:black;  text-align: right;">{{ number_format($paid, 2) }}</td>
+            <td style="border: 1px solid black; color:black;  text-align: right;">{{ number_format($reserveMeter, 2) }}</td>
+            <td style="border: 1px solid black; color:black;  text-align: right;">{{ number_format($totalPaid, 2) }}</td>
+            <td style="border: 1px solid black; color:black;  text-align: center;">{{ \App\Models\Tabwater\TwInvoice::formatInvoiceRef($inv, $budgetYearName) }}</td>
+            <td style="border: 1px solid black; color:black;  text-align: center;">{{ $inv->inv_no ?: '-' }}</td>
             <td style="border: 1px solid black; color:black; text-align: center;"></td>
         </tr>
         @endforeach
         <tr>
-            <th colspan="9" style="text-align: center">รวม</th>
-            <th>{{ number_format($sum_water_used,2) }}</th>
+            <th colspan="11" style="text-align: center">รวม</th>
+            <th style="text-align: right">{{ number_format($sum_water_used, 2) }}</th>
             <th></th>
-            <th style="text-align: right">{{number_format($sum_paid,2)}}</th>
-            <th style="text-align: right">{{number_format(collect($umfs)->count()*10,2)}}</th>
-            <th style="text-align: right">{{number_format($sum_totalpaid,2)}}</th>
+            <th style="text-align: right">{{ number_format($sum_paid, 2) }}</th>
+            <th style="text-align: right">{{ number_format($sum_reserve, 2) }}</th>
+            <th style="text-align: right">{{ number_format($sum_totalpaid, 2) }}</th>
             <td style="text-align: right"></td>
             <td style="text-align: right"></td>
+            <td style="text-align: right"></td>
+        </tr>
     </tbody>
     <tfoot>
         <tr>
@@ -111,6 +125,7 @@
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">คิด<br/>เป็นเงิน</th>
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">ค่าธรรม<br/>เนียม</th>
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">รวมเป็น<br/>เงินบาท</th>
+            <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">เลขใบ<br/>แจ้งหนี้</th>
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">ใบเสร็จ<br/>เลขที่</th>
             <th  rowspan="2" style="border: 1px solid white;background-color: black;color:white; text-align: center;">หมายเหตุ</th>
             

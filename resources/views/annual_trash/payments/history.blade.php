@@ -110,10 +110,12 @@
                             <select class="form-select select2-search" name="bin_code" required>
                                 <option value="">-- พิมพ์ชื่อ, ที่อยู่ หรือ รหัสถังขยะ --</option>
                                 @foreach ($searchOptions as $opt)
-                                    <option value="{{ $opt->AnnualTrash->bin_code }}" {{ request('bin_code') == $opt->AnnualTrash->bin_code ? 'selected' : '' }}>
-                                        {{ $opt->AnnualTrash->bin_code }} : {{ $opt->AnnualTrash->user->firstname }} {{ $opt->AnnualTrash->user->lastname }}
-                                        (บ้านเลขที่ {{ $opt->AnnualTrash->user->address }})
-                                    </option>
+                                    @if($opt->AnnualTrash && $opt->AnnualTrash->user)
+                                        <option value="{{ $opt->AnnualTrash->bin_code }}" {{ request('bin_code') == $opt->AnnualTrash->bin_code ? 'selected' : '' }}>
+                                            {{ $opt->AnnualTrash->bin_code }} : {{ $opt->AnnualTrash->user->firstname }} {{ $opt->AnnualTrash->user->lastname }}
+                                            (บ้านเลขที่ {{ $opt->AnnualTrash->user->address ?? '-' }})
+                                        </option>
+                                    @endif
                                 @endforeach
                             </select>
                             <button type="submit" class="btn bg-gradient-primary mb-0 px-5">ค้นหา</button>
@@ -245,13 +247,19 @@
                         </div>
 
                         {{-- Footer Signature --}}
-                        <div class="row mt-5 pt-4">
-                            <div class="col-6 offset-6 text-center">
-                                <div style="border-bottom: 1px dashed #ccc; width: 80%; margin: 0 auto 10px auto;"></div>
-                                <p class="text-sm mb-0">ลงชื่อเจ้าหน้าที่ผู้รับเงิน</p>
-                                <p class="text-xs text-secondary">({{ Auth::user()->firstname }} {{ Auth::user()->lastname }})</p>
+                        @if(!empty($documentSignatories['slots']))
+                            <div class="mt-4 pt-3 border-top">
+                                @include('components.document_signatories', ['signatoryData' => $documentSignatories])
                             </div>
-                        </div>
+                        @else
+                            <div class="row mt-5 pt-4">
+                                <div class="col-6 offset-6 text-center">
+                                    <div style="border-bottom: 1px dashed #ccc; width: 80%; margin: 0 auto 10px auto;"></div>
+                                    <p class="text-sm mb-0">ลงชื่อเจ้าหน้าที่ผู้รับเงิน</p>
+                                    <p class="text-xs text-secondary">({{ Auth::user()->firstname }} {{ Auth::user()->lastname }})</p>
+                                </div>
+                            </div>
+                        @endif
                         
                         {{-- Print Button (Visible only on screen) --}}
                         <div class="text-center mt-4 no-print">
@@ -273,8 +281,6 @@
 @endsection
 
 @section('script')
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script>
         $(document).ready(function() {
             $('.select2-search').select2({

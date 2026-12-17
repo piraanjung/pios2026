@@ -515,64 +515,18 @@ public function attachMeter(Request $request, $id)
     }
     public function destroy($meter_id)
     {
-        $usermeterinfos = TwUsersInfos::where('meter_id', $meter_id)->get(['user_id', 'meter_id'])->first();
-
-        $user = User::find($usermeterinfos->user_id);
-        if ($user->hasRole('admin')) {
+        $meter = TwMeterInfos::where('meter_id', $meter_id)->firstOrFail();
+        $user = User::find($meter->user_id);
+        if ($user && $user->hasAnyRole(['admin', 'Admin', 'Super Admin'])) {
             return back()->with('message', 'you are admin.');
         }
 
-        $invoices = TwInvoice::where('meter_id_fk', $usermeterinfos->meter_id)->get();
-        $invoicesHistory = TwInvoiceHistory::where('meter_id_fk', $usermeterinfos->meter_id)->get();
+        TwMeterInfos::softDeleteMeter((int) $meter_id, null, true, 'ยกเลิกการใช้งาน');
 
-        foreach ($invoices as $invoice) {
-            if ($invoice->status == 'init') {
-                TwInvoice::where('inv_id', $invoice->inv_id)->delete();
-            } else if ($invoice->status == 'tw_invoices') {
-                TwInvoice::where('inv_id', $invoice->inv_id)->update([
-                    'status'        => 'owe',
-                    'updated_at'    => date('Y-m-d H:i:s')
-
-                ]);
-            }
-        }
-        TwInvoice::where('meter_id_fk', $usermeterinfos->meter_id)->update([
-            'deleted' => '1',
+        return redirect()->route('admin.users.index')->with([
+            'message' => 'ยกเลิกข้อมูลผู้ใช้น้ำเรียบร้อยแล้ว (อัปเดตสถานะเป็น deleted โดยยังคงข้อมูลย้อนหลังไว้ในระบบ)',
+            'color'   => 'success',
         ]);
-        TwInvoiceHistory::where('meter_id_fk', $usermeterinfos->meter_id)->update([
-            'deleted' => '1',
-        ]);
-        $checkInvoiceHasHistoryInfos = collect($invoices)->filter(function ($v) {
-            return $v->status == 'paid' || $v->status == 'owe';
-        })->count();
-        $checkInvoiceHistoryHasHistoryInfos = collect($invoicesHistory)->filter(function ($v) {
-            return $v->status == 'paid';
-        })->count();
-        TwUsersInfos::where('meter_id', $meter_id)->update([
-            'status'        => $checkInvoiceHasHistoryInfos > 0 && $checkInvoiceHistoryHasHistoryInfos > 0  ? 'deleted' : 'inactive',
-            'deleted'       => '1',
-            'comment'       => $checkInvoiceHasHistoryInfos > 0 && $checkInvoiceHistoryHasHistoryInfos > 0 ? 'ยกเลิกการใช้งาน' :  'ยกเลิกการใช้งานแต่มีข้อมูลเก่า',
-            'updated_at'    => date('Y-m-d H:i:s')
-        ]);
-
-        $checkHaveMeternumber = $usermeterinfos::where([
-            'status' => 'active',
-            'user_id' => $usermeterinfos->user_id
-        ])->count();
-
-        if ($checkHaveMeternumber == 0) {
-            $user->update([
-                'status'        => 'deleted',
-                'comment'       => 'ยกเลิกการใช้งาน',
-                'updated_at'    => date('Y-m-d H:i:s')
-            ]);
-        }
-
-
-
-        // $user->delete();
-        // FunctionsController::reset_auto_increment_when_deleted('users');
-        return redirect()->route('admin.users.index')->with(['message' => 'ทำการลบข้อมูลผู้ใช้งานระบบเรียบร้อยแล้ว', 'color' => 'success']);
     }
 
     public function showRegistrationForm()

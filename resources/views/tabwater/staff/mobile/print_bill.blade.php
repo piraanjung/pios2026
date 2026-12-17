@@ -450,7 +450,7 @@ async function connectToPrinter() {
 
         ctx.textAlign = 'left';
         ctx.font = `bold ${mediumFontSize}`;
-        ctx.fillText(`INV-${data.inv_id}`, 10, drawY + lineHeight);
+        ctx.fillText(data.invoice_ref || `INV-${data.inv_id || ''}`, 10, drawY + lineHeight);
         ctx.textAlign = 'right';
         ctx.fillText(data.meternumber, canvas.width * 0.55, drawY + lineHeight);
         ctx.fillText(data.factory_no, canvas.width - 10, drawY + lineHeight);

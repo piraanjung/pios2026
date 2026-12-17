@@ -605,3 +605,174 @@ body {
     box-shadow: 0 8px 20px rgba(16, 185, 129, 0.35);
     z-index: 11000;
 }
+
+/* ==========================================================================
+   PIN 6-Digit Auth UI
+   ========================================================================== */
+.pin-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid #94a3b8;
+    background: transparent;
+    transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.pin-dot.filled {
+    background: #3b82f6;
+    border-color: #2563eb;
+    transform: scale(1.12);
+}
+
+.pin-keypad-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    max-width: 270px;
+}
+
+.pin-key-btn {
+    height: 58px;
+    border-radius: 18px;
+    border: none;
+    background: #e4e7eb;
+    color: #1e293b;
+    font-size: 1.35rem;
+    font-weight: 700;
+    box-shadow: 5px 5px 10px #cbced1, -5px -5px 10px #ffffff;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.pin-key-btn:active {
+    transform: scale(0.96);
+    box-shadow: inset 3px 3px 6px #cbced1, inset -3px -3px 6px #ffffff;
+}
+
+.pin-key-btn.pin-key-action {
+    font-size: 1rem;
+    color: #475569;
+}
+
+/* ==========================================================================
+   Meter OCR Live Camera + Guide Box + Evidence Preview
+   ========================================================================== */
+.meter-evidence-box {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 14px;
+    padding: 10px 12px;
+}
+
+.meter-evidence-thumb {
+    width: 64px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid #94a3b8;
+    flex-shrink: 0;
+}
+
+.meter-ocr-overlay {
+    position: fixed;
+    inset: 0;
+    background: #000000;
+    z-index: 10050;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.meter-ocr-topbar {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0) 100%);
+}
+
+.meter-ocr-stage {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.meter-ocr-stage video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.meter-ocr-guide-wrap {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    padding: 16px;
+}
+
+.meter-ocr-hint-badge {
+    position: relative;
+    z-index: 3;
+    background: rgba(15, 23, 42, 0.8);
+    color: #f8fafc;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+}
+
+.meter-ocr-guide-box {
+    position: relative;
+    width: 86%;
+    max-width: 380px;
+    aspect-ratio: 4.2 / 1;
+    border: 2px dashed rgba(56, 189, 248, 0.85);
+    border-radius: 12px;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.65);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.meter-ocr-guide-box .ocr-corner {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    border-color: #22d3ee;
+    border-style: solid;
+}
+
+.meter-ocr-guide-box .ocr-corner.tl { top: -2px; left: -2px; border-width: 4px 0 0 4px; border-top-left-radius: 10px; }
+.meter-ocr-guide-box .ocr-corner.tr { top: -2px; right: -2px; border-width: 4px 4px 0 0; border-top-right-radius: 10px; }
+.meter-ocr-guide-box .ocr-corner.bl { bottom: -2px; left: -2px; border-width: 0 0 4px 4px; border-bottom-left-radius: 10px; }
+.meter-ocr-guide-box .ocr-corner.br { bottom: -2px; right: -2px; border-width: 0 4px 4px 0; border-bottom-right-radius: 10px; }
+
+.meter-ocr-subhint {
+    position: relative;
+    z-index: 3;
+    color: #cbd5e1;
+    font-size: 0.75rem;
+    margin-top: 12px;
+    text-align: center;
+}
+
+.meter-ocr-bottombar {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 16px;
+    background: linear-gradient(0deg, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0) 100%);
+}

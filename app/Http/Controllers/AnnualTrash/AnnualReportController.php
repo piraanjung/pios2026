@@ -8,7 +8,10 @@ use App\Models\AnnualTrash\AnnualTrashSubscription;
 use App\Models\AnnualTrash\AnnualTrashPayment;
 use App\Models\AnnualTrash\AnnualTrash;
 use App\Exports\AnnualTrashDailyCollectionExport;
+use App\Services\DocumentSignatoryService;
+use App\Support\OrgPrintHelper;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -48,13 +51,24 @@ class AnnualReportController extends Controller
             'members' => $payments->pluck('subscription.user_id')->filter()->unique()->count(),
         ];
 
+        $orgPrint = OrgPrintHelper::resolve($orgId);
+        $documentSignatories = (new DocumentSignatoryService())->resolveDocumentSignatories(
+            $orgId,
+            'annual_trash_daily_collection',
+            [
+                'fallback_slots' => $this->defaultReportFallbackSlots('ผู้จัดทำรายงาน', 'ผู้ตรวจสอบ / ผู้อนุมัติ'),
+            ]
+        );
+
         return view('annual_trash.reports.daily_collection', compact(
             'payments',
             'summary',
             'fromDate',
             'toDate',
             'zones',
-            'zoneId'
+            'zoneId',
+            'orgPrint',
+            'documentSignatories'
         ));
     }
 
@@ -242,7 +256,45 @@ class AnnualReportController extends Controller
                 break;
         }
 
-        // *** สำคัญ: ต้องส่ง $summary ไปด้วย ***
-        return view($view, compact('data', 'type', 'title', 'request', 'summary'));
+        $orgPrint = OrgPrintHelper::resolve($orgId);
+        $docType = 'annual_trash_' . $type;
+        $fallbackSlots = $type === 'remittance'
+            ? $this->defaultReportFallbackSlots('ผู้นำส่งเงิน', 'ผู้รับเงิน')
+            : $this->defaultReportFallbackSlots('ผู้จัดทำรายงาน', 'ผู้ตรวจสอบ / ผู้อนุมัติ');
+        $documentSignatories = (new DocumentSignatoryService())->resolveDocumentSignatories($orgId, $docType, [
+            'fallback_slots' => $fallbackSlots,
+        ]);
+
+        // *** สำคัญ: ต้องส่ง $summary, $orgPrint และ $documentSignatories ไปด้วย ***
+        return view($view, compact('data', 'type', 'title', 'request', 'summary', 'orgPrint', 'documentSignatories'));
+    }
+
+    private function defaultReportFallbackSlots(string $firstLabel, string $secondLabel): array
+    {
+        $user = Auth::user();
+        $userName = $user
+            ? trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? ''))
+            : '';
+
+        return [
+            [
+                'type' => 'fallback',
+                'label' => $firstLabel,
+                'name' => $userName,
+                'position' => '',
+                'signature_url' => null,
+                'status' => null,
+                'date_text' => null,
+            ],
+            [
+                'type' => 'fallback',
+                'label' => $secondLabel,
+                'name' => '',
+                'position' => '',
+                'signature_url' => null,
+                'status' => null,
+                'date_text' => null,
+            ],
+        ];
     }
 }

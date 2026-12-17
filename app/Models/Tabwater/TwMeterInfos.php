@@ -8,6 +8,7 @@ use App\Models\Admin\Zone;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use App\Traits\BelongsToOrganization;
 
 class TwMeterInfos extends Model
@@ -126,5 +127,63 @@ class TwMeterInfos extends Model
     public function organization()
     {
         return $this->belongsTo(Organization::class, 'org_id_fk');
+    }
+
+    /**
+     * ยกเลิกมิเตอร์และบิลค้างชำระแบบ Soft Delete (อัปเดต status = 'deleted' แทนการลบแถว)
+     */
+    public static function softDeleteMeter(int $meterId, ?int $orgId = null, bool $markUserDeletedIfEmpty = false, ?string $comment = null): self
+    {
+        return DB::transaction(function () use ($meterId, $orgId, $markUserDeletedIfEmpty, $comment) {
+            $query = self::where('meter_id', $meterId);
+            if ($orgId !== null && $orgId > 0) {
+                $query->where('org_id_fk', $orgId);
+            }
+            $meter = $query->firstOrFail();
+
+            $meter->status = 'deleted';
+            if ($comment !== null) {
+                $meter->comment = $comment;
+            }
+            $meter->save();
+
+            TwInvoice::where('meter_id_fk', $meter->meter_id)
+                ->when($orgId !== null && $orgId > 0, fn ($q) => $q->where('org_id_fk', $orgId))
+                ->whereIn('status', ['init', 'invoice', 'owe'])
+                ->update([
+                    'status'     => 'deleted',
+                    'updated_at' => now(),
+                ]);
+
+            TwInvoiceHistory::where('meter_id_fk', $meter->meter_id)
+                ->when($orgId !== null && $orgId > 0, fn ($q) => $q->where('org_id_fk', $orgId))
+                ->whereIn('status', ['init', 'invoice', 'owe'])
+                ->update([
+                    'status'     => 'deleted',
+                    'updated_at' => now(),
+                ]);
+
+            $remainingMetersCount = self::where('user_id', $meter->user_id)
+                ->when($orgId !== null && $orgId > 0, fn ($q) => $q->where('org_id_fk', $orgId))
+                ->where('status', '!=', 'deleted')
+                ->count();
+
+            if ($remainingMetersCount === 0) {
+                $user = User::find($meter->user_id);
+                if ($user) {
+                    if ($markUserDeletedIfEmpty && !$user->hasAnyRole(['admin', 'Admin', 'Super Admin'])) {
+                        $user->update([
+                            'status'     => 'deleted',
+                            'updated_at' => now(),
+                        ]);
+                    }
+                    if ($user->hasRole('Tabwater User')) {
+                        $user->removeRole('Tabwater User');
+                    }
+                }
+            }
+
+            return $meter;
+        });
     }
 }

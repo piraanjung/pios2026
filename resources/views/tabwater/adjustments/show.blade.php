@@ -14,7 +14,10 @@
                 | สายงาน: <b>{{ $adj->workflow->name ?? '-' }}</b>
             </p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 no-print">
+            <button type="button" onclick="window.print()" class="btn btn-sm btn-dark mb-0">
+                <i class="fas fa-print me-1"></i> พิมพ์เอกสาร
+            </button>
             <a href="{{ route('usermeter_infos.edit_invoices', $adj->meter_id_fk) }}" class="btn btn-sm btn-outline-primary mb-0">ดูบิลของผู้ใช้น้ำนี้</a>
             <a href="{{ route('tabwater.adjustments.index') }}" class="btn btn-sm btn-outline-secondary mb-0">⬅️ กลับศูนย์อนุมัติ</a>
         </div>
@@ -191,7 +194,7 @@
             </div>
 
             <!-- Audit Log for this Request -->
-            <div class="card shadow-xs border">
+            <div class="card shadow-xs border no-print">
                 <div class="card-header pb-2 border-bottom">
                     <h6 class="font-weight-bold mb-0"><i class="fas fa-shield-alt text-success me-1"></i> Audit Trail ของคำขอนี้</h6>
                 </div>
@@ -210,5 +213,13 @@
             </div>
         </div>
     </div>
+
+    @if(!empty($documentSignatories['slots']))
+        <div class="card shadow-xs border mt-3">
+            <div class="card-body">
+                @include('components.document_signatories', ['signatoryData' => $documentSignatories, 'boxed' => true])
+            </div>
+        </div>
+    @endif
 </div>
 @endsection

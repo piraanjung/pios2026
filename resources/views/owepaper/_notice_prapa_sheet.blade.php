@@ -13,9 +13,9 @@
     $monthsCount = count($periodBreakdown) > 0 ? count($periodBreakdown) : $invoices->count();
 
     $meterDisplay = $meter?->meternumber ?: ($meter?->meter_id ?? '-');
-    $orgTambonName = $org?->tambons?->tambon_name ?? 'ห้องแซง';
-    $orgDistrictName = $org?->districts?->district_name ?? 'เลิงนกทา';
-    $orgProvinceName = $org?->provinces?->province_name ?? 'ยโสธร';
+    $orgTambonName = $org?->tambons?->tambon_name ?? '-';
+    $orgDistrictName = $org?->districts?->district_name ?? '-';
+    $orgProvinceName = $org?->provinces?->province_name ?? '-';
     $orgZip = $org?->org_zipcode ?? '';
     $orgPhoneStr = $org?->org_dept_phone ?: ($org?->org_phone ?? '-');
     $orgDisplayName = trim(($org?->orgType?->name ?? '') . ($org?->org_name ?? ''));
@@ -109,6 +109,9 @@
                         @foreach($lines as $line)
                             <div>{{ $line }}</div>
                         @endforeach
+                        @if(!empty($p['invoice_ref']) && $p['invoice_ref'] !== '-')
+                            <div style="font-size: 7.5pt; font-weight: normal;">{{ $p['invoice_ref'] }}</div>
+                        @endif
                     </th>
                 @endforeach
                 @if($isLastChunk)
@@ -162,18 +165,32 @@
                 <div class="prapa-respect-spacer"></div>
                 <div class="prapa-respect-text">ขอแสดงความนับถือ</div>
             </div>
-            <div class="prapa-sign-block-row">
-                <div class="prapa-sign-spacer"></div>
-                <div class="prapa-sign-inner">
-                    <div class="prapa-sign-img-wrap">
-                        @if($showSignatureImage)
-                            <img src="{{ asset($signerSignatureImg) }}" alt="ลายเซ็นผู้ลงนาม" style="max-height: 48px; object-fit: contain;">
-                        @endif
-                    </div>
-                    <div>( {{ $signerName ?: '..............................................' }} )</div>
-                    <div>{{ $signerPosition ?: ('นายก' . ($org?->orgType?->name ?? '') . ($org?->org_name ?? '')) }}</div>
+            @php
+                $wfSlots = $documentSignatories['slots'] ?? [];
+                $useMultiSigners = !empty($documentSignatories['has_workflow']) && count($wfSlots) > 1;
+                $singleSlot = (!empty($documentSignatories['has_workflow']) && count($wfSlots) === 1) ? $wfSlots[0] : null;
+                $effSignerName = $singleSlot && !empty($singleSlot['name']) ? $singleSlot['name'] : $signerName;
+                $effSignerPos = $singleSlot && !empty($singleSlot['position']) ? $singleSlot['position'] : $signerPosition;
+                $effSignerUrl = $singleSlot ? ($singleSlot['signature_url'] ?? null) : ($showSignatureImage ? asset($signerSignatureImg) : null);
+            @endphp
+            @if($useMultiSigners)
+                <div class="mt-2">
+                    @include('components.document_signatories', ['signatoryData' => $documentSignatories, 'compact' => true, 'showDate' => false])
                 </div>
-            </div>
+            @else
+                <div class="prapa-sign-block-row">
+                    <div class="prapa-sign-spacer"></div>
+                    <div class="prapa-sign-inner">
+                        <div class="prapa-sign-img-wrap">
+                            @if($effSignerUrl)
+                                <img src="{{ $effSignerUrl }}" alt="ลายเซ็นผู้ลงนาม" style="max-height: 48px; object-fit: contain;">
+                            @endif
+                        </div>
+                        <div>( {{ $effSignerName ?: '..............................................' }} )</div>
+                        <div>{{ $effSignerPos ?: ('นายก' . ($org?->orgType?->name ?? '') . ($org?->org_name ?? '')) }}</div>
+                    </div>
+                </div>
+            @endif
             <div class="prapa-org-footer">
                 <div>กิจการประปา {{ $orgDisplayName }}</div>
                 <div>โทร {{ $orgPhoneStr }}</div>

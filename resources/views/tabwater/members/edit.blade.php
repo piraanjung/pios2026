@@ -3,6 +3,21 @@
 @section('title_page', 'แก้ไขข้อมูลมิเตอร์ประปา')
 
 @section('content')
+@php
+    $acceptanceDateThaiNumeric = '';
+    $acceptanceDateThaiFull = '-';
+    if (!empty($meter->acceptance_date)) {
+        try {
+            $accCarbon = \Carbon\Carbon::parse($meter->acceptance_date);
+            $beYear = (int) $accCarbon->format('Y') + 543;
+            $acceptanceDateThaiNumeric = $accCarbon->format('d/m/') . $beYear;
+            $acceptanceDateThaiFull = (int) $accCarbon->format('j') . ' ' . \App\Http\Controllers\Api\FunctionsController::fullThaiMonth($accCarbon->format('m')) . ' ' . $beYear;
+        } catch (\Throwable $e) {
+            $acceptanceDateThaiNumeric = (string) $meter->acceptance_date;
+            $acceptanceDateThaiFull = (string) $meter->acceptance_date;
+        }
+    }
+@endphp
 <div class="container-fluid py-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
@@ -32,7 +47,8 @@
                     <h5 class="fw-bold mb-1">{{ $meter->user->prefix }}{{ $meter->user->firstname }} {{ $meter->user->lastname }}</h5>
                     <p class="mb-0 small opacity-75">
                         <i class="fas fa-phone me-1"></i> {{ $meter->user->phone ?? '-' }} | 
-                        <i class="fas fa-home me-1"></i> ที่อยู่หลัก: {{ $meter->user->address ?? '-' }}
+                        <i class="fas fa-home me-1"></i> ที่อยู่หลัก: {{ $meter->user->address ?? '-' }} |
+                        <i class="fas fa-calendar-check me-1"></i> วันที่ติดตั้ง/อนุมัติมิเตอร์: {{ $acceptanceDateThaiFull }}
                     </p>
                 </div>
             </div>
@@ -83,16 +99,25 @@
                         </select>
                     </div>
 
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="form-label text-muted small fw-bold">เลขจดครั้งล่าสุด <span class="text-danger">*</span></label>
                         <input type="number" step="1" name="last_meter_recording" class="form-control bg-light border-0 py-2" value="{{ old('last_meter_recording', $meter->last_meter_recording) }}" required>
                     </div>
 
-                    <div class="col-md-6">
+                    <div class="col-md-4">
+                        <label class="form-label text-muted small fw-bold">วันที่ติดตั้ง/อนุมัติมิเตอร์ (พ.ศ.)</label>
+                        <input type="text" name="acceptance_date" id="acceptance_date" class="form-control bg-light border-0 py-2 thai-datepicker"
+                            value="{{ old('acceptance_date', $acceptanceDateThaiNumeric) }}"
+                            placeholder="วว/ดด/ปปปป (เช่น 16/11/2569)" autocomplete="off">
+                        <small class="text-muted">รูปแบบไทย: {{ $acceptanceDateThaiFull }}</small>
+                    </div>
+
+                    <div class="col-md-4">
                         <label class="form-label text-muted small fw-bold">สถานะการใช้งาน <span class="text-danger">*</span></label>
                         <select name="status" class="form-select bg-light border-0 py-2" required>
-                            <option value="active" {{ old('status', $meter->status) == 'active' ? 'selected' : '' }}>ใช้งานปกติ</option>
-                            <option value="inactive" {{ old('status', $meter->status) == 'inactive' ? 'selected' : '' }}>ระงับการใช้งาน</option>
+                            <option value="active" {{ old('status', $meter->status) == 'active' ? 'selected' : '' }}>ใช้งานปกติ (active)</option>
+                            <option value="inactive" {{ old('status', $meter->status) == 'inactive' ? 'selected' : '' }}>ระงับการใช้งาน (inactive)</option>
+                            <option value="deleted" {{ old('status', $meter->status) == 'deleted' ? 'selected' : '' }}>ยกเลิกการใช้งาน / เก็บประวัติ (deleted)</option>
                         </select>
                     </div>
 
@@ -116,21 +141,52 @@
         </div>
     </div>
 
-    <!-- ส่วนโซนอันตราย: สำหรับลบ/ยกเลิกมิเตอร์ -->
+    <!-- ส่วนโซนอันตราย: สำหรับยกเลิกมิเตอร์ (Soft Delete) -->
+    @if($meter->status === 'deleted')
+    <div class="card border-secondary shadow-sm rounded-4 bg-light">
+        <div class="card-body p-4 d-flex justify-content-between align-items-center">
+            <div>
+                <h6 class="fw-bold text-secondary mb-1"><i class="fas fa-archive me-1"></i> มิเตอร์นี้ถูกยกเลิกแล้ว (status: deleted)</h6>
+                <p class="text-muted small mb-0">ข้อมูลมิเตอร์และประวัติใบแจ้งหนี้/ใบเสร็จรับเงินยังคงถูกเก็บไว้ในฐานข้อมูลเพื่อการค้นหาย้อนหลัง</p>
+            </div>
+            <span class="badge bg-danger rounded-pill px-3 py-2">ยกเลิกแล้ว (deleted)</span>
+        </div>
+    </div>
+    @else
     <div class="card border-danger shadow-sm rounded-4 bg-danger-subtle">
         <div class="card-body p-4 d-flex justify-content-between align-items-center">
             <div>
-                <h6 class="fw-bold text-danger mb-1"><i class="fas fa-exclamation-triangle me-1"></i> ยกเลิก/ลบมิเตอร์รายการนี้</h6>
-                <p class="text-muted small mb-0">หากทำการลบ มิเตอร์เครื่องนี้จะถูกยกเลิกจากระบบทันที (หากผู้ใช้ไม่มีมิเตอร์อื่นเหลืออยู่ ระบบจะถอน Role สมาชิกให้อัตโนมัติ)</p>
+                <h6 class="fw-bold text-danger mb-1"><i class="fas fa-exclamation-triangle me-1"></i> ยกเลิกมิเตอร์รายการนี้</h6>
+                <p class="text-muted small mb-0">ระบบจะเปลี่ยนสถานะมิเตอร์ (tw_meter_infos) และบิลที่ยังไม่ชำระ (tw_invoice) เป็น <strong>deleted</strong> โดยไม่ลบแถวข้อมูล เพื่อให้สามารถค้นหาย้อนหลังและตรวจสอบประวัติใบเสร็จรับเงินเดิมได้ (หากไม่มีมิเตอร์ใช้งานอื่นเหลืออยู่ ระบบจะถอน Role สมาชิกให้อัตโนมัติ)</p>
             </div>
-            <form action="{{ route('tabwater.members.destroy', $meter->meter_id) }}" method="POST" onsubmit="return confirm('คุณแน่ใจหรือไม่ว่าต้องการลบและยกเลิกมิเตอร์เครื่องนี้?');">
+            <form action="{{ route('tabwater.members.destroy', $meter->meter_id) }}" method="POST" onsubmit="return confirm('คุณแน่ใจหรือไม่ว่าต้องการยกเลิกมิเตอร์เครื่องนี้? (ข้อมูลจะถูกเปลี่ยนสถานะเป็น deleted โดยไม่ลบออกจากฐานข้อมูล)');">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="btn btn-danger rounded-pill px-4 shadow-sm">
-                    <i class="fas fa-trash-alt me-1"></i> ลบมิเตอร์นี้
+                    <i class="fas fa-ban me-1"></i> ยกเลิกมิเตอร์นี้
                 </button>
             </form>
         </div>
     </div>
+    @endif
 </div>
+@endsection
+
+@section('script')
+    <link rel="stylesheet" href="{{ asset('js/bootstrap-datepicker/css/datepicker.css') }}">
+    <script type="text/javascript" src="{{ asset('js/bootstrap-datepicker/js/bootstrap-datepicker-thai.js') }}"></script>
+    <script type="text/javascript" src="{{ asset('js/bootstrap-datepicker/js/locales/bootstrap-datepicker.th.js') }}"></script>
+    <script>
+        $(document).ready(function () {
+            if ($.fn.datepicker) {
+                $('.thai-datepicker').datepicker({
+                    format: 'dd/mm/yyyy',
+                    todayBtn: true,
+                    language: 'th',
+                    thaiyear: true,
+                    autoclose: true
+                });
+            }
+        });
+    </script>
 @endsection

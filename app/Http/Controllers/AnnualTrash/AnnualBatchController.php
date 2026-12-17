@@ -56,52 +56,75 @@ class AnnualBatchController extends Controller
 
         DB::beginTransaction();
         try {
-            // 2. ดึงถังขยะที่ต้องเก็บเงิน (Active)
+            // 2. ดึงถังขยะที่ต้องเก็บเงิน (Active) และมีสมาชิกที่ยัง Active อยู่
             $activeBins = AnnualTrash::where('org_id_fk', $orgId)
                 ->where('is_active_for_annual_collection', true)
                 ->where('status', 'active')
-                ->with('user.user_group')
+                ->whereHas('user.annualTrashMember', function ($q) use ($orgId) {
+                    $q->where('org_id_fk', $orgId)->where('status', 'active');
+                })
+                ->with(['user.annualTrashMember'])
                 ->get();
 
             if ($activeBins->isEmpty()) {
-                return back()->with('error', "ไม่พบถังขยะที่เปิดใช้บริการรายปี");
+                return back()->with('error', "ไม่พบถังขยะที่เปิดใช้บริการรายปีของสมาชิกที่ยังใช้งานอยู่");
             }
+
+            $fiscalYearAd = (int) $targetFiscalYear > 2400 ? (int) $targetFiscalYear - 543 : (int) $targetFiscalYear;
+            $fiscalStart = \Carbon\Carbon::create($fiscalYearAd - 1, 10, 1)->startOfMonth();
 
             $count = 0;
             foreach ($activeBins as $bin) {
-                // 3. หาเรทราคา
-                $userGroupId = $bin->bin_type;
-
-                // เช็คความถูกต้อง (เผื่อ bin_type เป็น null)
+                $userGroupId = $bin->bin_type ?: $bin->user?->annualTrashMember?->user_group_id_fk;
                 if (empty($userGroupId)) {
-                    // อาจจะ log error หรือข้ามไป
                     continue;
                 }
-                // 2. วิ่งไปหาราคา (Logic เดิม แต่ตัวแปรต้นทางเปลี่ยน)
-                // หาเรทราคาที่ user_group ตรงกับ bin_type และ ตรงกับปีงบประมาณ
+
                 $rateCard = AnnualTrashPayratePerMonth::where('org_id_fk', $orgId)
                     ->where('kp_usergroup_idfk', $userGroupId)
+                    ->where('status', 'active')
+                    ->where('deleted', 0)
                     ->whereHas('budgetyear', function ($q) use ($targetFiscalYear) {
                         $q->where('budgetyear_name', $targetFiscalYear);
                     })
                     ->first();
 
-                // ถ้าไม่เจอราคา ให้ข้าม
-                if (!$rateCard) continue;
+                if (!$rateCard) {
+                    continue;
+                }
 
-                $annualFee = $rateCard->payrate_permonth * 12;
+                $memberSince = $bin->user?->annualTrashMember?->created_at
+                    ? \Carbon\Carbon::parse($bin->user->annualTrashMember->created_at)->startOfMonth()
+                    : $fiscalStart;
 
-                // 4. Create
-                AnnualTrashSubscription::create([
-                    'org_id_fk' => $orgId,
-                    'waste_bin_id' => $bin->id,
-                    'fiscal_year' => $targetFiscalYear,
-                    'payrate_permonth_id_fk' => $rateCard->id,
-                    'annual_fee' => $annualFee,
-                    'month_fee' => $rateCard->payrate_permonth,
-                    'total_paid_amt' => 0,
-                    'status' => 'pending',
-                ]);
+                $serviceMonths = 0;
+                for ($m = 0; $m < 12; $m++) {
+                    if ($fiscalStart->copy()->addMonths($m)->gte($memberSince)) {
+                        $serviceMonths++;
+                    }
+                }
+                if ($serviceMonths === 0) {
+                    $serviceMonths = 12;
+                }
+
+                $annualFee = (float) $rateCard->payrate_permonth * $serviceMonths;
+
+                // 4. Create (พร้อม user_id ที่เป็น NOT NULL)
+                AnnualTrashSubscription::firstOrCreate(
+                    [
+                        'org_id_fk' => $orgId,
+                        'waste_bin_id' => $bin->id,
+                        'fiscal_year' => $targetFiscalYear,
+                    ],
+                    [
+                        'user_id' => $bin->user_id,
+                        'payrate_permonth_id_fk' => $rateCard->id,
+                        'annual_fee' => $annualFee,
+                        'month_fee' => $rateCard->payrate_permonth,
+                        'total_paid_amt' => 0,
+                        'status' => 'pending',
+                    ]
+                );
                 $count++;
             }
 

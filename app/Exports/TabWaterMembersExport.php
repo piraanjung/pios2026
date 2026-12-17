@@ -23,38 +23,59 @@ class TabWaterMembersExport implements FromQuery, WithHeadings, WithMapping, Sho
 
     public function query() 
     { 
-        // โหลด Eager Loading ความสัมพันธ์เพิ่มเติมเพื่อลด N+1 Query Error
-        $query = User::query()->with([
-            'user_zone', 
-            'user_subzone', 
-            'usermeterinfos.meter_type',
-            'usermeterinfos.undertake_zone',
-            'usermeterinfos.undertake_subzone'
-        ]); 
+        $statusFilter = (string) ($this->request->status ?? '');
+        $search = trim((string) ($this->request->search ?? ''));
 
-        if (!empty($this->request->search)) { 
-            $search = $this->request->search; 
-            $query->where(function ($q) use ($search) { 
+        $meterStatusFilter = function ($m) use ($statusFilter, $search) {
+            if ($statusFilter === 'all') {
+                return;
+            }
+            if (in_array($statusFilter, ['active', 'inactive', 'deleted'], true)) {
+                $m->where('status', $statusFilter);
+            } elseif ($search === '') {
+                $m->where('status', '!=', 'deleted');
+            }
+        };
+
+        // โหลด Eager Loading ความสัมพันธ์เพิ่มเติมเพื่อลด N+1 Query Error
+        $query = User::query()
+            ->whereHas('usermeterinfos', $meterStatusFilter)
+            ->with([
+                'user_zone', 
+                'user_subzone', 
+                'usermeterinfos' => function ($m) use ($meterStatusFilter) {
+                    $meterStatusFilter($m);
+                    $m->with(['meter_type', 'undertake_zone', 'undertake_subzone']);
+                },
+            ]); 
+
+        if ($search !== '') { 
+            $query->where(function ($q) use ($search, $meterStatusFilter) { 
                 $q->where('firstname', 'like', "%{$search}%") 
                   ->orWhere('lastname', 'like', "%{$search}%") 
                   ->orWhere('phone', 'like', "%{$search}%") 
-                  ->orWhereHas('usermeterinfos', function ($m) use ($search) { 
-                      $m->where('meter_id', 'like', "%{$search}%")
-                        ->orWhereRaw("CONCAT('TW-', LPAD(COALESCE(org_id_fk, 1), 3, '0'), '-', LPAD(meter_id, 4, '0')) LIKE ?", ["%{$search}%"]); 
+                  ->orWhereHas('usermeterinfos', function ($m) use ($search, $meterStatusFilter) { 
+                      $meterStatusFilter($m);
+                      $m->where(function ($sub) use ($search) {
+                          $sub->where('meter_id', 'like', "%{$search}%")
+                              ->orWhereRaw("CONCAT('TW-', LPAD(COALESCE(org_id_fk, 1), 3, '0'), '-', LPAD(meter_id, 4, '0')) LIKE ?", ["%{$search}%"]); 
+                      });
                   }); 
             }); 
         } 
 
         if (!empty($this->request->undertake_zone_id)) { 
             $zoneId = $this->request->undertake_zone_id; 
-            $query->whereHas('usermeterinfos', function ($m) use ($zoneId) { 
+            $query->whereHas('usermeterinfos', function ($m) use ($zoneId, $meterStatusFilter) { 
+                $meterStatusFilter($m);
                 $m->where('undertake_zone_id', $zoneId); 
             }); 
         } 
 
         if (!empty($this->request->undertake_subzone_id)) { 
             $subzoneId = $this->request->undertake_subzone_id; 
-            $query->whereHas('usermeterinfos', function ($m) use ($subzoneId) { 
+            $query->whereHas('usermeterinfos', function ($m) use ($subzoneId, $meterStatusFilter) { 
+                $meterStatusFilter($m);
                 $m->where('undertake_subzone_id', $subzoneId); 
             }); 
         } 

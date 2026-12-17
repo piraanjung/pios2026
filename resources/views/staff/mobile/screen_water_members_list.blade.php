@@ -36,21 +36,8 @@
         <span id="lbl_global_printer_indicator" style="width: 12px; height: 12px; background: #dc3545; border-radius: 50%;"></span>
     </div>
 
-    <!-- ปุ่มถ่ายรูป OCR -->
-    <div class="mb-3 text-center">
-        {{-- <button type="button" class="btn btn-outline-primary btn-sm rounded-pill w-100 py-2 fw-bold" onclick="triggerMeterCamera()">
-            📷 ถ่ายรูปหน้าปัดมิเตอร์เพื่ออ่านตัวเลข (AI OCR)
-        </button> --}}
-        <input type="file" id="meterCameraInput" accept="image/*" capture="environment" class="d-none" onchange="handleImageCapture(event)">
-
-        <div id="cropContainer" class="d-none mt-2" style="max-height: 300px; overflow: hidden;">
-            <img id="imageToCrop" src="" style="max-width: 100%;">
-        </div>
-
-        <button type="button" id="btnProcessOcr" class="btn btn-sm btn-success rounded-pill w-100 mt-2 d-none" onclick="processCroppedOcrWithClientSide()">
-            🔍 อ่านตัวเลขจากพื้นที่ที่เลือก
-        </button>
-    </div>
+    <!-- Input Fallback สำหรับกล้องถ่ายรูปเมื่ออุปกรณ์ไม่รองรับ Live Stream -->
+    <input type="file" id="meterCameraInput" accept="image/*" capture="environment" class="d-none" onchange="handleImageCapture(event)">
 
     <!-- Search Box + ปุ่ม QR Code -->
     <div class="row g-2 mb-3">
@@ -121,6 +108,34 @@
                         </div>
                     </div>
 
+                    <div class="d-grid mb-3">
+                        <button type="button" id="btnOpenMeterOcr" onclick="openMeterOcrScanner()" class="btn btn-outline-primary rounded-pill fw-bold py-2 shadow-sm">
+                            📷 สแกนเลขมิเตอร์ (OCR) & ถ่ายรูปหลักฐาน
+                        </button>
+                    </div>
+
+                    <!-- พื้นที่แสดงตัวอย่างรูปหลักฐาน (~20 KB) และผลลัพธ์จาก OCR -->
+                    <div id="meterEvidencePreviewBox" class="meter-evidence-box d-none mb-3 text-start">
+                        <div class="d-flex align-items-center gap-2">
+                            <img id="meterEvidenceThumb" src="" alt="หลักฐานมิเตอร์" class="meter-evidence-thumb d-none">
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="d-flex align-items-center justify-content-between gap-1">
+                                    <span class="fw-bold small text-dark" id="meterEvidenceTitle">📸 รูปหลักฐานมิเตอร์</span>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill" id="meterEvidenceSizeBadge">~20 KB</span>
+                                </div>
+                                <div class="small text-muted mt-1" id="meterOcrResultNote">สามารถแก้ไขตัวเลขด้านล่างได้ก่อนบันทึก</div>
+                            </div>
+                        </div>
+                        <div class="d-flex gap-2 mt-2" id="meterEvidenceActions">
+                            <button type="button" onclick="openMeterOcrScanner()" class="btn btn-xs btn-outline-primary rounded-pill px-2 py-1 fw-bold" style="font-size: 11px;">
+                                🔄 ถ่ายใหม่
+                            </button>
+                            <button type="button" onclick="clearMeterEvidencePhoto()" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-1" style="font-size: 11px;">
+                                🗑️ ลบรูป
+                            </button>
+                        </div>
+                    </div>
+
                     <div class="d-flex justify-content-center gap-2 position-relative" id="meterDigitContainer">
                         <input type="number" pattern="[0-9]*" inputmode="numeric" maxlength="1"
                             class="form-control form-control-lg text-center fw-bold fs-3 meter-digit-input" id="digit1"
@@ -163,5 +178,53 @@
                 </div>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- Overlay กล้องสแกนเลขมิเตอร์ OCR พร้อมช่องอ่านแนวนอน -->
+<div id="meterOcrCameraOverlay" class="meter-ocr-overlay is-hidden">
+    <div class="meter-ocr-topbar">
+        <button type="button" class="btn btn-sm btn-dark bg-opacity-75 text-white rounded-pill px-3" onclick="closeMeterOcrScanner()">
+            ✕ ปิด
+        </button>
+        <span class="text-white fw-bold small">📷 อ่านเลขมิเตอร์ (OCR)</span>
+        <button type="button" id="btnToggleOcrTorch" class="btn btn-sm btn-warning rounded-pill px-3 is-hidden" onclick="toggleMeterOcrTorch()">
+            🔦 ไฟฉาย
+        </button>
+    </div>
+
+    <!-- โหมดกล้องสด (Live Stream + ช่องกรอบอ่าน) -->
+    <div id="meterOcrLiveStage" class="meter-ocr-stage">
+        <video id="meterOcrVideo" autoplay playsinline muted></video>
+        <div class="meter-ocr-guide-wrap">
+            <div class="meter-ocr-hint-badge">วางแถบตัวเลขมิเตอร์ให้อยู่ในช่องนี้</div>
+            <div id="meterOcrGuideBox" class="meter-ocr-guide-box">
+                <span class="ocr-corner tl"></span>
+                <span class="ocr-corner tr"></span>
+                <span class="ocr-corner bl"></span>
+                <span class="ocr-corner br"></span>
+            </div>
+            <div class="meter-ocr-subhint">รูปจะถูกย่อขนาด ~20 KB เพื่อเก็บเป็นหลักฐานอัตโนมัติ</div>
+        </div>
+    </div>
+
+    <!-- โหมด Fallback เมื่อใช้วิธีเลือกรูป/กล้องเครื่อง (จัดกรอบ Cropper) -->
+    <div id="meterOcrFallbackStage" class="meter-ocr-stage is-hidden p-3 flex-column justify-content-center">
+        <div class="text-white small text-center mb-2">ขยับกรอบให้อยู่ตรงแถบเลขมิเตอร์ แล้วกดอ่านเลข</div>
+        <div style="max-height: 62vh; width: 100%; overflow: hidden; border-radius: 12px; background: #111;">
+            <img id="imageToCrop" src="" style="max-width: 100%; display: block;">
+        </div>
+    </div>
+
+    <div class="meter-ocr-bottombar">
+        <button type="button" id="btnCaptureMeterOcr" class="btn btn-primary rounded-pill fw-bold px-4 py-2 shadow" onclick="captureAndReadMeterOcr()">
+            📸 กดถ่าย & อ่านเลข
+        </button>
+        <button type="button" id="btnProcessFallbackOcr" class="btn btn-success rounded-pill fw-bold px-4 py-2 shadow is-hidden" onclick="processCroppedOcrWithClientSide()">
+            🔍 อ่านเลขจากกรอบที่เลือก
+        </button>
+        <button type="button" id="btnSwitchFallbackCamera" class="btn btn-outline-light btn-sm rounded-pill px-3" onclick="triggerMeterCamera()">
+            📁 ถ่ายจากกล้องเครื่อง
+        </button>
     </div>
 </div>

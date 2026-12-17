@@ -130,6 +130,12 @@
         </small>
         {{ $invoices->onEachSide(1)->links('pagination::bootstrap-5') }}
     </div>
+
+    @if(!empty($documentSignatories['slots']))
+        <div class="mt-4 pt-2 border-top">
+            @include('components.document_signatories', ['signatoryData' => $documentSignatories])
+        </div>
+    @endif
 </div>
 @endsection
 

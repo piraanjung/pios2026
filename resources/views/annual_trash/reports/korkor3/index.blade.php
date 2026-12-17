@@ -1,66 +1,62 @@
 @extends('annual_trash.layout')
 
 @section('title_page', 'ทะเบียนคุมผู้ชำระค่าธรรมเนียม (กค.3)')
-@section('nav-current', 'ทะเบียนคุม กค.3')
+@section('nav-header', 'รายงาน')
+@section('nav-main', 'ทะเบียนคุม กค.3')
+@section('nav-current', 'ทะเบียนคุมผู้ชำระค่าธรรมเนียม (กค.3)')
+@section('page-topic', 'ทะเบียนคุมผู้ชำระค่าธรรมเนียม (กค.3)')
 
 @section('content')
-    <div class="container-fluid py-4">
+    <div class="container-fluid py-2">
         
         {{-- SECTION 1: Dashboard สรุปยอดเงิน --}}
-        <div class="row mb-4">
+        <div class="row g-3 mb-4 no-print">
             {{-- Card 1: จำนวนราย --}}
-            <div class="col-xl-3 col-sm-6 mb-xl-0 mb-4">
-                <div class="card">
-                    <div class="card-header p-3 pt-2">
-                        <div class="icon icon-lg icon-shape bg-gradient-dark shadow-dark text-center border-radius-xl mt-n4 position-absolute">
+            <div class="col-xl-3 col-sm-6">
+                <div class="card h-100">
+                    <div class="card-body p-3 d-flex justify-content-between align-items-center">
+                        <div>
+                            <p class="text-sm mb-1 text-secondary">ลูกหนี้ทั้งหมด</p>
+                            <h4 class="mb-0">{{ number_format($totalItems) }} ราย</h4>
+                            <span class="text-success text-xs font-weight-bolder">ปีงบ {{ $fiscalYear }}</span>
+                        </div>
+                        <div class="icon icon-lg icon-shape bg-gradient-dark shadow-dark text-center border-radius-xl">
                             <i class="fas fa-users opacity-10"></i>
                         </div>
-                        <div class="text-end pt-1">
-                            <p class="text-sm mb-0 text-capitalize">ลูกหนี้ทั้งหมด</p>
-                            <h4 class="mb-0">{{ number_format($totalItems) }} ราย</h4>
-                        </div>
-                    </div>
-                    <hr class="dark horizontal my-0">
-                    <div class="card-footer p-3">
-                        <p class="mb-0"><span class="text-success text-sm font-weight-bolder">ปีงบ {{ $fiscalYear }}</span></p>
                     </div>
                 </div>
             </div>
 
             {{-- Card 2: ยอดประเมินรวม --}}
-            <div class="col-xl-3 col-sm-6 mb-xl-0 mb-4">
-                <div class="card">
-                    <div class="card-header p-3 pt-2">
-                        <div class="icon icon-lg icon-shape bg-gradient-primary shadow-primary text-center border-radius-xl mt-n4 position-absolute">
+            <div class="col-xl-3 col-sm-6">
+                <div class="card h-100">
+                    <div class="card-body p-3 d-flex justify-content-between align-items-center">
+                        <div>
+                            <p class="text-sm mb-1 text-secondary">ยอดประเมินรวม</p>
+                            <h4 class="mb-0">{{ number_format($totalRevenue, 2) }} ฿</h4>
+                            <span class="text-xs text-secondary">เป้าหมายการจัดเก็บ</span>
+                        </div>
+                        <div class="icon icon-lg icon-shape bg-gradient-primary shadow-primary text-center border-radius-xl">
                             <i class="fas fa-money-bill-wave opacity-10"></i>
                         </div>
-                        <div class="text-end pt-1">
-                            <p class="text-sm mb-0 text-capitalize">ยอดประเมินรวม</p>
-                            <h4 class="mb-0">{{ number_format($totalRevenue, 2) }} ฿</h4>
-                        </div>
-                    </div>
-                    <hr class="dark horizontal my-0">
-                    <div class="card-footer p-3">
-                        <p class="mb-0 text-sm">เป้าหมายการจัดเก็บ</p>
                     </div>
                 </div>
             </div>
 
             {{-- Card 3: เก็บได้แล้ว --}}
-            <div class="col-xl-3 col-sm-6 mb-xl-0 mb-4">
-                <div class="card">
-                    <div class="card-header p-3 pt-2">
-                        <div class="icon icon-lg icon-shape bg-gradient-success shadow-success text-center border-radius-xl mt-n4 position-absolute">
-                            <i class="fas fa-hand-holding-usd opacity-10"></i>
+            <div class="col-xl-3 col-sm-6">
+                <div class="card h-100">
+                    <div class="card-body p-3">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <p class="text-sm mb-1 text-secondary">เก็บได้แล้ว</p>
+                                <h4 class="mb-0 text-success">{{ number_format($totalCollected, 2) }} ฿</h4>
+                            </div>
+                            <div class="icon icon-lg icon-shape bg-gradient-success shadow-success text-center border-radius-xl">
+                                <i class="fas fa-hand-holding-usd opacity-10"></i>
+                            </div>
                         </div>
-                        <div class="text-end pt-1">
-                            <p class="text-sm mb-0 text-capitalize">เก็บได้แล้ว</p>
-                            <h4 class="mb-0 text-success">{{ number_format($totalCollected, 2) }} ฿</h4>
-                        </div>
-                    </div>
-                    <hr class="dark horizontal my-0">
-                    <div class="card-footer p-3">
-                        <div class="progress mt-1" style="height: 6px;">
+                        <div class="progress mt-2" style="height: 6px;">
                             <div class="progress-bar bg-success" role="progressbar" style="width: {{ $collectionProgress }}%"></div>
                         </div>
                         <p class="mb-0 text-xs mt-1">ความคืบหน้า {{ number_format($collectionProgress, 1) }}%</p>
@@ -70,19 +66,16 @@
 
             {{-- Card 4: ค้างชำระ --}}
             <div class="col-xl-3 col-sm-6">
-                <div class="card">
-                    <div class="card-header p-3 pt-2">
-                        <div class="icon icon-lg icon-shape bg-gradient-danger shadow-danger text-center border-radius-xl mt-n4 position-absolute">
+                <div class="card h-100">
+                    <div class="card-body p-3 d-flex justify-content-between align-items-center">
+                        <div>
+                            <p class="text-sm mb-1 text-secondary">ค้างชำระ</p>
+                            <h4 class="mb-0 text-danger">{{ number_format($totalOutstanding, 2) }} ฿</h4>
+                            <span class="text-xs text-secondary">ที่ต้องติดตาม</span>
+                        </div>
+                        <div class="icon icon-lg icon-shape bg-gradient-danger shadow-danger text-center border-radius-xl">
                             <i class="fas fa-exclamation-circle opacity-10"></i>
                         </div>
-                        <div class="text-end pt-1">
-                            <p class="text-sm mb-0 text-capitalize">ค้างชำระ</p>
-                            <h4 class="mb-0 text-danger">{{ number_format($totalOutstanding, 2) }} ฿</h4>
-                        </div>
-                    </div>
-                    <hr class="dark horizontal my-0">
-                    <div class="card-footer p-3">
-                        <p class="mb-0 text-sm">ที่ต้องติดตาม</p>
                     </div>
                 </div>
             </div>
@@ -91,20 +84,27 @@
         {{-- SECTION 2: Filter & Table --}}
         <div class="card">
             <div class="card-header p-3 pb-0">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h6 class="mb-0 text-primary font-weight-bold">
-                        <i class="fas fa-book me-2"></i>ทะเบียนคุมผู้ชำระค่าธรรมเนียม (กค.3)
-                    </h6>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
-                        {{-- ปุ่ม Export (Placeholder) --}}
-                       <a href="{{ route('keptkayas.korkor3.export', request()->query()) }}" target="_blank" class="btn btn-outline-success btn-sm mb-0 me-1">
+                        <h6 class="mb-0 text-primary font-weight-bold">
+                            <i class="fas fa-book me-2"></i>ทะเบียนคุมผู้ชำระค่าธรรมเนียม (กค.3) ปีงบประมาณ {{ $fiscalYear }}
+                        </h6>
+                        @if(!empty($orgPrint['org_name']))
+                            <small class="text-secondary">{{ $orgPrint['org_name'] }}</small>
+                        @endif
+                    </div>
+                    <div class="d-flex gap-2 no-print">
+                        <a href="{{ route('keptkayas.korkor3.export', request()->query()) }}" target="_blank" class="btn btn-outline-success btn-sm mb-0">
                             <i class="fas fa-file-excel me-1"></i> Export Excel
                         </a>
+                        <button type="button" onclick="window.print()" class="btn btn-outline-dark btn-sm mb-0">
+                            <i class="fas fa-print me-1"></i> พิมพ์รายงาน
+                        </button>
                     </div>
                 </div>
                 
                 {{-- Form ค้นหา --}}
-                <form action="{{ route('keptkayas.korkor3.index') }}" method="GET">
+                <form action="{{ route('keptkayas.korkor3.index') }}" method="GET" class="no-print">
                     <div class="row bg-gray-100 border-radius-lg p-3 mx-0">
                         <div class="col-md-3">
                             <label class="form-label text-xs font-weight-bold">ค้นหา (ชื่อ / รหัสถัง)</label>
@@ -214,15 +214,14 @@
                                             <span class="badge badge-sm bg-gradient-danger">ค้างชำระ</span>
                                         @endif
                                     </td>
-                                    <td class="align-middle">
-                                        {{-- CRUD Action Buttons --}}
-                                        <a href="#" class="btn btn-link text-dark px-2 mb-0" data-bs-toggle="tooltip" title="แก้ไขข้อมูล">
-                                            <i class="fas fa-pencil-alt text-xs"></i>
-                                        </a>
+                                    <td class="align-middle no-print">
                                         @if($bin)
-                                        <a href="{{ route('keptkayas.annual_payments.index', ['search' => $bin->bin_code]) }}" class="btn btn-link text-primary px-2 mb-0" data-bs-toggle="tooltip" title="ไปหน้าชำระเงิน">
-                                            <i class="fas fa-coins text-xs"></i>
-                                        </a>
+                                            <a href="{{ route('keptkayas.waste_bins.edit', [$bin->user_id, $bin->id]) }}" class="btn btn-link text-dark px-2 mb-0" data-bs-toggle="tooltip" title="แก้ไขข้อมูลถัง">
+                                                <i class="fas fa-pencil-alt text-xs"></i>
+                                            </a>
+                                            <a href="{{ route('keptkayas.annual_payments.show', $item->id) }}" class="btn btn-link text-primary px-2 mb-0" data-bs-toggle="tooltip" title="ไปหน้าชำระเงิน">
+                                                <i class="fas fa-coins text-xs"></i>
+                                            </a>
                                         @endif
                                     </td>
                                 </tr>
@@ -241,9 +240,15 @@
                 </div>
 
                 {{-- Pagination --}}
-                <div class="d-flex justify-content-center mt-3">
+                <div class="d-flex justify-content-center mt-3 no-print">
                     {{ $registries->appends(request()->input())->links('pagination::bootstrap-5') }}
                 </div>
+
+                @if(!empty($documentSignatories['slots']))
+                    <div class="mt-4 pt-3 px-3 border-top">
+                        @include('components.document_signatories', ['signatoryData' => $documentSignatories])
+                    </div>
+                @endif
             </div>
         </div>
     </div>

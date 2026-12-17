@@ -14,18 +14,16 @@ class AnnualTrashMember extends Model
     use HasFactory;
 
     protected $table = 'annual_trash_members';
-    protected $fillable = 
-    [
+    protected $fillable = [
         'user_id',
         'member_number',
         'zone_id',
         'subzone_id',
         'user_group_id_fk',
+        'status',
         'recorder_id',
-        'org_id_fk', // ต้องมี column นี้ใน DB ตามที่คุยกัน
+        'org_id_fk',
     ];
-
-    protected $guarded = [];
 
     // Accessor แปลงเลขรันลำดับ 1, 2, 3... ให้เป็นรหัสฟอร์แมต AT00001
     public function getFormattedMemberNumberAttribute()

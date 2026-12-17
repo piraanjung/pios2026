@@ -270,7 +270,7 @@
                                 <tr>
                                     <td class="text-center">{{ $idx + 1 }}</td>
                                     <td class="text-center">{{ $inv->invoice_period->inv_p_name ?? $inv->inv_period_id_fk }}</td>
-                                    <td class="text-center">{{ $inv->inv_no ?: $inv->id }}</td>
+                                    <td class="text-center">{{ \App\Models\Tabwater\TwInvoice::formatInvoiceRef($inv) }}</td>
                                     <td class="text-end">{{ number_format($inv->water_used ?? 0) }}</td>
                                     <td class="text-end fw-bold">{{ number_format($inv->totalpaid ?? 0, 2) }}</td>
                                 </tr>
@@ -280,46 +280,8 @@
                         </tbody>
                     </table>
 
-                    <!-- ช่องลงนามตามสายการอนุมัติจริง + ช่างภาคสนาม (เว้นพื้นที่ว่างสำหรับเซ็นด้วยปากกาตอนสั่งพิมพ์) -->
-                    <div class="row g-3 text-center mt-4 pt-3">
-                        <div class="col-4">
-                            <div class="border rounded-3 p-3 h-100 d-flex flex-column justify-content-between">
-                                <div class="fw-bold small">ผู้ยื่นคำขอ / เจ้าหน้าที่ประปา</div>
-                                <div class="cut-sign-space">
-                                    <div class="cut-sign-line"></div>
-                                </div>
-                                <div>
-                                    <div class="small fw-bold">( {{ $requesterName }} )</div>
-                                    <div class="text-muted no-print" style="font-size:11px;">วันที่ {{ $cutmeter->created_at?->format('d/m/Y') }}</div>
-                                    <div class="text-muted print-only" style="font-size:11px;">วันที่ ......./......./.............</div>
-                                </div>
-                            </div>
-                        </div>
-                        @foreach($phaseApprovals as $step)
-                            <div class="col-4">
-                                <div class="border rounded-3 p-3 h-100 d-flex flex-column justify-content-between">
-                                    <div class="fw-bold small">{{ $step->step_name ?? ('ผู้อนุมัติขั้นที่ ' . $step->step_order) }}</div>
-                                    <div class="cut-sign-space">
-                                        @if($step->status === 'APPROVED')
-                                            <span class="badge bg-success-subtle text-success border border-success no-print mb-1" style="font-size:10px;">
-                                                ✓ อนุมัติออนไลน์แล้ว
-                                            </span>
-                                        @endif
-                                        <div class="cut-sign-line"></div>
-                                    </div>
-                                    <div>
-                                        <div class="small fw-bold">( {{ trim((optional($step->approver)->firstname ?? '') . ' ' . (optional($step->approver)->lastname ?? '')) ?: '........................................' }} )</div>
-                                        <div class="text-muted no-print" style="font-size:11px;">
-                                            {{ $step->action_at ? ('วันที่ ' . $step->action_at->format('d/m/Y H:i')) : 'วันที่ ....../....../......' }}
-                                        </div>
-                                        <div class="text-muted print-only" style="font-size:11px;">
-                                            วันที่ ......./......./.............
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
+                    <!-- ช่องลงนามตามสายการอนุมัติจริงขององค์กร -->
+                    @include('components.document_signatories', ['signatoryData' => $documentSignatories ?? [], 'boxed' => true])
                 </div>
             </div>
         </div>

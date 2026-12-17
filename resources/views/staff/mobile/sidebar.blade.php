@@ -61,7 +61,10 @@
         </div>
     </div>
 
-    <div class="sidebar-footer p-2 text-center">
+    <div class="sidebar-footer p-2 text-center d-flex flex-column gap-2">
+        <button type="button" id="btnOpenChangePin" onclick="startChangeStaffPinFlow()" class="btn btn-outline-light btn-sm w-100 rounded-pill fw-bold shadow-sm">
+            <i class="fa-solid fa-key me-1"></i> เปลี่ยนรหัส PIN
+        </button>
         <button type="button" id="btnLogout" class="btn btn-danger btn-sm w-100 rounded-pill fw-bold shadow-sm">
             <i class="fa-solid fa-right-from-bracket me-1"></i> ออกจากระบบ
         </button>

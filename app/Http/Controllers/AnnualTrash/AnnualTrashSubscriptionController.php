@@ -9,6 +9,8 @@ use App\Models\AnnualTrash\AnnualTrashSubscription;
 use App\Models\AnnualTrash\AnnualTrashPayment;
 use App\Models\AnnualTrash\AnnualTrashMember;
 use App\Models\User;
+use App\Services\DocumentSignatoryService;
+use App\Support\OrgPrintHelper;
 use App\Support\PromptPayQr;
 use Illuminate\Support\Collection;
 use Illuminate\Http\Request;
@@ -112,20 +114,24 @@ class AnnualTrashSubscriptionController extends Controller
         $currentFiscalYear = AnnualTrashSubscription::calculateFiscalYear();
         $fiscalYear = $request->input('fy', $currentFiscalYear);
 
-        // ดึงใบแจ้งหนี้ที่มียอดค้างชำระ (pending หรือ partially_paid)
+        // ดึงใบแจ้งหนี้ที่มียอดค้างชำระ (pending หรือ partially_paid) และผูกอยู่กับถังขยะจริง
         $invoices = AnnualTrashSubscription::where('org_id_fk', $orgId)
-        ->whereHas('user', fn($query) => $query->where('org_id_fk', $orgId))
-        ->where('fiscal_year', $fiscalYear)
-        ->whereIn('status', ['pending', 'partially_paid'])
-        ->with(['AnnualTrash.user.annualTrashMember.userGroup', 'AnnualTrash.user.user_zone'])
-        ->get();
+            ->whereNotNull('waste_bin_id')
+            ->whereHas('AnnualTrash', fn($binQuery) => $binQuery->where('org_id_fk', $orgId))
+            ->whereHas('user', fn($query) => $query->where('org_id_fk', $orgId))
+            ->where('fiscal_year', $fiscalYear)
+            ->whereIn('status', ['pending', 'partially_paid'])
+            ->with(['AnnualTrash.user.annualTrashMember.userGroup', 'AnnualTrash.user.user_zone'])
+            ->get();
 
         // จัดกลุ่มใบแจ้งหนี้ตาม User
         $invoicesByUser = $invoices->groupBy(function ($item) {
-            return $item->AnnualTrash->user_id ?? 0;
-        });
+            return $item->AnnualTrash->user_id ?? $item->user_id ?? 0;
+        })->filter(fn($group, $userId) => (int) $userId > 0);
 
-        return view('annual_trash.payments.invoice', compact('invoicesByUser', 'fiscalYear'));
+        $availableFiscalYears = collect(range($currentFiscalYear - 2, $currentFiscalYear + 1));
+
+        return view('annual_trash.payments.invoice', compact('invoicesByUser', 'fiscalYear', 'availableFiscalYears'));
     }
 
     /**
@@ -140,13 +146,16 @@ class AnnualTrashSubscriptionController extends Controller
             'invoice_ids.required' => 'กรุณาเลือกใบแจ้งหนี้ที่ต้องการพิมพ์อย่างน้อย 1 รายการ',
         ]);
 
-        $orgId = getAuthOrgId();
+        $orgId = (int) getAuthOrgId();
         $orgInfos = Organization::getOrgName($orgId);
+        $orgPrint = OrgPrintHelper::resolve($orgId);
 
         $invoices = AnnualTrashSubscription::whereIn('id', $request->invoice_ids)
             ->where('org_id_fk', $orgId)
+            ->whereNotNull('waste_bin_id')
+            ->whereHas('AnnualTrash', fn($binQuery) => $binQuery->where('org_id_fk', $orgId))
             ->whereHas('user', fn($query) => $query->where('org_id_fk', $orgId))
-            ->with(['AnnualTrash.user.annualTrashMember.userGroup', 'AnnualTrash.user.user_zone'])
+            ->with(['AnnualTrash.user.annualTrashMember.userGroup', 'AnnualTrash.kpUserGroup', 'AnnualTrash.user.user_zone'])
             ->get();
 
         if ($invoices->isEmpty()) {
@@ -154,10 +163,13 @@ class AnnualTrashSubscriptionController extends Controller
         }
 
         $invoicesByUser = $invoices->groupBy(function ($item) {
-            return $item->AnnualTrash->user_id;
+            return $item->AnnualTrash->user_id ?? $item->user_id;
         });
 
-        return view('annual_trash.payments.print_invoices', compact('invoicesByUser', 'orgInfos'));
+        $docSigService = new DocumentSignatoryService();
+        $documentSignatories = $docSigService->resolveDocumentSignatories($orgId, 'annual_trash_invoice');
+
+        return view('annual_trash.payments.print_invoices', compact('invoicesByUser', 'orgInfos', 'orgPrint', 'documentSignatories'));
     }
 
     public function show(AnnualTrashSubscription $wasteBinSubscription)
@@ -236,7 +248,7 @@ class AnnualTrashSubscriptionController extends Controller
             ->with('success', 'สร้างรายการค่าธรรมเนียมเรียบร้อยแล้ว');
     }
 
-    public function createSubscriptionForBin(AnnualTrash $bin)
+    public function createSubscriptionForBin(Request $request, AnnualTrash $bin)
     {
         $orgId = (int) getAuthOrgId();
         abort_unless((int) $bin->org_id_fk === $orgId, 404);
@@ -245,7 +257,11 @@ class AnnualTrashSubscriptionController extends Controller
             ->where('user_id', $bin->user_id)
             ->where('status', 'active')
             ->firstOrFail();
-        $fiscalYear = AnnualTrashSubscription::calculateFiscalYear();
+        $currentFiscalYear = AnnualTrashSubscription::calculateFiscalYear();
+        $fiscalYear = (int) $request->input('fy', $currentFiscalYear);
+        if ($fiscalYear < 2400 || $fiscalYear > 2700) {
+            $fiscalYear = $currentFiscalYear;
+        }
 
         $subscription = AnnualTrashSubscription::where('org_id_fk', $orgId)
             ->where('waste_bin_id', $bin->id)
@@ -257,9 +273,11 @@ class AnnualTrashSubscriptionController extends Controller
                 ->with('success', 'ถังนี้มีรายการชำระของปีงบประมาณนี้แล้ว');
         }
 
+        $userGroupId = $bin->bin_type ?: $member->user_group_id_fk;
         $payrate = \App\Models\AnnualTrash\AnnualTrashPayratePerMonth::where('org_id_fk', $orgId)
-            ->where('kp_usergroup_idfk', $member->user_group_id_fk)
+            ->where('kp_usergroup_idfk', $userGroupId)
             ->where('status', 'active')
+            ->where('deleted', 0)
             ->whereHas('budgetyear', fn($query) => $query->where('budgetyear_name', $fiscalYear))
             ->first();
 
@@ -271,6 +289,20 @@ class AnnualTrashSubscriptionController extends Controller
         DB::transaction(function () use ($bin, $member, $payrate, $orgId, $fiscalYear) {
             $bin->update(['is_active_for_annual_collection' => true]);
 
+            $startOfFiscalYear = $this->fiscalYearStart($fiscalYear);
+            $memberSince = $member->created_at
+                ? Carbon::parse($member->created_at)->startOfMonth()
+                : $startOfFiscalYear;
+            $serviceMonths = 0;
+            for ($m = 0; $m < 12; $m++) {
+                if ($startOfFiscalYear->copy()->addMonths($m)->gte($memberSince)) {
+                    $serviceMonths++;
+                }
+            }
+            if ($serviceMonths === 0) {
+                $serviceMonths = 12;
+            }
+
             AnnualTrashSubscription::firstOrCreate(
                 [
                     'org_id_fk' => $orgId,
@@ -281,7 +313,7 @@ class AnnualTrashSubscriptionController extends Controller
                     'user_id' => $member->user_id,
                     'payrate_permonth_id_fk' => $payrate->id,
                     'month_fee' => $payrate->payrate_permonth,
-                    'annual_fee' => (float) $payrate->payrate_permonth * 12,
+                    'annual_fee' => (float) $payrate->payrate_permonth * $serviceMonths,
                     'total_paid_amt' => 0,
                     'status' => 'pending',
                 ]
@@ -352,6 +384,37 @@ class AnnualTrashSubscriptionController extends Controller
             . str_pad((string) $allPayments->first()->id, 6, '0', STR_PAD_LEFT);
         $staff = $allPayments->first()->staff;
         $orgInfos = Organization::getOrgName($orgId);
+        $docSigService = new DocumentSignatoryService();
+        $staffName = $docSigService->formatUserName($staff);
+        $documentSignatories = $docSigService->resolveDocumentSignatories($orgId, 'annual_trash_receipt', [
+            'requester' => [
+                'name' => $staffName,
+                'position' => '',
+                'signature_img' => $staff?->signature_img ?? null,
+                'date_text' => $docSigService->formatThaiShortDate($paymentDate),
+            ],
+            'show_requester_signature' => true,
+            'fallback_slots' => [
+                [
+                    'type' => 'fallback',
+                    'label' => 'ผู้ชำระเงิน',
+                    'name' => '',
+                    'position' => '',
+                    'signature_url' => null,
+                    'status' => null,
+                    'date_text' => null,
+                ],
+                [
+                    'type' => 'fallback',
+                    'label' => 'เจ้าหน้าที่ผู้รับเงิน',
+                    'name' => $staffName,
+                    'position' => '',
+                    'signature_url' => $docSigService->resolveSignatureUrl($staff?->signature_img ?? null),
+                    'status' => null,
+                    'date_text' => null,
+                ],
+            ],
+        ]);
         $receiptSheets = $receipts->values()->map(function ($receipt, $index) use ($receiptCode) {
             return [
                 'receipt_code' => $receiptCode . '-' . str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT),
@@ -366,7 +429,8 @@ class AnnualTrashSubscriptionController extends Controller
             'paymentDate',
             'staff',
             'orgInfos',
-            'fiscalYear'
+            'fiscalYear',
+            'documentSignatories'
         ));
     }
 
@@ -375,6 +439,8 @@ class AnnualTrashSubscriptionController extends Controller
         $orgId = (int) getAuthOrgId();
         $query = AnnualTrashSubscription::where('org_id_fk', $orgId)
             ->where('total_paid_amt', '>', 0)
+            ->whereNotNull('waste_bin_id')
+            ->whereHas('AnnualTrash', fn($binQuery) => $binQuery->where('org_id_fk', $orgId))
             ->with(['AnnualTrash.user.user_zone', 'payments']);
 
         $searchOptions = (clone $query)->get()->unique('waste_bin_id')->values();
@@ -388,11 +454,14 @@ class AnnualTrashSubscriptionController extends Controller
         }
 
         $orgInfos = Organization::getOrgName($orgId);
+        $docSigService = new DocumentSignatoryService();
+        $documentSignatories = $docSigService->resolveDocumentSignatories($orgId, 'annual_trash_receipt');
 
         return view('annual_trash.payments.history', compact(
             'searchOptions',
             'selectedSubscriptions',
-            'orgInfos'
+            'orgInfos',
+            'documentSignatories'
         ));
     }
 

@@ -72,23 +72,27 @@
     <?php $count =   1;?>
     @foreach ($print_infos as $item)
         <div class="invoice-container">
+            @php
+                $billOrgLogo = !empty($org?->org_logo_img) ? asset('logo/' . $org->org_logo_img) : asset('logo/ko_envsogo.png');
+                $billOrgName = trim(($org?->orgType?->name ?? '') . ($org?->org_name ?? ''));
+            @endphp
             <div class="invoice-header">
-                <img src="{{asset('/logo/khampom.png')}}" alt="Logo" class="logo">
+                <img src="{{ $billOrgLogo }}" alt="Logo" class="logo" onerror="this.style.display='none'">
                 <div class="text-center">
-                    <div class="fw-bold text-bold">{{$org->org_type_name . $org->org_name}}</div>
-                    <div>กิจการประปา</div>
-                    <div>{{$org->org_address}}</div>
+                    <div class="fw-bold text-bold">{{ $billOrgName }}</div>
+                    <div>{{ $org?->org_dept_name ?? 'กิจการประปา' }}</div>
+                    <div>{{ $org?->org_address ?? '' }}</div>
                     <div>
-                        ต.{{$org->tambons->tambon_name}}
-                        อ.{{$org->districts->district_name}}
-                        จ.{{$org->provinces->province_name}}
-                        {{$org->org_zipcode}}
+                        ต.{{ $org?->tambons?->tambon_name ?? '-' }}
+                        อ.{{ $org?->districts?->district_name ?? '-' }}
+                        จ.{{ $org?->provinces?->province_name ?? '-' }}
+                        {{ $org?->org_zipcode ?? '' }}
                     </div>
                 </div>
                 <div class="text-end">
 
                     <div class="fw-bold">ใบแจ้งหนี้</div>
-                    <div>เลขที่: {{$item['meter_id']}}</div>
+                    <div>เลขใบแจ้งหนี้: {{ $item['invoice_ref'] ?? $item['inv_id'] ?? '-' }}</div>
                     <div>วันที่: {{$item['created_at']}}</div>
                 </div>
             </div>
@@ -135,7 +139,7 @@
                 <div class="col-9 text-right" style="border-right: 1px solid black">ค่ารักษามิเตอร์</div>
                 <div class="col-3">
                     <div class="fw-bold text-right">
-                        <div>10.00 บาท
+                        <div>{{ number_format((float) ($item['reserve_meter'] ?? 0), 2) }} บาท
                         </div>
                     </div>
                 </div>
@@ -158,7 +162,7 @@
                     <div class="row">
                         @foreach ($item['owe_infos'] as $owe)
                             <div class="col-6">
-                                {{$owe['inv_period']}} ( {{$owe['totalpaid']}}.00 บาท)
+                                {{ $owe['inv_period'] }}@if(!empty($owe['invoice_ref'])) ({{ $owe['invoice_ref'] }})@endif ({{ $owe['totalpaid'] }}.00 บาท)
                             </div>
                             @php
                                 $sum_owe_totalpaid += $owe['totalpaid'];

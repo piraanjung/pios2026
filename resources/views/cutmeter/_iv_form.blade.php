@@ -90,20 +90,16 @@ if ($cutmeteriInfos['cutmeter_status'] == 'cutmeter'){
                                                 $status = "ชำระแล้ว";
                                             }
                                         ?>
-                                        <td>{{ $history['id'] }}</td>
+                                        <td>{{ \App\Models\Tabwater\TwInvoice::formatInvoiceRef((object) $history) }}</td>
                                         <td>{{ $history['invoice_period']['inv_period_name'] }}</td>
                                         <td>{{ $status }}</td>
                                         <td>{{ $history['currentmeter'] }}</td>
                                         <td>{{ $history['lastmeter'] }}</td>
                                         <?php
-                                            $history_diff = $history['currentmeter'] - $history['lastmeter'];
-                                            $history_diff_plus = $history_diff == 0 ? 10 : $history_diff*8;
-                                            $history_status = $history['status'] =='owe' ? '(ค้าง)' : '';
-                                            $oweSum += $history_diff * 8;
-                                            if($history_diff == 0){
-                                                $oweSum += 10;
-                                                $history_diff_plus = 10;
-                                            }
+                                            $history_diff = isset($history['water_used']) ? (float) $history['water_used'] : ($history['currentmeter'] - $history['lastmeter']);
+                                            $history_diff_plus = isset($history['totalpaid']) ? (float) $history['totalpaid'] : (((float) ($history['paid'] ?? 0)) + ((float) ($history['reserve_meter'] ?? 0)));
+                                            $history_status = $history['status'] == 'owe' ? '(ค้าง)' : '';
+                                            $oweSum += $history_diff_plus;
                                         ?>
                                         <td>{{ $history_diff }}</td>
                                         <td class="text-center td_history">

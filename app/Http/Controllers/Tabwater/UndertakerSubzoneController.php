@@ -242,21 +242,23 @@ class UndertakerSubzoneController extends Controller
             $subzoneId = $item->subzone_id;
 
             if ($serviceType === 'water') {
-                // 💧 1. Query นับจำนวนสมาชิก/มิเตอร์จาก TwMeterInfos
-                $item->members = TwMeterInfos::where('undertake_subzone_id', $subzoneId)->count();
+                // 💧 1. Query นับจำนวนสมาชิก/มิเตอร์จาก TwMeterInfos (ไม่รวมมิเตอร์ที่ยกเลิกแล้ว)
+                $item->members = TwMeterInfos::where('undertake_subzone_id', $subzoneId)
+                    ->where('status', '!=', 'deleted')
+                    ->count();
 
                 // 💧 2. Query นับสถานะใบแจ้งหนี้จาก TwInvoice
                 // กรอง subzone ผ่านความสัมพันธ์ tw_meter_infos (หรือ undertake_subzone_id)
                 $item->members_status_init = TwInvoice::whereHas('tw_meter_infos', function ($q) use ($subzoneId) {
-                    $q->where('undertake_subzone_id', $subzoneId);
+                    $q->where('undertake_subzone_id', $subzoneId)->where('status', '!=', 'deleted');
                 })->where('status', 'init')->count();
 
                 $item->members_status_invoice = TwInvoice::whereHas('tw_meter_infos', function ($q) use ($subzoneId) {
-                    $q->where('undertake_subzone_id', $subzoneId);
+                    $q->where('undertake_subzone_id', $subzoneId)->where('status', '!=', 'deleted');
                 })->where('status', 'invoice')->count();
 
                 $item->members_status_paid = TwInvoice::whereHas('tw_meter_infos', function ($q) use ($subzoneId) {
-                    $q->where('undertake_subzone_id', $subzoneId);
+                    $q->where('undertake_subzone_id', $subzoneId)->where('status', '!=', 'deleted');
                 })->where('status', 'paid')->count();
             } else if ($serviceType === 'recycle_trash') {
                 // ♻️ Query สมาชิกจากตารางธนาคารขยะรีไซเคิล

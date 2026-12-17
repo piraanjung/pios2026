@@ -62,10 +62,10 @@
                                     <div class="input-group input-group-outline">
                                         {{-- <input type="text" class="form-control fw-bold text-primary @error('bin_code') is-invalid @enderror"
                                             id="bin_code" readonly name="bin_code" value="{{ $bin_code }}"> --}}
-                                            <select name="bin_code" id="bin_code" class="form-control fw-bold text-primary @error('bin_code') is-invalid @enderror">
-                                                <option>เลือก...</option>
+                                            <select name="bin_code" id="bin_code" class="form-select fw-bold text-primary @error('bin_code') is-invalid @enderror">
+                                                <option value="">-- เลือกจากสต็อก หรือเว้นว่างให้สร้างอัตโนมัติ --</option>
                                                 @foreach ($active_bins as $bin)
-                                                    <option value="{{ $bin->bin_code }}">{{ $bin->bin_code }}</option>
+                                                    <option value="{{ $bin->bin_code }}" {{ old('bin_code') == $bin->bin_code ? 'selected' : '' }}>{{ $bin->bin_code }}</option>
                                                 @endforeach
                                             </select>
                                     </div>

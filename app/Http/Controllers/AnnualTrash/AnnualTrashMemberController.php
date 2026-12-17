@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\AnnualTrash;
 
 use App\Http\Controllers\Controller;
+use App\Models\AnnualTrash\AnnualTrash;
 use App\Models\AnnualTrash\AnnualTrashMember;
+use App\Models\AnnualTrash\AnnualTrashSubscription;
 use App\Models\KeptKaya\KpUserGroup;
 use App\Models\Admin\Zone;
 use App\Models\User;
@@ -19,7 +21,7 @@ class AnnualTrashMemberController extends Controller
     public function index(Request $request)
     {
         $orgId = getAuthOrgId();
-        $query = AnnualTrashMember::with(['user', 'zone', 'userGroup'])
+        $query = AnnualTrashMember::with(['user.AnnualTrashs', 'zone', 'userGroup'])
             ->where('org_id_fk', $orgId);
 
         if ($request->filled('search')) {
@@ -168,8 +170,35 @@ class AnnualTrashMemberController extends Controller
         $orgId = getAuthOrgId();
         $member = AnnualTrashMember::where('org_id_fk', $orgId)->findOrFail($id);
 
-        DB::transaction(function () use ($member) {
+        $hasPaidSubscriptions = AnnualTrashSubscription::where('org_id_fk', $orgId)
+            ->where('user_id', $member->user_id)
+            ->where('total_paid_amt', '>', 0)
+            ->exists();
+
+        if ($hasPaidSubscriptions) {
+            DB::transaction(function () use ($member, $orgId) {
+                $member->update(['status' => 'inactive']);
+                AnnualTrash::where('org_id_fk', $orgId)
+                    ->where('user_id', $member->user_id)
+                    ->update(['is_active_for_annual_collection' => false, 'status' => 'inactive']);
+            });
+
+            return redirect()->route('keptkayas.annual-members.index')
+                ->with('success', 'สมาชิกนี้มีประวัติการชำระเงินแล้ว ระบบจึงเปลี่ยนสถานะเป็นระงับการใช้งาน (Inactive) แทนการลบถาวร');
+        }
+
+        DB::transaction(function () use ($member, $orgId) {
             $user = $member->user;
+
+            AnnualTrashSubscription::where('org_id_fk', $orgId)
+                ->where('user_id', $member->user_id)
+                ->where('total_paid_amt', '<=', 0)
+                ->delete();
+
+            AnnualTrash::where('org_id_fk', $orgId)
+                ->where('user_id', $member->user_id)
+                ->update(['is_active_for_annual_collection' => false, 'status' => 'inactive']);
+
             $member->delete();
 
             // ถ้าไม่มีบัญชีขยะรายปีเหลืออยู่อีก ให้ถอน Role ออก

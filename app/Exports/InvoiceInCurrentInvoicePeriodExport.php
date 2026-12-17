@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Models\Tabwater\InvoicePeriod;
 use App\Models\Tabwater\TwInvoice as Invoice;
 use App\Models\Tabwater\TwMeterInfos as UserMerterInfo;
 use Illuminate\Contracts\View\View;
@@ -19,15 +20,20 @@ class InvoiceInCurrentInvoicePeriodExport implements FromView
     public function view(): View
     {
         $current_inv_period = $this->invoice_period;
+        $period = InvoicePeriod::with('budgetyear:id,budgetyear_name')->find($current_inv_period);
+
         $umfs = UserMerterInfo::where('undertake_subzone_id', $this->subzone_id)
+        ->where('status', '!=', 'deleted')
         ->with([
-            'invoice_currrent_inv_period' => function($q) use($current_inv_period){
-                return $q->select('inv_no', 'meter_id_fk', 'lastmeter', 'currentmeter', 'inv_period_id_fk', 'water_used', 'paid', 'totalpaid')
+            'tw_invoices' => function($q) use($current_inv_period){
+                return $q->select('id', 'inv_no', 'org_id_fk', 'meter_id_fk', 'lastmeter', 'currentmeter', 'inv_period_id_fk', 'water_used', 'paid', 'reserve_meter', 'vat', 'totalpaid')
+                ->where('status', '!=', 'deleted')
                 ->where('inv_period_id_fk', $current_inv_period);
             },
-            'invoice_currrent_inv_period.invoice_period' => function($q){
-                return $q->select('id', 'inv_p_name');
+            'tw_invoices.invoice_period' => function($q){
+                return $q->select('id', 'inv_p_name', 'budgetyear_id');
             },
+            'tw_invoices.invoice_period.budgetyear:id,budgetyear_name',
             'user' =>  function($q){
                 return $q->select('id','prefix', 'firstname', 'lastname');
             },
@@ -49,10 +55,11 @@ class InvoiceInCurrentInvoicePeriodExport implements FromView
          'submeter_name', 'factory_no', 'meter_address']);
 
          $umfsFilter = collect($umfs)->filter(function($v){
-            return collect($v->invoice_currrent_inv_period)->isNotEmpty();
+            return collect($v->tw_invoices)->isNotEmpty();
         })->values();
         return view('exports.invoices_in_curr_inv_period', [
-            'umfs' => $umfsFilter
+            'umfs' => $umfsFilter,
+            'period' => $period,
         ]);
     }
 }

@@ -120,22 +120,33 @@ class StaffMobileController extends Controller
         $umf = UserMerterInfo::where('meter_id', $request->get('meter_id'))->get()->first();
 
                     $inv_owes = Invoice::where('meter_id_fk', $request->get('meter_id'))
-                        ->with('invoice_period')
+                        ->with('invoice_period.budgetyear')
                         ->where('status', 'owe')->get();
             $owe_infos = [];
             foreach($inv_owes as $owe){
-                $a = explode('-',$owe->invoice_period->inv_p_name);
-                $thaiMonthStr = FunctionsController::fullThaiMonth($a[0]);
+                $pName = trim((string) ($owe->invoice_period?->inv_p_name ?? ''));
+                if (str_contains($pName, '-')) {
+                    $a = explode('-', $pName, 2);
+                    $owePeriodDisplay = FunctionsController::fullThaiMonth($a[0]) . ' ' . trim((string) ($a[1] ?? ''));
+                } else {
+                    $owePeriodDisplay = $pName !== '' ? $pName : '-';
+                }
                 array_push($owe_infos,[
-                    'inv_id' => $owe->inv_id,
-                    'inv_period' => $thaiMonthStr." ".$a[1],
+                    'inv_id' => $owe->id,
+                    'invoice_ref' => Invoice::formatInvoiceRef($owe),
+                    'inv_period' => $owePeriodDisplay,
                     'totalpaid' => $owe->totalpaid
                 ]);
             } 
 
          $currentPeriod = InvoicePeriod::where('status', 'active')->get()->first();
-            $a = explode('-',$currentPeriod->inv_p_name);
-            $thaiMonthStr = FunctionsController::fullThaiMonth($a[0]);
+            $currPName = trim((string) ($currentPeriod?->inv_p_name ?? ''));
+            if (str_contains($currPName, '-')) {
+                $a = explode('-', $currPName, 2);
+                $currPeriodDisplay = FunctionsController::fullThaiMonth($a[0]) . ' ' . trim((string) ($a[1] ?? ''));
+            } else {
+                $currPeriodDisplay = $currPName !== '' ? $currPName : '-';
+            }
             if(!isset($umf->invoice[0]->created_at)){
                 return $umf;
             }
@@ -154,7 +165,8 @@ class StaffMobileController extends Controller
                 'org_dept_name' => $org['org_dept_name'],
                 'org_dept_phone' => $org['org_dept_phone'],
                 'meter_id' => $request->get('meter_id'),
-                'inv_id' =>$umf->invoice[0]->inv_id,
+                'inv_id' => $umf->invoice[0]->id,
+                'invoice_ref' => Invoice::formatInvoiceRef($umf->invoice[0]),
                 'meternumber' => $umf->meternumber,
                 'factory_no' => $umf->factory_no,
                 'submeter_name' => $umf->submeter_name,
@@ -170,7 +182,7 @@ class StaffMobileController extends Controller
                 'vat' =>  $umf->invoice[0]->vat,
                 'reserve_meter' =>  $umf->invoice[0]->reserve_meter,
                 'totalpaid' =>  $umf->invoice[0]->totalpaid,
-                'period' => $thaiMonthStr." ".$a[1],
+                'period' => $currPeriodDisplay,
                 'created_at' => $thai_created_date,
                 'expired_date' => $thai_expired_date,
                 'owe_infos' => $owe_infos,

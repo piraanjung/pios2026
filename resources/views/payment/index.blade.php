@@ -740,10 +740,16 @@ tr.selected td {
 
         function createQrCode(data) {
             $('#qrcode').empty();
+            const billerId = @json(preg_replace('/\D+/', '', (string) ($orgInfos['payment_qr_id'] ?? '')));
+            if (!billerId) {
+                $('#qrcode_text').val('');
+                $('#qrcode').html(`<div class="text-muted small mt-2">ยังไม่ได้ตั้งค่า Payment QR / Biller ID ขององค์กร</div><div class="mt-2 font-weight-bold">ยอด: ${formatNumber(data.totalpaidsum)} บาท</div>`);
+                return;
+            }
             let amount = data.totalpaidsum.toFixed(2);
             
             // สร้าง QR Code (Text)
-            let qrcode_text = `|099400035262000\n${data.meter_id}\n\n${(amount * 100).toFixed(0)}`;
+            let qrcode_text = `|${billerId}\n${data.meter_id}\n\n${(amount * 100).toFixed(0)}`;
             $('#qrcode_text').val(qrcode_text);
             
             // Render QR Code Image

@@ -298,12 +298,12 @@ $c2 = 1;
         <div class="col-6">
             <!-- <div class="right" style="position: absolute; z-index: 9999;top:0;margin-left:0%"> -->
                 <div>
-                                @include('payment._rc_right_ref_form', ['page' => 1, 'invoicesPaidForPrint' => $invoicesPaidForPrint])
+                                @include('payment._rc_right_ref_form', ['page' => 1, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null])
             </div>
         </div>
         <div class="col-6">
             <div class="right">
-                @include('payment._rc_right_ref_form', ['page' => 2, 'invoicesPaidForPrint' => $invoicesPaidForPrint])
+                @include('payment._rc_right_ref_form', ['page' => 2, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null])
             </div>
         </div>
         @if (collect($arr)->count() > $count++)

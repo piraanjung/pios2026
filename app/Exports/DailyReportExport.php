@@ -103,11 +103,12 @@ class DailyReportExport implements FromView
         ];
 
         $relations = [
-            'invoice_period:id,inv_p_name',
+            'invoice_period:id,inv_p_name,budgetyear_id',
+            'invoice_period.budgetyear:id,budgetyear_name',
             'tw_meter_infos' => function ($query) use ($orgId) {
+                // คงข้อมูลใบเสร็จย้อนหลังแม้ภายหลังมิเตอร์จะถูก inactive หรือ deleted
                 return $query->select('meter_id', 'org_id_fk', 'user_id', 'undertake_zone_id', 'undertake_subzone_id', 'status')
-                    ->where('org_id_fk', $orgId)
-                    ->where('status', 'active');
+                    ->where('org_id_fk', $orgId);
             },
             'tw_meter_infos.user.user_zone',
             'tw_meter_infos.user.user_subzone',
@@ -202,6 +203,10 @@ class DailyReportExport implements FromView
         ];
 
 
+        $activeBudgetYearName = (string) (BudgetYear::where('org_id_fk', $orgId)
+            ->where('status', 'active')
+            ->value('budgetyear_name') ?? ((int) date('Y') + 543));
+
         return view('reports.export_dailypayment', [
             'zones' => $zones,
             'subzones' => $subzones,
@@ -214,6 +219,7 @@ class DailyReportExport implements FromView
             'fromdateThTopic' => $fromdateThTopic,
             'todateThTopic' => $todateThTopic,
             'request_selected' => $request_selected,
+            'activeBudgetYearName' => $activeBudgetYearName,
             'todateTh' => $todateTh,
             'budgetyears' => $budgetyears,
             'inv_periods' => $inv_periods,

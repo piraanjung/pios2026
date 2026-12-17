@@ -223,6 +223,11 @@
                     </tbody>
                 </table>
             </div>
+            @if(!empty($documentSignatories['slots']))
+                <div id="meterHistorySignatoriesBlock" class="mt-4 pt-2 border-top">
+                    @include('components.document_signatories', ['signatoryData' => $documentSignatories])
+                </div>
+            @endif
         </div>
     </div>
 @endsection
@@ -292,6 +297,9 @@
                             $(win.document.body).find('table')
                                 .addClass('compact')
                                 .css('font-size', 'inherit');
+                            if ($('#meterHistorySignatoriesBlock').length) {
+                                $(win.document.body).append($('#meterHistorySignatoriesBlock')[0].outerHTML);
+                            }
                         }
                     }
                 ],

@@ -42,12 +42,20 @@ class AnnualTrashController extends Controller
 
     public function create(User $w_user)
     {
-        $user_groups = KpUserGroup::all();
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+        abort_unless((int) $w_user->org_id_fk === $orgId, 403);
+
+        $user_groups = KpUserGroup::where('status', 'active')->where('deleted', '0')->get();
         $func = new FunctionsController();
         $bin_code = $func->wastBinCode();
-        $orgInfos = Organization::getOrgName($w_user->org_id_fk);
 
-        $active_bins = FoodAnnualTrashStocks::where('bin_type', 'ab')->get();
+        $usedCodes = AnnualTrash::where('org_id_fk', $orgId)->pluck('bin_code')->filter()->all();
+        $active_bins = FoodAnnualTrashStocks::where('org_id_fk', $orgId)
+            ->whereIn('bin_type', ['annual', 'ab'])
+            ->whereIn('status', ['pending', 'active'])
+            ->when(!empty($usedCodes), fn($q) => $q->whereNotIn('bin_code', $usedCodes))
+            ->orderBy('bin_code')
+            ->get();
 
         return view('annual_trash.bins.create', compact('w_user', 'user_groups', 'active_bins', 'bin_code'));
     }
@@ -57,11 +65,11 @@ class AnnualTrashController extends Controller
         $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
         abort_unless((int) $w_user->org_id_fk === $orgId, 403);
 
-        // 1. Validation (เหมือนเดิม)
+        // 1. Validation
         $request->validate([
             'bin_code' => 'nullable|string|unique:annual_trashs,bin_code|max:255',
-            'bin_type' => 'required|string|max:255',
-            'user_group' => 'required',
+            'bin_type' => 'nullable|string|max:255',
+            'user_group' => 'required|exists:kp_usergroups,id',
             'location_description' => 'nullable|string|max:255',
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
@@ -69,59 +77,50 @@ class AnnualTrashController extends Controller
             'is_active_for_annual_collection' => 'boolean',
         ]);
 
-        // 2. Create AnnualTrash (เหมือนเดิม)
+        $binCode = trim((string) $request->input('bin_code'));
+        if ($binCode === '' || $binCode === 'เลือก...') {
+            $binCode = (new FunctionsController())->wastBinCode();
+        }
+
+        // 2. Create AnnualTrash
         $AnnualTrash = $w_user->AnnualTrashs()->create([
             'org_id_fk' => $orgId,
-            'bin_code' => $request->bin_code,
+            'bin_code' => $binCode,
             'bin_type' => $request->user_group,
             'location_description' => $request->location_description,
             'latitude' => $request->latitude,
             'longitude' => $request->longitude,
             'status' => $request->status,
             'is_active_for_annual_collection' => $request->has('is_active_for_annual_collection'),
-            'created_at' => now(), // ใช้ now() ให้ได้เวลาปัจจุบันเป๊ะๆ
+            'created_at' => now(),
             'updated_at' => now(),
         ]);
 
-        // 3. Create Subscription (จุดที่ต้องแก้ logic การคำนวณเงิน)
-        if ($AnnualTrash->is_active_for_annual_collection) {
+        FoodAnnualTrashStocks::where('org_id_fk', $orgId)
+            ->where('bin_code', $binCode)
+            ->update(['status' => 'active']);
 
-            // 3.1 ดึงปีงบประมาณ (สมมติว่าเป็น พ.ศ. 2569)
+        // 3. Create Subscription (คำนวณแบบ Pro-rate ตามเดือนที่เหลือในปีงบประมาณ)
+        if ($AnnualTrash->is_active_for_annual_collection) {
             $fiscalYear = AnnualTrashSubscription::calculateFiscalYear();
 
-            // แปลงเป็น ค.ศ. เพื่อคำนวณวัน (เช่น 2569 -> 2026)
-            $fiscalYearAD = ($fiscalYear > 2500) ? $fiscalYear - 543 : $fiscalYear;
-
-            // 3.2 ดึงเรทราคาต่อเดือน
             $payratePerMonth = AnnualTrashPayratePerMonth::where('org_id_fk', $orgId)
                 ->where('kp_usergroup_idfk', $request->get('user_group'))
                 ->where('status', 'active')
-                ->first(); // ใช้ first() ก็พอ ไม่ต้อง get()->first()
+                ->where('deleted', 0)
+                ->whereHas('budgetyear', fn($query) => $query->where('budgetyear_name', $fiscalYear))
+                ->first();
 
             if ($payratePerMonth) {
-                $monthlyFee = $payratePerMonth->payrate_permonth;
-
-                // --- LOGIC คำนวณยอดเงินตามจริง (Pro-rate) ---
-
-                // วันที่สมัคร (วันนี้)
+                $monthlyFee = (float) $payratePerMonth->payrate_permonth;
+                $fiscalYearAD = ($fiscalYear > 2500) ? $fiscalYear - 543 : $fiscalYear;
                 $startDate = Carbon::now();
-
-                // วันสิ้นสุดปีงบประมาณ (30 กันยายน ของปีงบนั้น)
                 $endDate = Carbon::create($fiscalYearAD, 9, 30)->endOfDay();
 
-                // กรณีพิเศษ: ถ้าสมัครช่วงคาบเกี่ยว (เช่น สมัคร ต.ค. แต่นับเป็นปีงบหน้า)
-                // ให้ตรวจสอบว่า วันนี้ เลยวันสิ้นปีงบไปหรือยัง ถ้าเลยแล้ว แสดงว่าเป็นรอบปีถัดไป
                 if ($startDate->gt($endDate)) {
-                    $endDate->addYear(); // บวกเพิ่มไปอีกปี
+                    $endDate->addYear();
                 }
 
-                // นับจำนวนเดือนที่เหลือ (รวมเดือนปัจจุบันด้วย)
-                // เช่น สมัคร ม.ค. ถึง ก.ย. = 9 เดือน
-                // diffInMonths จะนับจำนวนเดือนเต็ม เราใช้ floatDiff หรือคำนวณเองเพื่อให้ครอบคลุม
-                // แต่วิธีที่ง่ายที่สุดสำหรับระบบรอบบิลคือดูที่เดือน
-
-                // วิธีนับแบบบ้านๆ แต่ชัวร์สุดสำหรับราชการ (นับนิ้ว):
-                // Loop จากเดือนปัจจุบัน ไปจนถึงเดือน 9 (กันยายน)
                 $remainingMonths = 0;
                 $checkDate = $startDate->copy()->startOfMonth();
                 $targetDate = $endDate->copy()->startOfMonth();
@@ -131,32 +130,30 @@ class AnnualTrashController extends Controller
                     $checkDate->addMonth();
                 }
 
-                // คำนวณยอดรายปีตามจริง (เช่น 50 บาท x 9 เดือน = 450)
                 $annualFee = $monthlyFee * $remainingMonths;
 
-                // บันทึกข้อมูล
                 AnnualTrashSubscription::firstOrCreate(
                     [
                         'org_id_fk' => $orgId,
                         'waste_bin_id' => $AnnualTrash->id,
-                        'fiscal_year' => $fiscalYear, // ระบุปีด้วย เผื่อมีขยะเดิมแต่ปีใหม่
+                        'fiscal_year' => $fiscalYear,
                     ],
                     [
                         'org_id_fk' => $orgId,
+                        'user_id' => $w_user->id,
                         'payrate_permonth_id_fk' => $payratePerMonth->id,
-                        'fiscal_year' => $fiscalYear,
-                        'annual_fee' => $annualFee, // ยอดที่คำนวณใหม่
+                        'annual_fee' => $annualFee,
                         'month_fee' => $monthlyFee,
                         'total_paid_amt' => 0,
                         'status' => 'pending',
-                        'created_at' => now(), // ใช้ now() ให้ได้เวลาปัจจุบันเป๊ะๆ
+                        'created_at' => now(),
                         'updated_at' => now(),
                     ]
                 );
             }
         }
 
-        // 4. Update Status (เหมือนเดิม)
+        // 4. Update Status
         $this->wasteStatusService->updateOverallUserWasteStatus($w_user);
 
         return redirect()->route('keptkayas.waste_bins.index', $w_user->id)
@@ -175,7 +172,9 @@ class AnnualTrashController extends Controller
 
     public function edit(User $w_user, AnnualTrash $waste_bin)
     {
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
         abort_unless((int) $waste_bin->user_id === (int) $w_user->id, 404);
+        abort_unless((int) $waste_bin->org_id_fk === $orgId, 404);
         $AnnualTrash = $waste_bin;
         return view('annual_trash.bins.edit', compact('AnnualTrash'));
     }
@@ -205,6 +204,7 @@ class AnnualTrashController extends Controller
             $payrate = AnnualTrashPayratePerMonth::where('org_id_fk', $orgId)
                 ->where('kp_usergroup_idfk', $request->input('bin_type'))
                 ->where('status', 'active')
+                ->where('deleted', 0)
                 ->whereHas('budgetyear', fn($query) => $query->where('budgetyear_name', $fiscalYear))
                 ->first();
 
@@ -341,6 +341,7 @@ class AnnualTrashController extends Controller
             $payrate = AnnualTrashPayratePerMonth::where('org_id_fk', $orgId)
                 ->where('kp_usergroup_idfk', $member->user_group_id_fk)
                 ->where('status', 'active')
+                ->where('deleted', 0)
                 ->whereHas('budgetyear', fn($query) => $query->where('budgetyear_name', $fiscalYear))
                 ->first();
 

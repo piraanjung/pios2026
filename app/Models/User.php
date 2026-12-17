@@ -67,6 +67,7 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'staff_pin',
     ];
 
     /**
@@ -76,6 +77,7 @@ class User extends Authenticatable
      */
     protected $casts = [
         'email_verified_at' => 'datetime',
+        'staff_pin_updated_at' => 'datetime',
     ];
     protected $table = 'users';
 

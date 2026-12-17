@@ -8,7 +8,7 @@
 
 @section('style')
     <style>
-        .annual-trash-dashboard { margin-top: -2.5rem; position: relative; z-index: 1; }
+        .annual-trash-dashboard { padding-top: .25rem; position: relative; z-index: 1; }
         .annual-trash-dashboard .metric-card { height: 100%; border: 1px solid #e9ecef; border-radius: .75rem; }
         .annual-trash-dashboard .metric-label { color: #6c757d; font-size: .82rem; }
         .annual-trash-dashboard .metric-value { color: #263238; font-size: 1.35rem; font-weight: 700; }
@@ -22,7 +22,6 @@
         .annual-trash-dashboard .status-overdue { color: #b42318; background: #fdebea; }
         .annual-trash-dashboard .status-cancelled { color: #667085; background: #eef0f2; }
         @media (max-width: 767px) {
-            .annual-trash-dashboard { margin-top: -1.5rem; }
             .annual-trash-dashboard .metric-value { font-size: 1.15rem; }
         }
         @media print {
@@ -170,6 +169,7 @@
                             <th class="text-end">คงค้าง</th>
                             <th class="text-end">อัตรารายเดือน</th>
                             <th>สถานะ</th>
+                            <th class="text-end">จัดการ</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -178,7 +178,7 @@
                                 $member = $subscription->user;
                                 $bin = $subscription->AnnualTrash;
                                 $balance = max(0, (float) $subscription->annual_fee - (float) $subscription->total_paid_amt);
-                                if ($subscription->status === 'paid' || $balance <= 0) {
+                                if ($subscription->status === 'paid' || ((float) $subscription->annual_fee > 0 && $balance <= 0)) {
                                     $statusClass = 'status-paid';
                                     $statusLabel = 'ชำระครบ';
                                 } elseif ($subscription->status === 'partially_paid' || (float) $subscription->total_paid_amt > 0) {
@@ -200,10 +200,15 @@
                                 <td class="text-end fw-semibold {{ $balance > 0 ? 'text-danger' : 'text-secondary' }}">฿{{ number_format($balance, 2) }}</td>
                                 <td class="text-end">฿{{ number_format((float) $subscription->month_fee, 2) }}</td>
                                 <td><span class="status-pill {{ $statusClass }}">{{ $statusLabel }}</span></td>
+                                <td class="text-end">
+                                    <a href="{{ route('keptkayas.annual_payments.show', $subscription->id) }}" class="btn btn-sm btn-outline-primary mb-0">
+                                        ดู / รับชำระ
+                                    </a>
+                                </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="text-center py-5">
+                                <td colspan="8" class="text-center py-5">
                                     <div class="text-secondary mb-2"><i class="fas fa-receipt fa-2x"></i></div>
                                     <div class="fw-semibold">ไม่พบรายการในเงื่อนไขนี้</div>
                                     <small class="text-secondary">ลองเปลี่ยนปี สถานะ หรือคำค้นหา</small>
