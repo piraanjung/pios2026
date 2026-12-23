@@ -10,9 +10,11 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
     <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
-    <!-- TensorFlow.js & Teachable Machine Image -->
+    <!-- TensorFlow.js & Teachable Machine Image (โหลดเฉพาะโหมด Master เพื่อประหยัด RAM บน Terminal) -->
+    @if(request('role') !== 'terminal')
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    @endif
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
@@ -210,14 +212,17 @@
             <div class="d-flex align-items-center gap-2">
                 <span class="fs-4">♻️</span>
                 <div>
-                    <h5 class="mb-0 fw-bold text-teal-800">AI Smart Bottle Kiosk</h5>
-                    <small class="text-muted">Kiosk ID: <strong id="lbl-kiosk-id">KIOSK-001</strong> | Brightness: <strong id="lbl-brightness">80%</strong></small>
+                    <h5 class="mb-0 fw-bold text-teal-800">AI Smart Bottle Kiosk <span id="lbl-role-pill" class="badge bg-teal-600 text-bg-primary fs-6 ms-1">MASTER #1</span></h5>
+                    <small class="text-muted">Kiosk ID: <strong id="lbl-kiosk-id">KIOSK-001</strong> | Slot: <strong id="lbl-slot-id">1</strong> | Brightness: <strong id="lbl-brightness">80%</strong></small>
                 </div>
             </div>
 
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <span id="ws-badge" class="status-chip chip-offline">
                     <i class="bi bi-wifi-off"></i> WS: ไม่ได้เชื่อมต่อ
+                </span>
+                <span id="lan-badge" class="status-chip chip-warn">
+                    <i class="bi bi-hdd-network"></i> LAN: กำลังตรวจสอบ...
                 </span>
                 <span id="tm-badge" class="status-chip chip-warn">
                     <i class="bi bi-cpu"></i> AI Models: กำลังตรวจสอบ...
@@ -245,6 +250,15 @@
                 </button>
             </div>
         </div>
+    </div>
+
+    <!-- Multi-Slot Status Strip (แสดงบนเครื่อง Master เพื่อติดตาม Terminal ช่อง 1-5 แบบ Realtime) -->
+    <div id="multi-slot-panel" class="kiosk-card mb-3 py-2 px-3 d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+            <small class="fw-bold text-dark"><i class="bi bi-diagram-3-fill text-primary me-1"></i> สถานะช่องหย่อนขวดทั้งหมด (Master LAN Hub &amp; Terminals 1–5)</small>
+            <small class="text-muted">AI Queue: <strong id="lbl-ai-queue">0</strong> งาน | Master IP: <strong id="lbl-master-lan-endpoint">-</strong></small>
+        </div>
+        <div id="multi-slot-cards" class="row g-2"></div>
     </div>
 
     <!-- Alert Banner เมื่อถังขวดเต็ม หรือ Servo ค้างไม่อยู่ที่องศาเริ่มต้น -->
@@ -485,7 +499,33 @@
                         <input type="text" id="cfg-kiosk-id" list="kiosk-list-options" class="form-control" value="KIOSK-001">
                         <datalist id="kiosk-list-options"></datalist>
                     </div>
-                    <div class="col-md-8">
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">บทบาทเครื่อง (Device Role)</label>
+                        <select id="cfg-device-role" class="form-select" onchange="onDeviceRoleOrSlotChange()">
+                            <option value="master">Master (ช่อง 1 + ประมวลผล AI ให้ทุกช่อง)</option>
+                            <option value="terminal">Terminal (ช่อง 2–5: ส่งภาพให้ Master)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">หมายเลขช่อง (Slot ID)</label>
+                        <select id="cfg-slot-id" class="form-select" onchange="onDeviceRoleOrSlotChange()">
+                            <option value="1">Slot #1 (Main)</option>
+                            <option value="2">Slot #2 (Terminal)</option>
+                            <option value="3">Slot #3 (Terminal)</option>
+                            <option value="4">Slot #4 (Terminal)</option>
+                            <option value="5">Slot #5 (Terminal)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Master LAN IP (สำหรับ Terminal ส่งรูป &amp; WebSocket)</label>
+                        <input type="text" id="cfg-master-ip" class="form-control" value="192.168.1.100" placeholder="เช่น 192.168.1.100">
+                        <small class="text-muted">IP เครื่องนี้: <span id="lbl-self-ip">-</span></small>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Master LAN Port</label>
+                        <input type="number" id="cfg-master-port" class="form-control" value="8765" min="1024" max="65535">
+                    </div>
+                    <div class="col-md-12">
                         <label class="form-label fw-semibold">ตั้งค่ากรอบ Zone Area Ref (% เทียบกับจอภาพ: ซ้าย, บน, กว้าง, สูง)</label>
                         <div class="row g-2">
                             <div class="col-3"><input type="number" id="cfg-zone-x" class="form-control" value="20" min="0" max="80" onchange="updateZoneOverlay()"></div>
@@ -529,6 +569,9 @@
                 </div>
             </div>
             <div class="modal-footer">
+                <button type="button" id="btn-android-setup" class="btn btn-outline-dark me-auto d-none" onclick="window.AndroidKiosk && window.AndroidKiosk.openSetupScreen()">
+                    <i class="bi bi-phone"></i> ตั้งค่า Android APK (Role/URL)
+                </button>
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ปิดหน้าต่าง</button>
                 <button type="button" class="btn btn-primary" onclick="saveKioskLocalSettings()" data-bs-dismiss="modal">บันทึกการตั้งค่า</button>
             </div>
@@ -585,15 +628,43 @@ let currentNodeMcuThresholds = JSON.parse(localStorage.getItem('kiosk_nodemcu_th
 let hasLiveSensorReading = false;
 let pendingLiveSensorResolver = null;
 
+// Multi-Slot Master / Terminal State (รองรับ 1 Master + Terminal ช่อง 2–5)
+let currentDeviceRole = 'master'; // 'master' | 'terminal'
+let currentSlotId = 1;            // 1..5
+let masterLanIp = '192.168.1.100';
+let masterLanPort = 8765;
+let terminalLanWs = null;
+let terminalLanReconnectTimer = null;
+let terminalHeartbeatTimer = null;
+let aiClassificationQueue = [];
+let aiQueueRunning = false;
+const slotStatusMap = {}; // { 1: {...}, 2: {...}, ... }
+
 // ============================================================================
 // 1. INITIALIZATION & LOCALSTORAGE (Models, Sensor State, Tbox Price Items)
 // ============================================================================
 $(document).ready(async function () {
-    // รองรับการส่ง ?kiosk_id=... หรือ ?kiosk=... ผ่าน URL (เช่น เปิดจากหน้า Admin)
+    // รองรับการส่ง ?kiosk_id=...&role=terminal&slot=2&master_ip=192.168.1.100&master_port=8765 ผ่าน URL
     const urlParams = new URLSearchParams(window.location.search);
     const paramKiosk = urlParams.get('kiosk_id') || urlParams.get('kiosk');
     if (paramKiosk && paramKiosk.trim() !== '') {
         localStorage.setItem('kiosk_id', paramKiosk.trim());
+    }
+    const paramRole = (urlParams.get('role') || '').toLowerCase();
+    if (paramRole === 'master' || paramRole === 'terminal') {
+        localStorage.setItem('kiosk_device_role', paramRole);
+    }
+    const paramSlot = parseInt(urlParams.get('slot') || '', 10);
+    if (!isNaN(paramSlot) && paramSlot >= 1 && paramSlot <= 10) {
+        localStorage.setItem('kiosk_slot_id', String(paramSlot));
+    }
+    const paramMasterIp = urlParams.get('master_ip');
+    if (paramMasterIp && paramMasterIp.trim() !== '') {
+        localStorage.setItem('kiosk_master_lan_ip', paramMasterIp.trim());
+    }
+    const paramMasterPort = parseInt(urlParams.get('master_port') || '', 10);
+    if (!isNaN(paramMasterPort) && paramMasterPort >= 1024 && paramMasterPort <= 65535) {
+        localStorage.setItem('kiosk_master_lan_port', String(paramMasterPort));
     }
 
     loadKioskLocalSettings();
@@ -603,6 +674,7 @@ $(document).ready(async function () {
     hasLiveSensorReading = false;
     checkHardwareStatusFromLocalStorage();
     await initAndCheckTeachableMachineModels();
+    initMultiSlotNetworking();
     await initBatteryMonitor();
     connectNodeMcuWebSocket();
 
@@ -638,17 +710,57 @@ function speakThai(text) {
 }
 
 // โหลดการตั้งค่าจาก localStorage
+function getDefaultSlotWsUrl(slotId, mode) {
+    const s = Math.max(1, parseInt(slotId || 1, 10));
+    if (mode === 'ap') return 'ws://192.168.4.1:81';
+    if (mode === 'mdns') return s === 1 ? 'ws://kiosk.local:81' : `ws://kiosk-slot${s}.local:81`;
+    return `ws://192.168.1.${49 + s}:81`; // Slot 1 -> .50, Slot 2 -> .51, ..., Slot 5 -> .54
+}
+
+function updateDeviceRoleHeaderUI() {
+    const isMaster = currentDeviceRole === 'master';
+    $('#lbl-slot-id').text(currentSlotId);
+    $('#lbl-role-pill')
+        .text(isMaster ? `MASTER #${currentSlotId}` : `TERMINAL #${currentSlotId}`)
+        .attr('class', isMaster ? 'badge text-bg-primary fs-6 ms-1' : 'badge text-bg-info fs-6 ms-1');
+    if (isMaster) {
+        $('#multi-slot-panel').removeClass('d-none');
+    } else {
+        $('#multi-slot-panel').addClass('d-none');
+    }
+}
+
 function loadKioskLocalSettings() {
-    const savedWsUrl = localStorage.getItem('kiosk_ws_url') || 'ws://192.168.1.50:81';
-    const savedWsMode = localStorage.getItem('kiosk_ws_mode') || 'ap';
+    currentSlotId = Math.max(1, parseInt(localStorage.getItem('kiosk_slot_id') || '1', 10));
+    currentDeviceRole = localStorage.getItem('kiosk_device_role') || (currentSlotId > 1 ? 'terminal' : 'master');
+    masterLanIp = localStorage.getItem('kiosk_master_lan_ip') || '192.168.1.100';
+    masterLanPort = parseInt(localStorage.getItem('kiosk_master_lan_port') || '8765', 10) || 8765;
+
+    const savedWsMode = localStorage.getItem('kiosk_ws_mode') || 'lan';
+    const savedWsUrl = localStorage.getItem('kiosk_ws_url') || getDefaultSlotWsUrl(currentSlotId, savedWsMode);
     const savedKioskId = localStorage.getItem('kiosk_id') || 'KIOSK-001';
     const savedIdleMins = parseInt(localStorage.getItem('kiosk_idle_timeout_minutes') || '5', 10);
     if (savedIdleMins > 0) idleLimitMs = savedIdleMins * 60 * 1000;
 
+    $('#cfg-device-role').val(currentDeviceRole);
+    $('#cfg-slot-id').val(String(currentSlotId));
+    $('#cfg-master-ip').val(masterLanIp);
+    $('#cfg-master-port').val(masterLanPort);
     $('#cfg-ws-url').val(savedWsUrl);
     $('#cfg-ws-mode').val(savedWsMode);
     $('#cfg-kiosk-id').val(savedKioskId);
     $('#lbl-kiosk-id').text(savedKioskId);
+    updateDeviceRoleHeaderUI();
+
+    if (window.AndroidKiosk) {
+        $('#btn-android-setup').removeClass('d-none');
+        if (typeof window.AndroidKiosk.getLocalIpAddress === 'function') {
+            try {
+                const selfIp = window.AndroidKiosk.getLocalIpAddress();
+                if (selfIp) $('#lbl-self-ip').text(selfIp);
+            } catch (e) {}
+        }
+    }
 
     // โหลดตำแหน่งกรอบ Zone Area Ref ที่ Admin เคยบันทึกไว้ใน localStorage
     const savedZone = JSON.parse(localStorage.getItem('kiosk_zone_ref') || '{"x":20,"y":12,"w":60,"h":76}');
@@ -669,30 +781,54 @@ function loadKioskLocalSettings() {
 
 async function saveKioskLocalSettings() {
     const oldKioskId = localStorage.getItem('kiosk_id') || '';
+    const oldRole = currentDeviceRole;
     const wsUrl = $('#cfg-ws-url').val().trim();
     const wsMode = $('#cfg-ws-mode').val();
     const kioskId = $('#cfg-kiosk-id').val().trim() || 'KIOSK-001';
 
+    currentDeviceRole = $('#cfg-device-role').val() || 'master';
+    currentSlotId = Math.max(1, parseInt($('#cfg-slot-id').val() || '1', 10));
+    masterLanIp = $('#cfg-master-ip').val().trim() || '192.168.1.100';
+    masterLanPort = parseInt($('#cfg-master-port').val() || '8765', 10) || 8765;
+
+    localStorage.setItem('kiosk_device_role', currentDeviceRole);
+    localStorage.setItem('kiosk_slot_id', String(currentSlotId));
+    localStorage.setItem('kiosk_master_lan_ip', masterLanIp);
+    localStorage.setItem('kiosk_master_lan_port', String(masterLanPort));
     localStorage.setItem('kiosk_ws_url', wsUrl);
     localStorage.setItem('kiosk_ws_mode', wsMode);
     localStorage.setItem('kiosk_id', kioskId);
     $('#lbl-kiosk-id').text(kioskId);
+    updateDeviceRoleHeaderUI();
 
     updateZoneOverlay();
     if (oldKioskId !== kioskId) {
         localStorage.removeItem(`kiosk_config_version_${kioskId}`);
         await syncServerConfigAndPrices();
     }
+    if (oldRole !== currentDeviceRole) {
+        await initAndCheckTeachableMachineModels(false);
+    }
+    initMultiSlotNetworking();
     connectNodeMcuWebSocket();
 }
 
+function onDeviceRoleOrSlotChange() {
+    const role = $('#cfg-device-role').val();
+    const slot = parseInt($('#cfg-slot-id').val() || '1', 10);
+    const mode = $('#cfg-ws-mode').val();
+    if (role === 'master' && slot !== 1) {
+        $('#cfg-slot-id').val('1');
+    }
+    if (mode !== 'custom') {
+        $('#cfg-ws-url').val(getDefaultSlotWsUrl(parseInt($('#cfg-slot-id').val() || '1', 10), mode));
+    }
+}
+
 function onWsModeChange(mode) {
-    if (mode === 'lan') {
-        $('#cfg-ws-url').val('ws://192.168.1.50:81');
-    } else if (mode === 'ap') {
-        $('#cfg-ws-url').val('ws://192.168.4.1:81');
-    } else if (mode === 'mdns') {
-        $('#cfg-ws-url').val('ws://kiosk.local:81');
+    const slot = parseInt($('#cfg-slot-id').val() || String(currentSlotId), 10);
+    if (mode === 'lan' || mode === 'ap' || mode === 'mdns') {
+        $('#cfg-ws-url').val(getDefaultSlotWsUrl(slot, mode));
     }
 }
 
@@ -944,6 +1080,23 @@ function applyRemoteKioskConfig(cfg, reloadRuntimeServices = true) {
         if (cfg.models.secondary) TM_MODELS_CONFIG.secondary.url = cfg.models.secondary;
         if (cfg.models.cap_detect) TM_MODELS_CONFIG.cap.url = cfg.models.cap_detect;
     }
+    if (cfg.multi_slot && typeof cfg.multi_slot === 'object') {
+        if (cfg.multi_slot.master_lan_ip && !localStorage.getItem('kiosk_master_lan_ip')) {
+            masterLanIp = String(cfg.multi_slot.master_lan_ip);
+            localStorage.setItem('kiosk_master_lan_ip', masterLanIp);
+            $('#cfg-master-ip').val(masterLanIp);
+        }
+        if (cfg.multi_slot.master_lan_port && !localStorage.getItem('kiosk_master_lan_port')) {
+            masterLanPort = parseInt(cfg.multi_slot.master_lan_port, 10) || 8765;
+            localStorage.setItem('kiosk_master_lan_port', String(masterLanPort));
+            $('#cfg-master-port').val(masterLanPort);
+        }
+        if (cfg.multi_slot.slot_ws_urls && cfg.multi_slot.slot_ws_urls[String(currentSlotId)] && !localStorage.getItem('kiosk_ws_url')) {
+            const slotWs = cfg.multi_slot.slot_ws_urls[String(currentSlotId)];
+            $('#cfg-ws-url').val(slotWs);
+            localStorage.setItem('kiosk_ws_url', slotWs);
+        }
+    }
 
     currentNodeMcuThresholds = {
         detect_cm: parseFloat(cfg.ultrasonic_detect_cm ?? 13),
@@ -1021,8 +1174,35 @@ async function syncServerConfigAndPrices() {
 // ============================================================================
 // 2. ตรวจสอบ Teachable Machine ใน localStorage / IndexedDB และเช็ก Version
 // ============================================================================
+function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+    });
+}
+
+async function ensureTeachableMachineScriptsLoaded() {
+    if (typeof window.tf === 'undefined') {
+        await loadScriptOnce('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js');
+    }
+    if (typeof window.tmImage === 'undefined') {
+        await loadScriptOnce('https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js');
+    }
+}
+
 async function initAndCheckTeachableMachineModels(forceReload = false) {
+    if (currentDeviceRole === 'terminal') {
+        tmModels = { main: null, secondary: null, cap: null };
+        $('#tm-badge').attr('class', 'status-chip chip-online').html('<i class="bi bi-cpu"></i> AI: ใช้โมเดลจาก Master (ประหยัด RAM)');
+        logConsole(`🪶 โหมด Terminal (Slot #${currentSlotId}): ข้ามการโหลด TF.js ในเครื่องเพื่อประหยัด RAM -> ส่งภาพให้ Master ประมวลผล`, 'info');
+        return;
+    }
+
     $('#tm-badge').attr('class', 'status-chip chip-warn').html('<i class="bi bi-arrow-repeat"></i> AI Models: กำลังตรวจสอบ...');
+    await ensureTeachableMachineScriptsLoaded();
 
     for (const [name, cfg] of Object.entries(TM_MODELS_CONFIG)) {
         try {
@@ -1082,6 +1262,309 @@ async function initAndCheckTeachableMachineModels(forceReload = false) {
 
 function forceLoadTeachableMachineModels(force) {
     initAndCheckTeachableMachineModels(force);
+}
+
+// ============================================================================
+// 2.1 ระบบเครือข่าย Multi-Slot LAN (1 Master AI Hub + 4 Terminal Phones)
+// ============================================================================
+function renderMultiSlotMonitor() {
+    if (currentDeviceRole !== 'master') return;
+    const container = $('#multi-slot-cards');
+    if (!container.length) return;
+
+    slotStatusMap[1] = {
+        slot_id: 1,
+        role: 'master',
+        online: true,
+        ws_connected: !!(typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN),
+        member: currentMember ? (currentMember.name || currentMember.phone) : 'ว่าง (Standby)',
+        last_item: sessionItems.length ? sessionItems[sessionItems.length - 1].label : '-',
+        updated_at: Date.now()
+    };
+
+    let html = '';
+    for (let s = 1; s <= 5; s++) {
+        const info = slotStatusMap[s] || { slot_id: s, role: s === 1 ? 'master' : 'terminal', online: false };
+        const isStale = info.updated_at && (Date.now() - info.updated_at > 25000);
+        const isOnline = s === 1 || (info.online && !isStale);
+        const borderCls = isOnline ? 'border-success bg-success-subtle' : 'border-secondary-subtle bg-light';
+        const dotCls = isOnline ? 'text-success' : 'text-secondary';
+        const title = s === 1 ? 'Slot #1 (Master)' : `Slot #${s} (Terminal)`;
+        const statusText = isOnline ? (info.member || 'พร้อมใช้งาน') : 'ออฟไลน์ / รอเชื่อมต่อ';
+        const lastItemText = info.last_item && info.last_item !== '-' ? `<div class="text-truncate text-primary">ล่าสุด: ${info.last_item}</div>` : '';
+
+        html += `
+            <div class="col-6 col-md">
+                <div class="p-2 rounded-3 border ${borderCls} small h-100">
+                    <div class="d-flex justify-content-between align-items-center fw-bold">
+                        <span>${title}</span>
+                        <i class="bi bi-circle-fill ${dotCls}" style="font-size:0.55rem;"></i>
+                    </div>
+                    <div class="text-truncate text-muted mt-1">${statusText}</div>
+                    ${lastItemText}
+                </div>
+            </div>
+        `;
+    }
+    container.html(html);
+    $('#lbl-ai-queue').text(aiClassificationQueue.length);
+}
+
+function loadImageElementFromDataUrl(dataUrl) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = (err) => reject(err);
+        img.src = dataUrl;
+    });
+}
+
+async function classifyFramesOnMaster({ frames = [], mainCanvas = null, headCanvas = null }) {
+    const mainProbSums = {};
+    const capProbSums = {};
+    let frameCount = 0;
+
+    if (Array.isArray(frames) && frames.length > 0) {
+        for (const frame of frames) {
+            frameCount++;
+            if (tmModels.main && frame.main_image) {
+                const imgMain = await loadImageElementFromDataUrl(frame.main_image);
+                try {
+                    const preds = await tmModels.main.predict(imgMain);
+                    preds.forEach(p => {
+                        mainProbSums[p.className] = (mainProbSums[p.className] || 0) + p.probability;
+                    });
+                } finally {
+                    imgMain.src = '';
+                }
+            }
+            if (tmModels.cap && frame.head_image) {
+                const imgHead = await loadImageElementFromDataUrl(frame.head_image);
+                try {
+                    const capPreds = await tmModels.cap.predict(imgHead);
+                    capPreds.forEach(p => {
+                        capProbSums[p.className] = (capProbSums[p.className] || 0) + p.probability;
+                    });
+                } finally {
+                    imgHead.src = '';
+                }
+            }
+        }
+    } else if (mainCanvas) {
+        frameCount = 1;
+        if (tmModels.main) {
+            const preds = await tmModels.main.predict(mainCanvas);
+            preds.forEach(p => {
+                mainProbSums[p.className] = (mainProbSums[p.className] || 0) + p.probability;
+            });
+        }
+        if (tmModels.cap && headCanvas) {
+            const capPreds = await tmModels.cap.predict(headCanvas);
+            capPreds.forEach(p => {
+                capProbSums[p.className] = (capProbSums[p.className] || 0) + p.probability;
+            });
+        }
+    }
+
+    frameCount = Math.max(1, frameCount);
+    let mainLabel = 'PET_600';
+    let mainProb = 0.96;
+    if (tmModels.main && Object.keys(mainProbSums).length > 0) {
+        const bestMain = Object.entries(mainProbSums)
+            .map(([cls, sum]) => ({ className: cls, probability: sum / frameCount }))
+            .reduce((a, b) => (a.probability > b.probability ? a : b));
+        mainLabel = bestMain.className;
+        mainProb = bestMain.probability;
+    }
+
+    let capLabel = 'มีฝา (With Cap)';
+    let capProb = 0.95;
+    if (tmModels.cap && Object.keys(capProbSums).length > 0) {
+        const bestCap = Object.entries(capProbSums)
+            .map(([cls, sum]) => ({ className: cls, probability: sum / frameCount }))
+            .reduce((a, b) => (a.probability > b.probability ? a : b));
+        capLabel = bestCap.className;
+        capProb = bestCap.probability;
+    }
+
+    const probPct = Math.round(mainProb * 100);
+    const lowerLabel = (mainLabel || '').toLowerCase();
+    const isNotBottle = lowerLabel.includes('unknown')
+        || lowerLabel.includes('not')
+        || lowerLabel.includes('background')
+        || lowerLabel.includes('other')
+        || probPct < 60;
+
+    return {
+        mainLabel,
+        mainProb,
+        capLabel,
+        capProb,
+        isNotBottle,
+        frameCount
+    };
+}
+
+function enqueueAiClassificationTask(taskFn) {
+    return new Promise((resolve, reject) => {
+        aiClassificationQueue.push({ taskFn, resolve, reject });
+        renderMultiSlotMonitor();
+        processAiClassificationQueue();
+    });
+}
+
+async function processAiClassificationQueue() {
+    if (aiQueueRunning || aiClassificationQueue.length === 0) return;
+    aiQueueRunning = true;
+    while (aiClassificationQueue.length > 0) {
+        const item = aiClassificationQueue.shift();
+        renderMultiSlotMonitor();
+        try {
+            const res = await item.taskFn();
+            item.resolve(res);
+        } catch (err) {
+            item.reject(err);
+        }
+    }
+    aiQueueRunning = false;
+    renderMultiSlotMonitor();
+}
+
+// Bridge สำหรับ Android Native Local Server (KioskLanServer) ส่งคำขอจาก Terminal เข้าคิว Master
+window.KioskMasterBridge = {
+    onClassifyRequest: async function (payload) {
+        const data = (typeof payload === 'string') ? JSON.parse(payload) : payload;
+        const reqId = data.request_id || '';
+        const slotId = parseInt(data.slot_id || '2', 10);
+        logConsole(`📥 [LAN Queue] รับภาพจาก Terminal Slot #${slotId} (${(data.frames || []).length} เฟรม, req=${reqId})`, 'rx');
+
+        try {
+            const result = await enqueueAiClassificationTask(() => classifyFramesOnMaster({ frames: data.frames || [] }));
+            slotStatusMap[slotId] = Object.assign(slotStatusMap[slotId] || { slot_id: slotId, role: 'terminal' }, {
+                online: true,
+                last_item: result.isNotBottle ? `Unknown (${result.mainLabel})` : result.mainLabel,
+                updated_at: Date.now()
+            });
+            renderMultiSlotMonitor();
+
+            const responsePayload = JSON.stringify({
+                success: true,
+                request_id: reqId,
+                slot_id: slotId,
+                main_label: result.mainLabel,
+                main_prob: result.mainProb,
+                cap_label: result.capLabel,
+                cap_prob: result.capProb,
+                is_not_bottle: result.isNotBottle
+            });
+            if (window.AndroidKiosk && typeof window.AndroidKiosk.resolveClassifyResult === 'function') {
+                window.AndroidKiosk.resolveClassifyResult(reqId, responsePayload);
+            }
+            logConsole(`📤 [LAN Queue] ตอบผล Terminal Slot #${slotId}: ${result.mainLabel} (${Math.round(result.mainProb * 100)}%)`, 'tx');
+        } catch (err) {
+            const errPayload = JSON.stringify({ success: false, request_id: reqId, error: err.message });
+            if (window.AndroidKiosk && typeof window.AndroidKiosk.resolveClassifyResult === 'function') {
+                window.AndroidKiosk.resolveClassifyResult(reqId, errPayload);
+            }
+            logConsole(`❌ [LAN Queue] ประมวลผล Terminal Slot #${slotId} ล้มเหลว: ${err.message}`, 'error');
+        }
+    },
+    onTerminalStatus: function (payload) {
+        const data = (typeof payload === 'string') ? JSON.parse(payload) : payload;
+        const slotId = parseInt(data.slot_id || '0', 10);
+        if (slotId >= 2 && slotId <= 10) {
+            slotStatusMap[slotId] = Object.assign(slotStatusMap[slotId] || {}, data, {
+                slot_id: slotId,
+                online: data.online !== false,
+                updated_at: Date.now()
+            });
+            renderMultiSlotMonitor();
+        }
+    }
+};
+
+function sendTerminalHeartbeatToMaster() {
+    if (currentDeviceRole !== 'terminal') return;
+    if (!terminalLanWs || terminalLanWs.readyState !== WebSocket.OPEN) return;
+    terminalLanWs.send(JSON.stringify({
+        event: 'TERMINAL_HEARTBEAT',
+        kiosk_id: localStorage.getItem('kiosk_id') || 'KIOSK-001',
+        slot_id: currentSlotId,
+        role: 'terminal',
+        online: true,
+        ws_connected: !!(typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN),
+        member: currentMember ? (currentMember.name || currentMember.phone) : 'ว่าง (Standby)',
+        last_item: sessionItems.length ? sessionItems[sessionItems.length - 1].label : '-'
+    }));
+}
+
+function connectTerminalToMasterLanWs() {
+    if (terminalLanReconnectTimer) {
+        clearTimeout(terminalLanReconnectTimer);
+        terminalLanReconnectTimer = null;
+    }
+    if (terminalLanWs) {
+        try { terminalLanWs.close(); } catch (e) {}
+    }
+
+    const wsUrl = `ws://${masterLanIp}:${masterLanPort}/ws?role=terminal&slot=${currentSlotId}`;
+    $('#lan-badge').attr('class', 'status-chip chip-warn').html(`<i class="bi bi-arrow-repeat"></i> Master LAN: กำลังต่อ (${masterLanIp})...`);
+
+    try {
+        const sock = new WebSocket(wsUrl);
+        terminalLanWs = sock;
+        sock.onopen = () => {
+            $('#lan-badge').attr('class', 'status-chip chip-online').html(`<i class="bi bi-hdd-network-fill"></i> Master LAN: เชื่อมต่อแล้ว (${masterLanIp})`);
+            logConsole(`✅ เชื่อมต่อ Master LAN WebSocket สำเร็จ (${wsUrl})`, 'rx');
+            sendTerminalHeartbeatToMaster();
+            if (terminalHeartbeatTimer) clearInterval(terminalHeartbeatTimer);
+            terminalHeartbeatTimer = setInterval(sendTerminalHeartbeatToMaster, 5000);
+        };
+        sock.onclose = () => {
+            if (terminalLanWs !== sock) return;
+            $('#lan-badge').attr('class', 'status-chip chip-offline').html(`<i class="bi bi-hdd-network"></i> Master LAN: รอเชื่อมต่อ (${masterLanIp})`);
+            terminalLanReconnectTimer = setTimeout(connectTerminalToMasterLanWs, 3000);
+        };
+        sock.onerror = () => {
+            $('#lan-badge').attr('class', 'status-chip chip-warn').html(`<i class="bi bi-hdd-network"></i> Master LAN: ลองใหม่...`);
+        };
+    } catch (err) {
+        terminalLanReconnectTimer = setTimeout(connectTerminalToMasterLanWs, 3000);
+    }
+}
+
+function initMultiSlotNetworking() {
+    updateDeviceRoleHeaderUI();
+    if (currentDeviceRole === 'master') {
+        if (terminalLanWs) {
+            try { terminalLanWs.close(); } catch (e) {}
+            terminalLanWs = null;
+        }
+        if (terminalHeartbeatTimer) {
+            clearInterval(terminalHeartbeatTimer);
+            terminalHeartbeatTimer = null;
+        }
+
+        let lanIpDisplay = masterLanIp;
+        if (window.AndroidKiosk && typeof window.AndroidKiosk.startLanServer === 'function') {
+            try {
+                const resJson = window.AndroidKiosk.startLanServer(masterLanPort);
+                const parsed = typeof resJson === 'string' ? JSON.parse(resJson) : resJson;
+                if (parsed && parsed.ip) lanIpDisplay = parsed.ip;
+                $('#lan-badge').attr('class', 'status-chip chip-online').html(`<i class="bi bi-hdd-network-fill"></i> Master Hub: ${lanIpDisplay}:${masterLanPort}`);
+                logConsole(`🌐 เปิด Master Local AI Server สำเร็จที่ ${lanIpDisplay}:${masterLanPort} (รองรับ Terminal 5+ เครื่อง)`, 'rx');
+            } catch (e) {
+                $('#lan-badge').attr('class', 'status-chip chip-warn').html(`<i class="bi bi-hdd-network"></i> Master Hub (Browser Mode)`);
+            }
+        } else {
+            $('#lan-badge').attr('class', 'status-chip chip-warn').html(`<i class="bi bi-hdd-network"></i> Master (Browser Mode - ใช้ APK เพื่อเปิดพอร์ต LAN)`);
+        }
+        $('#lbl-master-lan-endpoint').text(`${lanIpDisplay}:${masterLanPort}`);
+        renderMultiSlotMonitor();
+        setInterval(renderMultiSlotMonitor, 5000);
+    } else {
+        connectTerminalToMasterLanWs();
+    }
 }
 
 // ============================================================================
@@ -1285,7 +1768,10 @@ function syncFullKioskTelemetryToServer(statusOverride = null) {
     const topAngle = parseInt(localStorage.getItem('kiosk_top_servo') || '0', 10);
     const bottomAngle = parseInt(localStorage.getItem('kiosk_bottom_servo') || '0', 10);
     const wsConnected = (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN);
-    const aiLoaded = !!(typeof tmModels !== 'undefined' && tmModels.main);
+    const masterLanConnected = (currentDeviceRole === 'master') || !!(terminalLanWs && terminalLanWs.readyState === WebSocket.OPEN);
+    const aiLoaded = currentDeviceRole === 'terminal'
+        ? masterLanConnected
+        : !!(typeof tmModels !== 'undefined' && tmModels.main);
     const topLimitMissing = servoLimitEnabled && !topLimitTriggered && !currentMember;
     const bottomLimitMissing = servoLimitEnabled && !bottomLimitTriggered && !currentMember;
 
@@ -1332,11 +1818,17 @@ function syncFullKioskTelemetryToServer(statusOverride = null) {
         },
         {
             code: 'CAMERA_AI',
-            name: 'กล้องและโมเดล AI จำแนกขวด (Teachable Machine)',
+            name: currentDeviceRole === 'terminal'
+                ? 'กล้อง Terminal & ส่งภาพให้ Master LAN'
+                : 'กล้องและโมเดล AI จำแนกขวด (Teachable Machine)',
             type: 'camera',
-            status: aiLoaded ? 'ok' : 'error',
-            last_val: aiLoaded ? 'READY (3 Models)' : 'LOAD_FAILED',
-            error_message: aiLoaded ? null : 'โหลดโมเดล AI บนหน้าแท็บเล็ตไม่สำเร็จ'
+            status: aiLoaded ? 'ok' : (currentDeviceRole === 'terminal' ? 'warning' : 'error'),
+            last_val: currentDeviceRole === 'terminal'
+                ? (masterLanConnected ? `MASTER_LAN_OK (${masterLanIp})` : 'WAITING_MASTER_LAN')
+                : (aiLoaded ? 'READY (3 Models)' : 'LOAD_FAILED'),
+            error_message: aiLoaded ? null : (currentDeviceRole === 'terminal'
+                ? `ยังไม่ได้เชื่อมต่อ Master LAN (${masterLanIp}:${masterLanPort})`
+                : 'โหลดโมเดล AI บนหน้าแท็บเล็ตไม่สำเร็จ')
         },
         {
             code: 'LED_LIGHT',
@@ -1351,6 +1843,8 @@ function syncFullKioskTelemetryToServer(statusOverride = null) {
     const defaultStatus = (typeof currentMember !== 'undefined' && currentMember) ? 'active' : 'idle';
     $.post(KIOSK_API.syncStatus, {
         kiosk_id: localStorage.getItem('kiosk_id') || 'KIOSK-001',
+        slot_id: currentSlotId,
+        role_mode: currentDeviceRole,
         kiosk_fulled: hasLiveSensorReading ? (isBinFull || !binSensorOk) : false,
         kiosk_stucked: hasLiveSensorReading ? !isServoHomeEffective : false,
         bin_distance_cm: (hasLiveSensorReading && binDistCm !== null && !isNaN(binDistCm) && binDistCm >= 0) ? binDistCm : null,
@@ -2001,6 +2495,7 @@ async function startMemberSessionUI(member) {
 
     $('#panel-login').addClass('d-none');
     $('#panel-session').removeClass('d-none');
+    sendTerminalHeartbeatToMaster();
 
     // 1. เปิดกล้องหน้า Smartphone เตรียมพร้อม
     await startFrontCamera();
@@ -2092,8 +2587,7 @@ async function triggerCaptureAndAnalyzeBottle() {
     // โหมดกล้องจริงใช้ Multi-Frame Voting (3 เฟรม ห่างกัน 100ms) เพื่อเฉลี่ยค่าความมั่นใจและลดโอกาสพลาดจากภาพเบลอ/แสงวูบวาบ
     // โหมดอัปโหลดรูปทดสอบใช้ 1 เฟรม
     const totalFrames = hasUploadedTestImage ? 1 : 3;
-    const mainProbSums = {};
-    const capProbSums = {};
+    const capturedFrames = [];
     let lastBbox = null;
 
     for (let f = 0; f < totalFrames; f++) {
@@ -2103,34 +2597,66 @@ async function triggerCaptureAndAnalyzeBottle() {
         const padInfo = cropVideoToZoneCanvas(zoneCanvas);
         const bbox = detectBottleBoundingBoxAndCropHead(zoneCanvas, headCanvas, padInfo);
         lastBbox = bbox;
-
-        if (tmModels.main) {
-            const preds = await tmModels.main.predict(bbox.cleanNormalizedCanvas);
-            preds.forEach(p => {
-                mainProbSums[p.className] = (mainProbSums[p.className] || 0) + p.probability;
-            });
-        }
-        if (tmModels.cap) {
-            const capPreds = await tmModels.cap.predict(headCanvas);
-            capPreds.forEach(p => {
-                capProbSums[p.className] = (capProbSums[p.className] || 0) + p.probability;
-            });
-        }
+        capturedFrames.push({
+            main_image: bbox.cleanNormalizedBase64,
+            head_image: headCanvas.toDataURL('image/jpeg', 0.85)
+        });
     }
 
     const bbox = lastBbox;
     const cleanSnapshot224Base64 = bbox.cleanNormalizedBase64;
 
-    // 3. สรุปผลเฉลี่ยจาก Model 1 (models/n_4Cu6X1N/)
+    // 3. ส่งเข้าคิวประมวลผล AI (Master รันผ่าน FIFO Queue ในเครื่อง / Terminal ส่งผ่าน LAN HTTP POST ไปที่ Master)
     let mainLabel = 'PET_600';
     let mainProb = 0.96;
+    let capLabel = 'มีฝา (With Cap)';
+    let capProb = 0.95;
 
-    if (tmModels.main && Object.keys(mainProbSums).length > 0) {
-        const bestMainEntry = Object.entries(mainProbSums)
-            .map(([cls, sum]) => ({ className: cls, probability: sum / totalFrames }))
-            .reduce((a, b) => (a.probability > b.probability ? a : b));
-        mainLabel = bestMainEntry.className;
-        mainProb = bestMainEntry.probability;
+    if (currentDeviceRole === 'terminal') {
+        const requestId = `S${currentSlotId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const classifyUrl = `http://${masterLanIp}:${masterLanPort}/api/lan/classify`;
+        updateStepStatus('ส่งภาพไปยังเครื่อง Master เพื่อวิเคราะห์ AI...', `กำลังรอผลจาก Master (${masterLanIp}) สำหรับช่อง #${currentSlotId}`, true);
+        logConsole(`📤 [Terminal #${currentSlotId}] ส่ง ${capturedFrames.length} เฟรมไปประมวลผลที่ Master (${classifyUrl}, req=${requestId})`, 'tx');
+
+        try {
+            const ctrl = new AbortController();
+            const timeoutId = setTimeout(() => ctrl.abort(), 10000);
+            const masterRes = await fetch(classifyUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: ctrl.signal,
+                body: JSON.stringify({
+                    request_id: requestId,
+                    kiosk_id: localStorage.getItem('kiosk_id') || 'KIOSK-001',
+                    slot_id: currentSlotId,
+                    frames: capturedFrames,
+                    width_ratio: bbox.widthRatio,
+                    height_ratio: bbox.heightRatio,
+                    orientation_text: bbox.orientationText || ''
+                })
+            });
+            clearTimeout(timeoutId);
+            const masterJson = await masterRes.json();
+            if (!masterRes.ok || !masterJson.success) {
+                throw new Error(masterJson.error || `HTTP ${masterRes.status}`);
+            }
+            mainLabel = masterJson.main_label || mainLabel;
+            mainProb = typeof masterJson.main_prob === 'number' ? masterJson.main_prob : mainProb;
+            capLabel = masterJson.cap_label || capLabel;
+            capProb = typeof masterJson.cap_prob === 'number' ? masterJson.cap_prob : capProb;
+            logConsole(`📥 [Terminal #${currentSlotId}] ได้รับผลจาก Master: ${mainLabel} (${Math.round(mainProb * 100)}%) | ฝา: ${capLabel}`, 'rx');
+        } catch (lanErr) {
+            logConsole(`❌ [Terminal #${currentSlotId}] เชื่อมต่อ Master AI ไม่สำเร็จ (${lanErr.message}) -> บันทึกเป็น Unknown เพื่อความปลอดภัย`, 'error');
+            mainLabel = 'unknown_master_offline';
+            mainProb = 0.0;
+        }
+    } else {
+        const masterResult = await enqueueAiClassificationTask(() => classifyFramesOnMaster({ frames: capturedFrames }));
+        mainLabel = masterResult.mainLabel;
+        mainProb = masterResult.mainProb;
+        capLabel = masterResult.capLabel;
+        capProb = masterResult.capProb;
+        renderMultiSlotMonitor();
     }
 
     const probPct = Math.round(mainProb * 100);
@@ -2174,16 +2700,7 @@ async function triggerCaptureAndAnalyzeBottle() {
         const estimatedSize = estimateBottleSizeFromRatio(bbox.heightRatio, mainLabel);
         $('#res-dimension').text(`กว้าง ${widthRatioPct}% × ยาว ${heightRatioPct}% (${estimatedSize})`);
 
-        // 4. สรุปผลเฉลี่ยจาก Model 3 (models/-P-FF13LN/) เพื่อหาว่ามีฝาหรือไม่มีฝา
-        let capLabel = 'มีฝา (With Cap)';
-        let capProb = 0.95;
-        if (tmModels.cap && Object.keys(capProbSums).length > 0) {
-            const bestCapEntry = Object.entries(capProbSums)
-                .map(([cls, sum]) => ({ className: cls, probability: sum / totalFrames }))
-                .reduce((a, b) => (a.probability > b.probability ? a : b));
-            capLabel = bestCapEntry.className;
-            capProb = bestCapEntry.probability;
-        }
+        // 4. สรุปผลตรวจฝาขวดจาก Master
         const capProbPct = Math.round(capProb * 100);
         $('#res-model-cap').text(`${capLabel} (${capProbPct}%)`);
         if (capProbPct < 65) {
@@ -2896,6 +3413,7 @@ async function finishAndUploadSession() {
                 user_id: currentMember ? currentMember.user_id : null,
                 phone: currentMember ? currentMember.phone : $('#phone-input').val(),
                 kiosk_id: localStorage.getItem('kiosk_id') || 'KIOSK-001',
+                slot_id: currentSlotId,
                 items: sessionItems
             })
         });
@@ -3012,6 +3530,8 @@ function resetToHomeStandby(sendEndSession = false) {
     midSessionAbortInProgress = false;
     $('#panel-session').addClass('d-none');
     $('#panel-login').removeClass('d-none');
+    sendTerminalHeartbeatToMaster();
+    renderMultiSlotMonitor();
     // แสดงแถบแจ้งเตือนสีแดงและล็อกปุ่ม Login ทันทีหากยังมีความผิดปกติ (ถังเต็ม / ขวดค้าง) รอเจ้าหน้าที่มาจัดการ
     checkHardwareStatusFromLocalStorage(false);
 }

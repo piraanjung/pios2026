@@ -8,6 +8,9 @@ $year = date('Y') + 543;
 $year2 = date('y') + 43;
 $a = 1;
 $c2 = 1;
+
+// หน้านี้ใช้เฉพาะโหมดกระดาษ A4 (หัวข้อ+เส้นตาราง+ข้อมูลเต็ม) — โหมด preprinted แยกไปหน้าอื่นแล้ว
+$printMode = 'a4';
 ?>
 @section('style')
     <link rel="stylesheet" href="{{ asset('adminlte/dist/css/adminlte.min.css') }}">
@@ -217,7 +220,17 @@ $c2 = 1;
             margin-left: 2px !important
         }
 
+        .print-only {
+            display: none;
+        }
+
         @media print {
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: inline !important;
+            }
           
             .waterUsedHisHead2,
             .waterUsedHisHead2 div {
@@ -283,16 +296,59 @@ $c2 = 1;
 @endsection
 @section('content')
     <input type="hidden" id="type" value="{{ $type }}">
+    @php
+        $rcpOrgId = (int) ($orgCtx['org_id'] ?? ($invoicesPaidForPrint[0]->org_id_fk ?? (Auth::user()->org_id_fk ?? 0)));
+        $rcpKey = 'rcp0';
+        $rcToggleAccTransId = (int) ($invoicesPaidForPrint[0]->acc_trans_id_fk ?? 0);
+        $allowReceiptEdit = (bool) ($allowReceiptEdit ?? false);
+
+        if ($allowReceiptEdit) {
+            // หน้าหลังบันทึกการชำระเงิน (store): แก้เลขได้ + รันเลขถัดไปอัตโนมัติ
+            $rcpNext = \App\Support\ReceiptNumberCounter::nextForOrg($rcpOrgId);
+            $rcpValue = \App\Support\ReceiptNumberCounter::format($rcpNext);
+        } else {
+            // หน้าอื่น: ดึงเลขที่ใบเสร็จล่าสุดจาก tw_receipt_print_logs มาแสดงแบบอ่านอย่างเดียว
+            $rcpValue = $receiptNoValue
+                ?? \App\Support\ReceiptNumberCounter::latestForTransaction($rcToggleAccTransId)
+                ?: ($invoicesPaidForPrint[0]->tw_acc_transactions->receipt_no ?? '');
+        }
+
+        // ปุ่มสลับไปโหมดกระดาษใบเสร็จสำเร็จรูป
+        $rcToggleMode = 'preprinted';
+        $currentRouteName = request()->route()?->getName();
+        if (in_array($currentRouteName, ['payment.receipt_print', 'payment.receipt_print_history'], true)) {
+            $rcToggleUrl = request()->fullUrlWithQuery(['print_mode' => $rcToggleMode]);
+        } elseif ($rcToggleAccTransId > 0) {
+            $rcToggleUrl = route('payment.receipt_print', ['account_id_fk' => $rcToggleAccTransId, 'print_mode' => $rcToggleMode]);
+        } else {
+            $rcToggleUrl = request()->fullUrlWithQuery(['print_mode' => $rcToggleMode]);
+        }
+    @endphp
+    <div class="no-print" style="text-align:center;padding:10px;background:#1e293b;color:#fff;">
+        @if ($allowReceiptEdit)
+        <span style="margin-right:12px;">เลขที่ใบเสร็จ (แก้ช่องเลขที่มุมขวาบนก่อนพิมพ์ได้) — พิมพ์ครั้งถัดไปจะรันเลขต่อให้เอง</span>
+        @else
+        <span style="margin-right:12px;">เลขที่ใบเสร็จ (จากประวัติการพิมพ์ — อ่านอย่างเดียว)</span>
+        @endif
+        <span style="margin-right:12px;">
+            โหมดพิมพ์:
+            <strong>กระดาษ A4 (หัวข้อ+ข้อมูลเต็ม)</strong>
+        </span>
+        <a href="{{ $rcToggleUrl }}" style="padding:4px 14px;background:#f59e0b;color:#111;border-radius:4px;font-weight:bold;text-decoration:none;margin-right:8px;">
+            สลับเป็นกระดาษใบเสร็จสำเร็จรูป
+        </a>
+        <button type="button" id="rcpPrintBtn" style="padding:4px 14px;background:#16a34a;color:#fff;border:0;border-radius:4px;font-weight:bold;">พิมพ์ใบเสร็จ</button>
+    </div>
     <br>
     <div class="row row_info" style="opacity: 1">
         <div class="col-6">
             <div>
-                @include('payment._rc_right_ref_form', ['page' => 1, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null])
+                @include('payment._rc_right_ref_form', ['page' => 1, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null, 'receiptNoValue' => $rcpValue, 'receiptKey' => $rcpKey, 'printMode' => $printMode, 'allowReceiptEdit' => $allowReceiptEdit])
             </div>
         </div>
         <div class="col-6">
             <div class="right">
-                @include('payment._rc_right_ref_form', ['page' => 2, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null])
+                @include('payment._rc_right_ref_form', ['page' => 2, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null, 'receiptNoValue' => $rcpValue, 'receiptKey' => $rcpKey, 'printMode' => $printMode, 'allowReceiptEdit' => $allowReceiptEdit])
             </div>
         </div>
     </div>
@@ -309,53 +365,62 @@ $c2 = 1;
     <script src="https://cdn.jsdelivr.net/npm/jquery.qrcode@1.0.3/jquery.qrcode.min.js"></script>
     <script>
         $(document).ready(function() {
-            var os = navigator.platform;
+            // sync เลขที่หัวใบเสร็จ (ต้นขั้ว/สำเนา ใช้ key เดียวกัน)
+            $(document).on('input', '.rcp-no-input', function() {
+                var key = $(this).data('rcp-key');
+                var val = $(this).val();
+                $('.rcp-no-print[data-rcp-key="' + key + '"]').find('.rcp-no-value').text(val);
+                $('.rcp-no-input[data-rcp-key="' + key + '"]').not(this).val(val);
+            });
 
-            console.log('os', os)
+            var printing = false;
+            $('#rcpPrintBtn').on('click', function() {
+                if (printing) return;
+                printing = true;
+                var btn = $(this);
+                btn.prop('disabled', true).text('กำลังพิมพ์...');
 
-            $('.btnprint').hide();
-            var css = '@page {  }',
-                head = document.head || document.getElementsByTagName('head')[0],
-                style = document.createElement('style');
-            style.type = 'text/css';
-            style.media = 'print';
-            if (style.styleSheet) {
-                style.styleSheet.cssText = css;
-            } else {
-                style.appendChild(document.createTextNode(css));
-            }
-            head.appendChild(style);
+                var seen = {}, items = [];
+                $('.rcp-no-input').each(function() {
+                    var key = $(this).data('rcp-key');
+                    if (seen[key]) return;
+                    seen[key] = true;
+                    items.push({
+                        receipt_no: $(this).val(),
+                        acc_trans_id_fk: $(this).data('acc-trans-id') || null
+                    });
+                });
 
-            style.type = 'text/css';
-            style.media = 'print';
+                var token = $('input[name="_token"]').first().val();
+                var logUrl = "{{ route('payment.receipt_print_log') }}";
 
-            if (style.styleSheet) {
-                style.styleSheet.cssText = css;
-            } else {
-                style.appendChild(document.createTextNode(css));
-            }
+                var chain = Promise.resolve();
+                items.forEach(function(it) {
+                    chain = chain.then(function() {
+                        return fetch(logUrl, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRF-TOKEN': token,
+                                'Accept': 'application/json'
+                            },
+                            body: JSON.stringify(it)
+                        }).catch(function() {});
+                    });
+                });
 
-            head.appendChild(style);
-
-             window.print();
-             if ($('#type').val() == 'paid_receipt') {
-                setTimeout(function() {
-                     window.location.href = '/payment';
-                 }, 200);
-             } else {
-                 //type == history_recipt
-                 setTimeout(function() {
-
-                    document.querySelector("form").addEventListener("submit", function(evt) {
-                         evt.preventDefault();
-                     });
-
-                     // Just call the .click method of the button
-                     $("input[type='submit']").click();
-
-                 }, 200);
-
-             }
+                chain.then(function() {
+                    window.print();
+                    if ($('#type').val() == 'paid_receipt') {
+                        setTimeout(function() { window.location.href = '/payment'; }, 300);
+                    } else {
+                        setTimeout(function() {
+                            document.querySelector("form").addEventListener("submit", function(evt) { evt.preventDefault(); });
+                            $("input[type='submit']").click();
+                        }, 300);
+                    }
+                });
+            });
         });
     </script>
 @endsection

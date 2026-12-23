@@ -44,6 +44,7 @@ class Organization extends Model
         'owepaper_doc_prefix',
         'payment_expired_days',
         'vat',
+        'receipt_print_mode',
         'payment_qr_type',
         'payment_qr_id',
         'payment_qr_img',

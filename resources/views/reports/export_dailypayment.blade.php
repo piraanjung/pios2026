@@ -61,11 +61,31 @@
                     $rowVat       = (float) ($owe->vat ?? 0);
                     $rowTotalPaid = (float) ($owe->totalpaid ?? 0);
 
-                    $selectedBudgetYear = (string) ($request_selected['budgeryear'][0] ?? '');
-                    $fallbackBudgetYear = preg_match('/\d{2,4}/', $selectedBudgetYear)
-                        ? $selectedBudgetYear
-                        : (string) ($activeBudgetYearName ?? '');
-                    $formattedInvoiceNo = \App\Models\Tabwater\TwInvoice::formatInvoiceRef($owe, $fallbackBudgetYear);
+                    // วันที่รับเงิน format dd/mm/yyyy (พ.ศ.)
+                    $paidAt = $owe->updated_at;
+                    $rowPaidDate = $paidAt
+                        ? date('d/m/', strtotime((string) $paidAt)) . ((int) date('Y', strtotime((string) $paidAt)) + 543)
+                        : '-';
+
+                    // เลขใบแจ้งหนี้ = tw_invoice.inv_no
+                    $rowInvoiceNo = $owe->inv_no ?: '-';
+
+                    // เลขใบเสร็จรับเงิน = tw_acc_transactions.receipt_no
+                    $rowReceiptNo = optional($owe->tw_acc_transactions)->receipt_no ?: '-';
+
+                    // รอบบิล: "พฤศจิกายน 2569" -> "11/69"
+                    $invPName = trim((string) optional($owe->invoice_period)->inv_p_name);
+                    $rowBillPeriod = '-';
+                    if ($invPName !== '') {
+                        $parts = preg_split('/[\s\-]+/', $invPName);
+                        $monthPart = trim($parts[0] ?? '');
+                        $yearPart = trim($parts[1] ?? '');
+                        $yearShort = strlen($yearPart) >= 4 ? substr($yearPart, -2) : $yearPart;
+                        $monthNum = is_numeric($monthPart)
+                            ? str_pad($monthPart, 2, '0', STR_PAD_LEFT)
+                            : \App\Http\Controllers\Api\FunctionsController::fullThaiMonth($monthPart);
+                        $rowBillPeriod = $monthNum . ($yearShort !== '' ? '/' . $yearShort : '');
+                    }
                 @endphp
                 <tr>
                     @if ($firstRow == 1)
@@ -78,7 +98,7 @@
                         <td class="text-right">
                             {{ optional($meterUser->user_subzone)->subzone_name ?? '-' }}
                         </td>
-                        <td class="text-center">{{ $owe->updated_at }}</td>
+                        <td class="text-center">{{ $rowPaidDate }}</td>
                         <?php $firstRow = 0; ?>
                     @else
                         <td class="info_blur">{{ $i }}</td>
@@ -94,11 +114,11 @@
                         <td class="info_blur text-center">
                             {{ optional($meterUser->user_subzone)->subzone_name ?? '-' }}
                         </td>
-                        <td class="info_blur text-center">{{ $owe->updated_at }}</td>
+                        <td class="info_blur text-center">{{ $rowPaidDate }}</td>
                     @endif
-                    <td class="text-center" style="mso-number-format:'\@';">{{ $formattedInvoiceNo }}</td>
-                    <td class="text-center" style="mso-number-format:'\@';">{{ $owe->inv_no ?: '-' }}</td>
-                    <td class="text-end">{{ optional($owe->invoice_period)->inv_p_name ?? '-' }}</td>
+                    <td class="text-center" style="mso-number-format:'\@';">{{ $rowInvoiceNo }}</td>
+                    <td class="text-center" style="mso-number-format:'\@';">{{ $rowReceiptNo }}</td>
+                    <td class="text-end">{{ $rowBillPeriod }}</td>
                     <td class="text-end">{{ $owe->lastmeter }}</td>
                     <td class="text-end">{{ $owe->currentmeter }}</td>
                     <td class="text-end">{{ $rowWaterUsed }}</td>

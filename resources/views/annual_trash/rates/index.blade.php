@@ -86,8 +86,13 @@
                                         </td>
                                         <td class="text-sm">{{ $payrate->kp_usergroup->usergroup_name ?? 'N/A' }}</td>
                                         <td class="text-sm">{{ $payrate->budgetyear->budgetyear_name ?? 'N/A' }}</td>
-                                        <td class="text-sm text-center">{{ number_format($payrate->payrate_permonth, 2) }}</td>
-                                        <td class="text-sm">{{ number_format($payrate->payrate_permonth * 12, 2) }}</td>
+                                        <td class="text-sm text-center">
+                                            {{ number_format($payrate->averageMonthlyRate(), 2) }}
+                                            @if ($payrate->isCustomMonthly())
+                                                <small class="text-muted d-block">แยกตามเดือน</small>
+                                            @endif
+                                        </td>
+                                        <td class="text-sm">{{ number_format($payrate->annualTotal(), 2) }}</td>
                                         <td>
                                             <span
                                                 class="badge badge-sm {{ $payrate->status == 'active' ? 'bg-gradient-success' : 'bg-gradient-danger' }}">

@@ -308,6 +308,7 @@ Route::middleware(['auth', 'role:Admin|finance|Super Admin'])->group(function ()
         Route::get('receipt_print/{account_id_fk?}/{payments?}', [PaymentController::class, 'receipt_print'])->name('receipt_print');
         Route::get('receipt_print_history/{account_id_fk?}', [PaymentController::class, 'receipt_print_history'])->name('receipt_print_history');
         Route::post('receipt_print_multi', [PaymentController::class, 'receipt_print_multi'])->name('receipt_print_multi');
+        Route::post('receipt_print_log', [PaymentController::class, 'receipt_print_log'])->name('receipt_print_log');
         Route::post('store_by_inv_no', [PaymentController::class, 'store_by_inv_no'])->name('store_by_inv_no');
 
         Route::resource('', PaymentController::class)->except(['show', 'edit', 'update'])->parameters(['' => 'payment']);

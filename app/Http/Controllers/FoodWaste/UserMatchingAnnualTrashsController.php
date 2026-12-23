@@ -179,6 +179,7 @@ class UserMatchingAnnualTrashsController extends Controller
             ->map(fn ($p) => [
                 'id' => $p->id,
                 'text' => trim($p->user->firstname . ' ' . $p->user->lastname) . ($p->user->address ? ' (' . $p->user->address . ')' : ''),
+                'address' => (string) ($p->user->address ?? ''),
             ])->values();
         $issueTypes = FoodWasteIssueType::where('is_active', 1)->get(['id', 'name', 'color']);
         $mapCfg = [

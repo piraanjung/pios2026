@@ -19,11 +19,13 @@ use App\Models\Tabwater\TwCutmeter;
 use App\Models\Tabwater\TwInvoice;
 use App\Models\Tabwater\TwInvoiceHistory;
 use App\Support\OrgPrintHelper;
+use App\Support\ReceiptNumberCounter;
 
 class PaymentController extends Controller
 {
     public function index(Request $request)
     {
+
         // 1. จัดการ Session ของ Subzone (เหมือนเดิม)
         if ($request->session()->has('payment_subzone_selected')) {
             if (collect($request->get('subzone_id_lists'))->isNotEmpty()) {
@@ -201,6 +203,8 @@ class PaymentController extends Controller
         $sum_total = $invoices->sum('totalpaid'); // ยอดสุทธิ
 
         // 4. สร้าง Transaction (ใบเสร็จรับเงิน Header) เพียง 1 รายการ
+        [$receipt_no, $receipt_running_no] = $this->nextReceiptNumber(Auth::user()->org_id_fk);
+
         $accTrans = new TwAccTransactions();
         $accTrans->meter_id_fk       = $meter_id;
         $accTrans->vatsum            = $sum_vat;
@@ -209,13 +213,13 @@ class PaymentController extends Controller
         $accTrans->totalpaidsum      = $sum_total;
         $accTrans->status            = '1';
         $accTrans->cashier           = Auth::id();
+        $accTrans->receipt_no        = $receipt_no;
         $accTrans->created_at        =  now();
         $accTrans->updated_at        =  now();
         $accTrans->save();
 
-        // 5. เตรียมข้อมูล User และ Running Number ใบเสร็จ
+        // 5. เตรียมข้อมูล User
         $twUserInfo = TwMeterInfos::find($meter_id);
-        $receipt_running_no = (new FunctionsController())->nextOrgInvoiceSequence(Auth::user()->org_id_fk); // เลขที่ใบเสร็จรับเงินตาม org
         $nextLastmeter = $twUserInfo->last_meter_recording;
 
         // 6. Loop Update Invoice (Link ไปหา Transaction)
@@ -223,7 +227,7 @@ class PaymentController extends Controller
         foreach ($invoices as $inv) {
             $inv->status          = 'paid';
             $inv->acc_trans_id_fk = $accTrans->id; // **Key สำคัญ: ผูกบิลกับ Transaction**
-            $inv->updated_at      = ($inv->meter_id_fk >= 7001 && $inv->meter_id_fk <= 7600) ? $inv->updated_at : now();
+            $inv->updated_at      =  now();//($inv->meter_id_fk >= 7001 && $inv->meter_id_fk <= 7600) ? $inv->updated_at :
             $inv->save();
 
             // เช็คเลขมิเตอร์ล่าสุด
@@ -285,14 +289,34 @@ class PaymentController extends Controller
         $twUserInfo->save();
 
         // 9. ส่งไปพิมพ์ใบเสร็จ (ส่ง Transaction ID ไปเลย แม่นยำกว่า)
-        return $this->receipt_print_by_trans($accTrans->id);
+        // เป็นหน้าหลังบันทึกการชำระเงิน: อนุญาตให้แก้เลขที่ใบเสร็จ + รันเลขถัดไปอัตโนมัติ
+        return $this->receipt_print_by_trans($accTrans->id, true);
     }
     /**
      * Summary of receipt_print_by_trans
      * @param mixed $acc_trans_id
      * @return \Illuminate\Contracts\View\View
      */
-    private function receipt_print_by_trans($acc_trans_id)
+    /**
+     * โหมดการพิมพ์ใบเสร็จ: 'preprinted' (ฟอร์มสำเร็จรูป) | 'a4' (พิมพ์หัวข้อ+ข้อมูลเต็มลง A4)
+     * ลำดับความสำคัญ: override ที่หน้าพิมพ์ (?print_mode= หรือ input print_mode) > ค่าตั้งค่าขององค์กร
+     */
+    private function resolveReceiptPrintMode(?array $orgCtx = null): string
+    {
+        $override = request()->input('print_mode');
+        if (in_array($override, ['preprinted', 'a4'], true)) {
+            return $override;
+        }
+
+        $orgMode = $orgCtx['receipt_print_mode'] ?? null;
+        if (in_array($orgMode, ['preprinted', 'a4'], true)) {
+            return $orgMode;
+        }
+
+        return 'preprinted';
+    }
+
+    private function receipt_print_by_trans($acc_trans_id, bool $allowReceiptEdit = false)
     {
         $invoicesPaidForPrint = TwInvoice::where('acc_trans_id_fk', $acc_trans_id)
             ->with([
@@ -309,7 +333,7 @@ class PaymentController extends Controller
                           ]);
                 },
                 'tw_acc_transactions' => function ($query) {
-                    $query->select('id', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'updated_at')
+                    $query->select('id', 'receipt_no', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'created_at', 'updated_at')
                         ->with('cashier_info:id,prefix,firstname,lastname,signature_img');
                 }
             ])
@@ -317,9 +341,19 @@ class PaymentController extends Controller
 
         $orgId = (int) ($invoicesPaidForPrint->first()?->org_id_fk ?? Auth::user()?->org_id_fk ?? 0);
         $orgCtx = OrgPrintHelper::resolve($orgId ?: null);
+        $printMode = $this->resolveReceiptPrintMode($orgCtx);
         $type = 'paid_receipt';
         $from_blade = 'payment.index';
-        return view('payment.receipt_print', compact('invoicesPaidForPrint', 'type', 'from_blade', 'orgCtx'));
+        $view = $printMode === 'a4' ? 'payment.receipt_print' : 'payment.receipt_print_preprinted';
+
+        // หน้าอื่นที่ไม่ใช่ flow บันทึกการชำระเงิน: แสดงเลขที่ใบเสร็จจาก log การพิมพ์ล่าสุด (อ่านอย่างเดียว)
+        $receiptNoValue = null;
+        if (!$allowReceiptEdit) {
+            $receiptNoValue = ReceiptNumberCounter::latestForTransaction((int) $acc_trans_id)
+                ?: ($invoicesPaidForPrint->first()?->tw_acc_transactions?->receipt_no ?? null);
+        }
+
+        return view($view, compact('invoicesPaidForPrint', 'type', 'from_blade', 'orgCtx', 'printMode', 'allowReceiptEdit', 'receiptNoValue'));
     }
     public function store_by_inv_no(Request $request)
     {
@@ -345,24 +379,27 @@ class PaymentController extends Controller
             $reserve_meter_sum = $inv_infos->sum('reserve_meter');
             $totalpaid_sum = $inv_infos->sum('totalpaid');
 
+            [$receipt_no, $receipt_running_no] = $this->nextReceiptNumber(Auth::user()->org_id_fk);
+
             $acc_trans = new TwAccTransactions();
             $acc_trans->meter_id_fk       = $req_meter_id;
             $acc_trans->org_id_fk         = Auth::user()->org_id_fk;
+            $acc_trans->receipt_no        = $receipt_no;
             $acc_trans->paidsum           = $paid_sum;
             $acc_trans->vatsum            = $vat_sum;
             $acc_trans->reserve_meter_sum = $reserve_meter_sum;
             $acc_trans->totalpaidsum      = $totalpaid_sum;
             $acc_trans->status            = '1';
             $acc_trans->cashier           = Auth::id();
-            $acc_trans->created_at        = ($req_meter_id >= 7001 && $req_meter_id <= 7600) ? '2026-10-29 09:53:12' : now();
-            $acc_trans->updated_at        = ($req_meter_id >= 7001 && $req_meter_id <= 7600) ? '2026-10-29 09:53:12' : now();
+            $acc_trans->created_at        =  now();//($req_meter_id >= 7001 && $req_meter_id <= 7600) ? '2026-10-29 09:53:12' :
+            $acc_trans->updated_at        =  now();//($req_meter_id >= 7001 && $req_meter_id <= 7600) ? '2026-10-29 09:53:12' :
             $acc_trans->save();
 
             foreach ($inv_infos as $inv) {
                 $inv->status          = 'paid';
                 $inv->recorder_id     = Auth::id();
                 $inv->acc_trans_id_fk = $acc_trans->id;
-                $inv->updated_at      = ($inv->meter_id_fk >= 7001 && $inv->meter_id_fk <= 7600) ? $inv->updated_at : now();
+                $inv->updated_at      =  now();//($inv->meter_id_fk >= 7001 && $inv->meter_id_fk <= 7600) ? $inv->updated_at :
                 $inv->save();
             }
 
@@ -373,7 +410,7 @@ class PaymentController extends Controller
                     $usermeter_info->last_meter_recording = $maxCurrentMeter;
                 }
                 $usermeter_info->owe_count    = max(0, intval($usermeter_info->owe_count) - $inv_infos->count());
-                $usermeter_info->inv_no_index = (new FunctionsController())->nextOrgInvoiceSequence(Auth::user()->org_id_fk);
+                $usermeter_info->inv_no_index = $receipt_running_no;
                 $usermeter_info->updated_at   = now();
                 $usermeter_info->save();
             }
@@ -393,7 +430,7 @@ class PaymentController extends Controller
                               ]);
                     },
                     'tw_acc_transactions' => function ($query) {
-                        $query->select('id', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'updated_at')
+                        $query->select('id', 'receipt_no', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'created_at', 'updated_at')
                               ->with('cashier_info:id,prefix,firstname,lastname,signature_img');
                     }
                 ])
@@ -405,11 +442,42 @@ class PaymentController extends Controller
         }
 
         $orgCtx = OrgPrintHelper::resolve((int) (Auth::user()?->org_id_fk ?? 0) ?: null);
+        $printMode = $this->resolveReceiptPrintMode($orgCtx);
         $type = 'paid_receipt';
         $from_blade = 'payment.index';
-        return view('payment.receipt_print_multi', compact('arr', 'type', 'from_blade', 'orgCtx'));
+        $view = $printMode === 'a4' ? 'payment.receipt_print_multi' : 'payment.receipt_print_preprinted_multi';
+        // เป็นหน้าหลังบันทึกการชำระเงิน: อนุญาตให้แก้เลขที่ใบเสร็จ + รันเลขถัดไปอัตโนมัติ
+        $allowReceiptEdit = true;
+        $receiptNoValue = null;
+        return view($view, compact('arr', 'type', 'from_blade', 'orgCtx', 'printMode', 'allowReceiptEdit', 'receiptNoValue'));
     }
 
+
+    /**
+     * บันทึกการพิมพ์ใบเสร็จ (เลขที่ที่พิมพ์จริง) + นับจำนวนครั้งที่พิมพ์
+     */
+    public function receipt_print_log(Request $request)
+    {
+        $request->validate([
+            'receipt_no'      => 'required|string|max:50',
+            'acc_trans_id_fk' => 'nullable|integer',
+        ]);
+
+        $orgId = (int) (session('active_org_id') ?? (Auth::user()?->org_id_fk ?? 0));
+
+        ReceiptNumberCounter::record(
+            $orgId,
+            $request->filled('acc_trans_id_fk') ? (int) $request->input('acc_trans_id_fk') : null,
+            (string) $request->input('receipt_no'),
+            Auth::id()
+        );
+
+        return response()->json([
+            'ok'    => true,
+            'next'  => ReceiptNumberCounter::format(ReceiptNumberCounter::nextForOrg($orgId)),
+            'count' => ReceiptNumberCounter::printCount($orgId),
+        ]);
+    }
 
     public function receipt_print(Request $request, $account_id_fk = null)
     {
@@ -438,7 +506,7 @@ class PaymentController extends Controller
                     ]);
             },
             'tw_acc_transactions' => function ($query) {
-                return $query->select('id', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'updated_at')
+                return $query->select('id', 'receipt_no', 'paidsum', 'vatsum', 'totalpaidsum', 'cashier', 'created_at', 'updated_at')
                     ->where('status', 1)
                     ->with('cashier_info:id,prefix,firstname,lastname,signature_img');
             },
@@ -503,11 +571,17 @@ class PaymentController extends Controller
 
         $orgId = (int) ($invoicesPaidForPrint->first()?->org_id_fk ?? Auth::user()?->org_id_fk ?? 0);
         $orgCtx = OrgPrintHelper::resolve($orgId ?: null);
+        $printMode = $this->resolveReceiptPrintMode($orgCtx);
         $newId = (new FunctionsController())->createInvoiceNumberString($id);
         $type = 'payment_search';
         $from_blade = 'payment.history';
 
-        return view('payment.receipt_print', compact('invoicesPaidForPrint', 'newId', 'type', 'from_blade', 'orgCtx'));
+        $view = $printMode === 'a4' ? 'payment.receipt_print' : 'payment.receipt_print_preprinted';
+        // หน้าประวัติ: อ่านเลขที่ใบเสร็จจาก log การพิมพ์ล่าสุดเท่านั้น
+        $allowReceiptEdit = false;
+        $receiptNoValue = ReceiptNumberCounter::latestForTransaction((int) $id)
+            ?: ($invoicesPaidForPrint->first()?->tw_acc_transactions?->receipt_no ?? null);
+        return view($view, compact('invoicesPaidForPrint', 'newId', 'type', 'from_blade', 'orgCtx', 'printMode', 'allowReceiptEdit', 'receiptNoValue'));
     }
 
     public function receipt_print_multi(Request $request)
@@ -527,10 +601,20 @@ class PaymentController extends Controller
 
         $firstOrgId = (int) ($arr[0]->first()?->org_id_fk ?? Auth::user()?->org_id_fk ?? 0);
         $orgCtx = OrgPrintHelper::resolve($firstOrgId ?: null);
+        $printMode = $this->resolveReceiptPrintMode($orgCtx);
         $type = 'history_receipt';
         $from_blade = 'payment.search';
 
-        return view('payment.receipt_print_multi', compact('arr', 'type', 'from_blade', 'orgCtx'));
+        $view = $printMode === 'a4' ? 'payment.receipt_print_multi' : 'payment.receipt_print_preprinted_multi';
+        // หน้าประวัติ: อ่านเลขที่ใบเสร็จจาก log การพิมพ์ล่าสุดของแต่ละ transaction (อ่านอย่างเดียว)
+        $allowReceiptEdit = false;
+        $savedReceiptNos = [];
+        foreach ($arr as $group) {
+            $first = $group->first();
+            $savedReceiptNos[] = ReceiptNumberCounter::latestForTransaction((int) ($first?->acc_trans_id_fk ?? 0))
+                ?: ($first?->tw_acc_transactions?->receipt_no ?? null);
+        }
+        return view($view, compact('arr', 'type', 'from_blade', 'orgCtx', 'printMode', 'allowReceiptEdit', 'savedReceiptNos'));
     }
 
     public function search(Request $request)
@@ -941,6 +1025,39 @@ class PaymentController extends Controller
         });
 
         return view('payment.paymenthistory', compact('invoices_paid'));
+    }
+
+    /**
+     * ออกเลขที่ใบเสร็จรับเงิน (ระดับหัวใบเสร็จ) ตาม sequence ต่อ org + ปีงบประมาณ
+     * รูปแบบ: RC-{org_code}-{yy}-{00001} (yy = 2 หลักท้ายของปีงบประมาณ, รัน 5 หลัก)
+     * คืนค่า [receipt_no (string), running_no (int)]
+     */
+    private function nextReceiptNumber(?int $orgId = null): array
+    {
+        $orgId = $orgId ?? (int) (Auth::user()?->org_id_fk ?? 0);
+
+        // ปีงบประมาณ active ของ org (เช่น 2570 -> yy = "70")
+        $budgetYearName = (string) (BudgetYear::withoutGlobalScopes()
+            ->where('org_id_fk', $orgId)
+            ->where('status', 'active')
+            ->value('budgetyear_name') ?? '');
+        if ($budgetYearName === '') {
+            $budgetYearName = (string) ((int) date('Y') + 543);
+        }
+        $yy = substr($budgetYearName, -2);
+
+        // sequence ต่อ (org, ปีงบประมาณ)
+        $seqYear = ctype_digit($budgetYearName) ? (int) $budgetYearName : (int) date('Y');
+        $runningNo = (int) FunctionsController::nextOrgInvoiceSequence($orgId, $seqYear);
+
+        $orgCode = $orgId > 0
+            ? (string) (Organization::where('id', $orgId)->value('org_code') ?: 'ORG')
+            : 'ORG';
+
+        return [
+            'RC-' . $orgCode . '-' . $yy . '-' . str_pad((string) $runningNo, 5, '0', STR_PAD_LEFT),
+            $runningNo,
+        ];
     }
 
     public function destroy($acc_trans_id_fk)

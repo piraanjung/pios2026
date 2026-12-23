@@ -433,7 +433,7 @@ class SmartUtilityController extends Controller
     {
         $orgId = $this->getOrgId();
         $d = $request->validate([
-            'org_name' => 'required|string|max:100',
+            'org_name' => 'nullable|string|max:100',
             'area_name' => 'nullable|string|max:100',
             'elec_prefix' => 'nullable|string|max:10',
             'water_prefix' => 'nullable|string|max:10',
@@ -442,7 +442,18 @@ class SmartUtilityController extends Controller
             'center_lat' => 'nullable|numeric|between:-90,90',
             'center_lng' => 'nullable|numeric|between:-180,180',
             'staff_pass' => 'nullable|string|max:50',
+            'extra' => 'nullable|array',
         ]);
+
+        $existing = SmartUtilityConfig::where('org_id_fk', $orgId)->first();
+        if (isset($d['extra']) && is_array($d['extra'])) {
+            $d['extra'] = array_merge(is_array($existing?->extra) ? $existing->extra : [], $d['extra']);
+        }
+        if (empty($d['org_name']) && !$existing) {
+            $d['org_name'] = 'อบต.เสม็ดใต้';
+        } elseif (empty($d['org_name'])) {
+            unset($d['org_name']);
+        }
 
         $config = SmartUtilityConfig::updateOrCreate(
             ['org_id_fk' => $orgId],

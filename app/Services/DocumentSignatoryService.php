@@ -159,7 +159,8 @@ class DocumentSignatoryService
                 $label = trim((string) ($approvalRow?->step_name ?? ''));
             }
             if ($label === '') {
-                $label = trim((string) ($step->role_name ?: ('ผู้อนุมัติขั้นที่ ' . $stepOrder)));
+                // ไม่ตั้งชื่อขั้นอนุมัติ = ไม่แสดง label (ค่าเริ่มต้นเป็นค่าว่าง)
+                $label = trim((string) ($step->role_name ?? ''));
             }
 
             $position = trim((string) ($step->position_title ?? ''));

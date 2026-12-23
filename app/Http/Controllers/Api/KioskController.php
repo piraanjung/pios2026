@@ -707,6 +707,8 @@ class KioskController extends Controller
     public function syncKioskStatus(Request $request)
     {
         $kioskCode     = $request->input('kiosk_id', 'KIOSK-001');
+        $slotId        = max(1, (int) $request->input('slot_id', 1));
+        $roleMode      = $request->input('role_mode', $slotId > 1 ? 'terminal' : 'master');
         $kioskStucked  = filter_var($request->input('kiosk_stucked', false), FILTER_VALIDATE_BOOLEAN);
         $kioskFulled   = filter_var($request->input('kiosk_fulled', false), FILTER_VALIDATE_BOOLEAN);
         $status        = $request->input('status', 'idle');
@@ -751,6 +753,14 @@ class KioskController extends Controller
                 if (empty($sensor['code'])) {
                     continue;
                 }
+                $rawCode = (string) $sensor['code'];
+                $sensorCode = ($slotId > 1 && !str_starts_with($rawCode, "S{$slotId}_"))
+                    ? "S{$slotId}_{$rawCode}"
+                    : $rawCode;
+                $sensorLabel = ($slotId > 1)
+                    ? "[ช่อง {$slotId}] " . ($sensor['name'] ?? $rawCode)
+                    : ($sensor['name'] ?? $rawCode);
+
                 $sStatus = in_array($sensor['status'] ?? 'ok', ['ok', 'warning', 'error', 'offline'], true)
                     ? $sensor['status']
                     : 'ok';
@@ -759,7 +769,7 @@ class KioskController extends Controller
                     $hasCriticalError = true;
                 }
                 if (in_array($sStatus, ['error', 'warning', 'offline'], true)) {
-                    $label = $sensor['name'] ?? $sensor['code'];
+                    $label = $sensorLabel;
                     $msg = $sensor['error_message'] ?? strtoupper($sStatus);
                     $errorMessages[] = "{$label}: {$msg}";
                 }
@@ -767,10 +777,10 @@ class KioskController extends Controller
                 KioskSensor::updateOrCreate(
                     [
                         'kiosk_id' => $kiosk->id,
-                        'sensor_code' => $sensor['code'],
+                        'sensor_code' => $sensorCode,
                     ],
                     [
-                        'sensor_name' => $sensor['name'] ?? $sensor['code'],
+                        'sensor_name' => $sensorLabel,
                         'sensor_type' => in_array($sensor['type'] ?? 'mcu_sensor', ['mcu_sensor', 'actuator', 'camera', 'system'], true)
                             ? $sensor['type']
                             : 'mcu_sensor',
@@ -784,15 +794,17 @@ class KioskController extends Controller
 
             $newStatus = $hasCriticalError ? 'maintenance' : $status;
             $updateData = [
-                'status'             => in_array($newStatus, ['idle', 'active', 'maintenance', 'offline'], true) ? $newStatus : 'idle',
                 'last_online_at'     => now(),
                 'last_error_summary' => !empty($errorMessages) ? mb_substr(implode(' | ', $errorMessages), 0, 255) : null,
             ];
+            if ($slotId === 1 || $hasCriticalError) {
+                $updateData['status'] = in_array($newStatus, ['idle', 'active', 'maintenance', 'offline'], true) ? $newStatus : 'idle';
+            }
 
-            if (is_numeric($binDistance) && (float) $binDistance >= 0) {
+            if ($slotId === 1 && is_numeric($binDistance) && (float) $binDistance >= 0) {
                 $updateData['bin_distance_cm'] = round((float) $binDistance, 2);
             }
-            if (is_numeric($binFillPct)) {
+            if ($slotId === 1 && is_numeric($binFillPct)) {
                 $updateData['bin_fill_percent'] = max(0, min(100, (int) $binFillPct));
             }
 
@@ -802,6 +814,8 @@ class KioskController extends Controller
         return response()->json([
             'success'        => true,
             'kiosk_id'       => $kioskCode,
+            'slot_id'        => $slotId,
+            'role_mode'      => $roleMode,
             'kiosk_stucked'  => $kioskStucked,
             'kiosk_fulled'   => $kioskFulled,
             'status'         => $kiosk?->status ?? $status,
@@ -820,6 +834,7 @@ class KioskController extends Controller
         $userId      = $request->input('user_id');
         $phone       = $request->input('phone');
         $kioskCode   = $request->input('kiosk_id', 'KIOSK-001');
+        $slotId      = max(1, (int) $request->input('slot_id', 1));
         $itemsRaw    = $request->input('items', []);
         $items       = is_string($itemsRaw) ? json_decode($itemsRaw, true) : $itemsRaw;
 
@@ -830,7 +845,7 @@ class KioskController extends Controller
             ], 400);
         }
 
-        return DB::transaction(function () use ($userId, $phone, $kioskCode, $items, $pricing, $walletService) {
+        return DB::transaction(function () use ($userId, $phone, $kioskCode, $slotId, $items, $pricing, $walletService) {
             $user = null;
             if ($userId) {
                 $user = User::withoutGlobalScopes()->find($userId);
@@ -899,7 +914,7 @@ class KioskController extends Controller
                 }
             }
 
-            $transNo = 'KSK-' . now()->format('ymdHis') . '-' . strtoupper(Str::random(3));
+            $transNo = 'KSK' . $slotId . '-' . now()->format('ymdHis') . '-' . strtoupper(Str::random(3));
 
             // สร้าง Transaction Header ใน kp_purchase_transactions
             $transaction = new KpPurchaseTransaction();
@@ -1084,7 +1099,7 @@ class KioskController extends Controller
                     'kp_purchase_transaction',
                     (int) $transaction->id,
                     (int) $uid,
-                    "ขายขวดตู้ Kiosk {$transNo} ({$rewardMode})",
+                    "ขายขวดตู้ Kiosk {$transNo} ช่อง {$slotId} ({$rewardMode})",
                     $totalAmount > 0
                 );
             }
@@ -1092,6 +1107,7 @@ class KioskController extends Controller
             return response()->json([
                 'success'           => true,
                 'kiosk_reward_mode' => $rewardMode,
+                'slot_id'           => $slotId,
                 'trans_no'          => $transNo,
                 'total_amount'      => round($totalAmount, 2),
                 'total_points'      => round($totalPoints, 2),

@@ -196,6 +196,8 @@ Route::middleware(['auth'])->prefix('keptkayas')->name('keptkayas.')->group(func
     });
 
     Route::get('bins/preview-codes', [BinsController::class, 'previewCodes'])->name('bins.preview_codes');
+    Route::get('bins/user-options', [BinsController::class, 'userOptions'])->name('bins.user_options');
+    Route::post('bins/{bin}/bind-user', [BinsController::class, 'bindUser'])->name('bins.bind_user');
     Route::resource('bins', BinsController::class);
 
     // 8. Waste Bins Specifics
@@ -208,6 +210,7 @@ Route::middleware(['auth'])->prefix('keptkayas')->name('keptkayas.')->group(func
     });
     // หมายเหตุ: Routes ข้างล่างนี้อยู่นอก prefix /{w_user}/waste-bins แต่อยู่ใน keptkayas group
     Route::put('waste-bins/{waste_bin}', [AnnualTrashController::class, 'update'])->name('waste_bins.update');
+    Route::post('waste-bins/{waste_bin}/position', [AnnualTrashController::class, 'updatePosition'])->name('waste_bins.update_position');
     Route::delete('waste-bins/{waste_bin}', [AnnualTrashController::class, 'destroy'])->name('waste_bins.destroy');
     Route::get('waste-bins/map/bin-options', [AnnualTrashController::class, 'binOptions'])->name('waste_bins.map.options');
     Route::post('waste-bins/map', [AnnualTrashController::class, 'storeFromMap'])->name('waste_bins.map.store');

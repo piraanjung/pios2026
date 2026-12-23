@@ -149,7 +149,7 @@
     const FONT_FAMILY = 'Sarabun, sans-serif';
     const LINE_HEIGHT = FONT_SIZE * 1.5;
     const MARGIN_X = 10;
-    const qrCodeSize = 250;
+    const qrCodeSize = 320;
 
     // Function to update the status
     function updateStatus(message, type = 'info') {
@@ -287,11 +287,11 @@ async function connectToPrinter() {
             dataToSend.set(command, 0);
             dataToSend.set(bitmapData, command.length);
 
-            const CHUNK_SIZE = 220;
+            const CHUNK_SIZE = 128;
             for (let i = 0; i < dataToSend.length; i += CHUNK_SIZE) {
                 const chunk = dataToSend.slice(i, i + CHUNK_SIZE);
                 await printCharacteristic.writeValueWithoutResponse(chunk);
-                await new Promise(r => setTimeout(r, 50));
+                await new Promise(r => setTimeout(r, 65));
             }
             await printCharacteristic.writeValueWithoutResponse(new Uint8Array([0x0A, 0x0A, 0x0A, 0x0A]));
             updateStatus('ส่งรูปภาพสำเร็จ!', 'success');
@@ -299,6 +299,46 @@ async function connectToPrinter() {
             updateStatus(`การพิมพ์รูปภาพล้มเหลว: ${error.message}`, 'error');
             console.error('Image print error:', error);
         }
+    }
+
+    // วาด QR เป็น pixel ตรง ๆ ด้วย integer scale + quiet zone เพื่อให้พิมพ์ความร้อนแล้วสแกนง่าย
+    async function renderQrAtIntegerScale(text, maxSize) {
+        const marginModules = 4;
+        let modulesSize = 0;
+        let modulesData = null;
+        try {
+            const qr = QRCode.create(text, { errorCorrectionLevel: 'M' });
+            modulesSize = qr.modules.size;
+            modulesData = qr.modules.data;
+        } catch (e) {
+            console.warn('QRCode.create fallback:', e);
+        }
+
+        if (modulesData && modulesSize > 0) {
+            const totalModules = modulesSize + marginModules * 2;
+            const scale = Math.max(2, Math.floor(maxSize / totalModules));
+            const size = totalModules * scale;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = false;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, size, size);
+            ctx.fillStyle = '#000000';
+            for (let row = 0; row < modulesSize; row++) {
+                for (let col = 0; col < modulesSize; col++) {
+                    if (modulesData[row * modulesSize + col]) {
+                        ctx.fillRect((col + marginModules) * scale, (row + marginModules) * scale, scale, scale);
+                    }
+                }
+            }
+            return { canvas, size };
+        }
+
+        const canvas = document.createElement('canvas');
+        await QRCode.toCanvas(canvas, text, { width: maxSize, margin: 4, errorCorrectionLevel: 'M' });
+        return { canvas, size: canvas.width };
     }
 
     // Function to generate the invoice on the canvas
@@ -326,22 +366,20 @@ async function connectToPrinter() {
             }
         });
 
-        let zero18 = "000000000000000000";
-        // $("#qrcode #qrcode_div").html("")
-        let inv_id =
-            zero18.slice(0, 18 - (data.inv_id).toString().length) +
-            "" +
-            data.inv_id;
-        let meter_id =
-            zero18.slice(0, 18 - (data.meter_id).toString().length) +
-            "" +
-            data.meter_id;
+        // QR ใช้ค่าจากระบบเท่านั้น (Biller ID/format/ref/padding มาจาก /admin/settings ผ่าน PaymentQrBuilder)
+        // ถ้าระบบไม่ได้ตั้งค่า QR หรือไม่มี Biller ID → ไม่สร้าง QR เลย
+        const serverQr = data.qr;
+        const qrCodeText = (serverQr && serverQr.enabled && serverQr.mode === 'payload' && serverQr.payload)
+            ? serverQr.payload
+            : null;
+        console.log('qr config', serverQr, 'payload', qrCodeText);
 
-        let payment_str = `|099400035262000\n${meter_id}\n${inv_id}\n${(data.netpaid).toString().replace(".", "")}`;
-        // $("#qrcode_textarea").val(payment_str);
-        console.log('payment_str', payment_str)
-
-        const qrCodeText = payment_str; // ข้อมูลสำหรับ QR Code
+        let qrRender = null;
+        let qrRenderedSize = 0;
+        if (qrCodeText) {
+            qrRender = await renderQrAtIntegerScale(qrCodeText, qrCodeSize);
+            qrRenderedSize = qrRender.size;
+        }
 
         // วาด QR code ลงบน Canvas ใบเสร็จหลัก
 
@@ -378,7 +416,9 @@ async function connectToPrinter() {
         currentY += pad + 10;
         currentY += lineHeight + pad + 10; // ยอดรวม
         currentY += lineHeight + 5; // โปรดชำระเงิน
-        currentY += lineHeight + qrCodeSize;
+        if (qrRenderedSize > 0) {
+            currentY += lineHeight + qrRenderedSize;
+        }
         currentY += lineHeight + pad; // โปรดชำระเงินภายในวันที่
         currentY += lineHeight + pad;
         currentY += lineHeight + pad;
@@ -530,17 +570,17 @@ async function connectToPrinter() {
         ctx.fillText(data.netpaid +' บาท', canvas.width - 10, drawY + lineHeight);
         drawY += lineHeight + pad+10;
 
-        ctx.font = `${mediumFontSize}`;
-        ctx.textAlign = 'center';
-        ctx.fillText(`( สแกน QR Code เพื่อชำระเงิน ${data.netpaid} บาท)`, canvas.width/2, drawY + lineHeight);
-        drawY +=5;
-        await QRCode.toCanvas(qrCodeCanvas, qrCodeText, {
-            width: qrCodeSize
-        });
-        const qrCodeX = (canvas.width / 2) - (qrCodeSize / 2);
-        const qrCodeY = drawY + lineHeight;
-        ctx.drawImage(qrCodeCanvas, qrCodeX, qrCodeY);
-        drawY += lineHeight + qrCodeSize;
+        if (qrRender && qrRenderedSize > 0) {
+            ctx.font = `${mediumFontSize}`;
+            ctx.textAlign = 'center';
+            ctx.fillText(`( สแกน QR Code เพื่อชำระเงิน ${data.netpaid} บาท)`, canvas.width/2, drawY + lineHeight);
+            drawY += 5;
+            ctx.imageSmoothingEnabled = false;
+            const qrCodeX = Math.round((canvas.width - qrRenderedSize) / 2);
+            const qrCodeY = Math.round(drawY + lineHeight);
+            ctx.drawImage(qrRender.canvas, qrCodeX, qrCodeY);
+            drawY += lineHeight + qrRenderedSize;
+        }
 
         // Footer
         ctx.font = smallFontSize;

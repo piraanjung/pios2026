@@ -3,7 +3,7 @@
   "appName": "Envsogo Staff",
   "webDir": "www",
   "server": {
-    "url": "https://adb7-1-47-95-73.ngrok-free.app/acc",
+    "url": "https://43ca-1-46-50-205.ngrok-free.app/acc",
     "cleartext": true,
     "androidScheme": "http"
   },

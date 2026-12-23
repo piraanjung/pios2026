@@ -35,7 +35,7 @@
                 <div class="col-md-6">
                     <div class="input-group input-group-sm">
                         <span class="input-group-text bg-gray-100 border-end-0"><i class="fas fa-search text-secondary"></i></span>
-                        <input type="text" name="search" class="form-control ps-2" placeholder="ค้นชื่อ, เบอร์โทร, เลขบัตรประชาชน..." value="{{ request('search') }}">
+                        <input type="text" name="search" class="form-control ps-2" placeholder="ค้นชื่อ, เบอร์โทร, เลขบัตรประชาชน, บ้านเลขที่..." value="{{ request('search') }}">
                     </div>
                 </div>
                 <div class="col-md-4">

@@ -23,11 +23,40 @@ class AnnualTrashSubscription extends Model
         'payrate_permonth_id_fk', 
         'annual_fee', 
         'month_fee', 
+        'monthly_fees',
         'total_paid_amt', 
         'status', 
         'created_at', 
         'updated_at', 
     ]; 
+
+    protected $casts = [
+        'monthly_fees' => 'array',
+    ];
+
+    /** มีการกำหนดค่าบริการรายเดือนแยกเดือนหรือไม่ */
+    public function hasCustomMonthlyFees(): bool
+    {
+        return !empty($this->monthly_fees);
+    }
+
+    /**
+     * ค่าบริการของเดือนนั้น (calendar month 1..12)
+     * - ถ้ามี monthly_fees (โหมดแยกเดือน) ใช้ค่านั้น
+     * - ถ้าไม่มี ใช้ month_fee (โหมดเท่ากันทุกเดือน)
+     */
+    public function monthlyFeeFor(int $calendarMonth): float
+    {
+        $fees = is_array($this->monthly_fees) ? $this->monthly_fees : [];
+        if (array_key_exists($calendarMonth, $fees)) {
+            return round((float) $fees[$calendarMonth], 2);
+        }
+        if (array_key_exists((string) $calendarMonth, $fees)) {
+            return round((float) $fees[(string) $calendarMonth], 2);
+        }
+
+        return round((float) $this->month_fee, 2);
+    }
 
     // Relation ไปยังถังขยะ
     public function AnnualTrash() 

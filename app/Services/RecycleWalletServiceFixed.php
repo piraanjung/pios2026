@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Models\Admin\Organization;
-use App\Models\Keptkaya\KpRecycleBankMember;
+use App\Models\KeptKaya\KpRecycleBankMember;
 use App\Models\KeptKaya\KpWalletTransaction;
 use App\Models\KpBankAccount;
 use App\Models\User;

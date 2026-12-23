@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Http\Controllers\AnnualTrash\AnnualBatchController;
 use App\Http\Controllers\AnnualTrash\AnnualTrashController;
 use App\Http\Controllers\AnnualTrash\AnnualTrashMemberController;
+use App\Http\Controllers\AnnualTrash\AnnualTrashPayratePerMonthController;
+use App\Models\FoodWaste\FoodAnnualTrashStocks;
 use App\Models\Admin\OrgDocumentWorkflow;
 use App\Models\AnnualTrash\AnnualTrash;
 use App\Models\AnnualTrash\AnnualTrashMember;
@@ -174,6 +176,8 @@ class AnnualTrashWorkflowAndLayoutTest extends TestCase
             $table->unsignedBigInteger('kp_usergroup_idfk');
             $table->unsignedBigInteger('budgetyear_idfk');
             $table->decimal('payrate_permonth', 10, 2);
+            $table->string('rate_mode', 20)->default('equal');
+            $table->json('monthly_rates')->nullable();
             $table->decimal('vat', 10, 2)->default(0);
             $table->string('status')->default('active');
             $table->integer('deleted')->default(0);
@@ -216,6 +220,7 @@ class AnnualTrashWorkflowAndLayoutTest extends TestCase
             $table->unsignedBigInteger('payrate_permonth_id_fk')->nullable();
             $table->decimal('annual_fee', 10, 2);
             $table->decimal('month_fee', 10, 2);
+            $table->json('monthly_fees')->nullable();
             $table->decimal('total_paid_amt', 10, 2)->default(0);
             $table->string('status')->default('pending');
             $table->timestamps();
@@ -476,5 +481,137 @@ class AnnualTrashWorkflowAndLayoutTest extends TestCase
         $this->assertSame('ผู้อนุมัติ', $resolved['slots'][1]['label']);
         $this->assertSame('นายประเสริฐ ผู้อำนวยการ', $resolved['slots'][1]['name']);
         $this->assertSame('ปลัดเทศบาล', $resolved['slots'][1]['position']);
+    }
+
+    public function test_payrate_supports_equal_and_custom_monthly_rates(): void
+    {
+        [$admin, $citizen, $groupId, $fy, $equalRate] = $this->seedContext();
+
+        $this->assertSame('equal', $equalRate->fresh()->rate_mode);
+        $this->assertSame(480.00, $equalRate->annualTotal());
+        $this->assertSame(40.00, $equalRate->monthlyRateFor(1));
+        $this->assertNull($equalRate->toMonthlyFeesArray());
+
+        // โหมดกำหนดแยกแต่ละเดือน (ต.ค.-ธ.ค. 30 บาท, เดือนอื่น 10 บาท)
+        $customGroupId = DB::table('kp_usergroups')->insertGetId([
+            'usergroup_name' => 'หน่วยงาน',
+            'status' => 'active',
+            'deleted' => '0',
+        ]);
+        $budgetYearId = DB::table('budget_year')->where('org_id_fk', 1)->where('status', 'active')->value('id');
+
+        $monthlyRates = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $monthlyRates[$m] = $m >= 10 ? 30 : 10;
+        }
+
+        $controller = new AnnualTrashPayratePerMonthController();
+        $controller->store(new Request([
+            'kp_usergroup_idfk' => $customGroupId,
+            'budgetyear_idfk' => $budgetYearId,
+            'rate_mode' => 'custom',
+            'monthly_rates' => $monthlyRates,
+            'vat' => 0,
+            'status' => 'active',
+        ]));
+
+        $customRate = AnnualTrashPayratePerMonth::where('kp_usergroup_idfk', $customGroupId)->first();
+        $this->assertNotNull($customRate);
+        $this->assertSame('custom', $customRate->rate_mode);
+        $this->assertSame(30.00, $customRate->monthlyRateFor(10));
+        $this->assertSame(10.00, $customRate->monthlyRateFor(2));
+        $this->assertSame(180.00, $customRate->annualTotal());
+        $this->assertSame(15.00, $customRate->averageMonthlyRate());
+        $this->assertCount(12, $customRate->toMonthlyFeesArray());
+
+        // subscription snapshot: ใช้ยอดรายเดือนตามที่กำหนด และ fallback เป็น month_fee ในโหมด equal
+        $customSub = new AnnualTrashSubscription([
+            'month_fee' => 15,
+            'monthly_fees' => $customRate->toMonthlyFeesArray(),
+        ]);
+        $this->assertTrue($customSub->hasCustomMonthlyFees());
+        $this->assertSame(10.00, $customSub->monthlyFeeFor(5));
+        $this->assertSame(30.00, $customSub->monthlyFeeFor(12));
+
+        $equalSub = new AnnualTrashSubscription([
+            'month_fee' => 40,
+            'monthly_fees' => null,
+        ]);
+        $this->assertFalse($equalSub->hasCustomMonthlyFees());
+        $this->assertSame(40.00, $equalSub->monthlyFeeFor(5));
+
+        // ลำดับเดือนตามปีงบประมาณ 2570 = ต.ค. 69 -> ก.ย. 70
+        $fiscalMonths = AnnualTrashPayratePerMonth::fiscalMonths('2570');
+        $this->assertSame([10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9], array_keys($fiscalMonths));
+        $this->assertSame('ตุลาคม 69', $fiscalMonths[10]);
+        $this->assertSame('พฤศจิกายน 69', $fiscalMonths[11]);
+        $this->assertSame('ธันวาคม 69', $fiscalMonths[12]);
+        $this->assertSame('มกราคม 70', $fiscalMonths[1]);
+        $this->assertSame('กันยายน 70', $fiscalMonths[9]);
+    }
+
+    public function test_annual_member_bulk_store_matches_free_bins_and_creates_extra_bins(): void
+    {
+        [$admin, $citizen, $groupId, $fy] = $this->seedContext();
+
+        $u2 = User::create([
+            'org_id_fk' => 1,
+            'username' => 'user2',
+            'prefix' => 'นาย',
+            'firstname' => 'สมปอง',
+            'lastname' => 'ทดสอบ',
+            'password' => Hash::make('secret'),
+            'status' => 'active',
+        ]);
+        $u3 = User::create([
+            'org_id_fk' => 1,
+            'username' => 'user3',
+            'prefix' => 'นางสาว',
+            'firstname' => 'สมหมาย',
+            'lastname' => 'ทดสอบ',
+            'password' => Hash::make('secret'),
+            'status' => 'active',
+        ]);
+
+        // ถังว่าง 1 ใบ (HZ-B0001) และถังที่ถูกใช้แล้ว 1 ใบ (HZ-B0002 ต้องไม่ถูกจับคู่)
+        FoodAnnualTrashStocks::create([
+            'org_id_fk' => 1, 'bin_code' => 'HZ-B0001', 'bin_type' => 'annual', 'status' => 'pending',
+        ]);
+        FoodAnnualTrashStocks::create([
+            'org_id_fk' => 1, 'bin_code' => 'HZ-B0002', 'bin_type' => 'annual', 'status' => 'pending',
+        ]);
+        AnnualTrash::create([
+            'org_id_fk' => 1, 'user_id' => $admin->id, 'bin_code' => 'HZ-B0002',
+            'bin_type' => $groupId, 'status' => 'active', 'is_active_for_annual_collection' => true,
+        ]);
+
+        $controller = new AnnualTrashMemberController();
+
+        // ค้นหาด้วยบ้านเลขที่ (address) ในหน้า create (ยังไม่เป็นสมาชิก)
+        $u3->update(['address' => '99/1 หมู่ 5']);
+        $createView = $controller->create(new Request(['search' => '99/1 หมู่ 5']));
+        $this->assertTrue($createView->getData()['availableUsers']->contains('id', $u3->id));
+
+        $controller->store(new Request([
+            'user_ids' => [$citizen->id, $u2->id, $u3->id],
+            'user_group_id_fk' => $groupId,
+        ]));
+
+        $assignedBins = AnnualTrash::where('org_id_fk', 1)
+            ->whereIn('user_id', [$citizen->id, $u2->id, $u3->id])
+            ->orderBy('bin_code')
+            ->get();
+
+        $this->assertCount(3, $assignedBins);
+        $this->assertSame(['HZ-B0001', 'HZ-B0003', 'HZ-B0004'], $assignedBins->pluck('bin_code')->all());
+
+        $this->assertSame('active', FoodAnnualTrashStocks::where('bin_code', 'HZ-B0001')->value('status'));
+        $this->assertSame('pending', FoodAnnualTrashStocks::where('bin_code', 'HZ-B0002')->value('status'));
+        $this->assertSame('active', FoodAnnualTrashStocks::where('bin_code', 'HZ-B0003')->value('status'));
+        $this->assertSame('active', FoodAnnualTrashStocks::where('bin_code', 'HZ-B0004')->value('status'));
+
+        // สมาชิกทั้ง 3 คนถูกสร้าง และมี subscription ผูกกับถังที่จับคู่ให้
+        $this->assertSame(3, AnnualTrashMember::where('org_id_fk', 1)->whereIn('user_id', [$citizen->id, $u2->id, $u3->id])->count());
+        $this->assertSame(3, AnnualTrashSubscription::where('org_id_fk', 1)->whereIn('waste_bin_id', $assignedBins->pluck('id'))->count());
     }
 }

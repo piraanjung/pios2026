@@ -82,31 +82,56 @@
         <div class="card-body px-0 pb-2">
             <div class="table-responsive">
                 <table class="table align-items-center mb-0">
-                    <thead><tr><th>ลำดับ</th><th>วันที่</th><th>รายการ</th><th>สมาชิก</th><th>โซน</th><th>รหัสถัง</th><th>ประเภท</th><th>ผู้รับเงิน</th><th class="text-end">จำนวนเงิน (บาท)</th></tr></thead>
+                    <thead><tr><th>ลำดับ</th><th>วันที่</th>
+                        {{-- <th>รายการ</th> --}}
+                        <th>สมาชิก</th><th>โซน</th><th>รหัสถัง</th><th>ประเภท</th><th>ผู้รับเงิน</th><th class="text-end">จำนวนเงิน (บาท)</th></tr></thead>
+                    @php
+                        // รวมรายการรับชำระเป็นแถวเดียวตามรหัสถัง
+                        $groupedPayments = $payments->groupBy(function ($payment) {
+                            $bin = $payment->subscription?->AnnualTrash;
+                            return $bin?->bin_code ?: ('sub-' . ($payment->wbs_id ?? $payment->id));
+                        })->values();
+                    @endphp
                     <tbody>
-                        @forelse($payments as $index => $payment)
+                        @forelse($groupedPayments as $index => $group)
                             @php
-                                $subscription = $payment->subscription;
+                                $firstPayment = $group->first();
+                                $subscription = $firstPayment->subscription;
                                 $bin = $subscription?->AnnualTrash;
                                 $user = $bin?->user;
+
+                                $payDates = $group->map(fn ($p) => \Carbon\Carbon::parse($p->pay_date)->format('d/m/Y'))->unique()->values()->implode(', ');
+                                $paymentCodes = $group->map(fn ($p) => 'PAY-' . str_pad((string) $p->id, 6, '0', STR_PAD_LEFT))->implode(', ');
+                                $paidMonths = $group->map(function ($p) {
+                                    return \Carbon\Carbon::createFromDate($p->pay_yr, $p->pay_mon, 1)->locale('th')->isoFormat('MMM YY');
+                                })->unique()->values()->implode(', ');
+                                $staffNames = $group->map(function ($p) {
+                                    return trim(($p->staff->firstname ?? '') . ' ' . ($p->staff->lastname ?? ''));
+                                })->filter()->unique()->values()->implode(', ');
+                                $groupAmount = (float) $group->sum('amount_paid');
                             @endphp
                             <tr>
                                 <td>{{ $index + 1 }}</td>
-                                <td>{{ \Carbon\Carbon::parse($payment->pay_date)->format('d/m/Y') }}</td>
-                                <td class="payment-id">PAY-{{ str_pad((string) $payment->id, 6, '0', STR_PAD_LEFT) }}</td>
+                                <td>{{ $payDates ?: '-' }}</td>
+                                {{-- <td>
+                                    <div class="payment-id">{{ $paymentCodes }}</div>
+                                    @if($paidMonths !== '')
+                                        <small class="text-secondary">รอบเดือน: {{ $paidMonths }}</small>
+                                    @endif
+                                </td> --}}
                                 <td>{{ trim(($user->firstname ?? '') . ' ' . ($user->lastname ?? '')) ?: '-' }}</td>
                                 <td>{{ $user?->user_zone?->zone_name ?? '-' }}</td>
                                 <td>{{ $bin->bin_code ?? '-' }}</td>
                                 <td>{{ $bin->kpUserGroup->usergroup_name ?? 'ทั่วไป' }}</td>
-                                <td>{{ trim(($payment->staff->firstname ?? '') . ' ' . ($payment->staff->lastname ?? '')) ?: '-' }}</td>
-                                <td class="text-end">{{ number_format($payment->amount_paid, 2) }}</td>
+                                <td>{{ $staffNames !== '' ? $staffNames : '-' }}</td>
+                                <td class="text-end">{{ number_format($groupAmount, 2) }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="9" class="text-center py-5 text-secondary">ไม่พบรายการรับชำระในช่วงวันที่เลือก</td></tr>
+                            <tr><td colspan="8" class="text-center py-5 text-secondary">ไม่พบรายการรับชำระในช่วงวันที่เลือก</td></tr>
                         @endforelse
                     </tbody>
                     @if($payments->isNotEmpty())
-                        <tfoot><tr class="fw-bold"><td colspan="8" class="text-end">รวมรับชำระ</td><td class="text-end">{{ number_format($summary['amount'], 2) }}</td></tr></tfoot>
+                        <tfoot><tr class="fw-bold"><td colspan="7" class="text-end">รวมรับชำระ</td><td class="text-end">{{ number_format($summary['amount'], 2) }}</td></tr></tfoot>
                     @endif
                 </table>
             </div>

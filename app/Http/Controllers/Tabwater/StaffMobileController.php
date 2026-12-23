@@ -147,16 +147,39 @@ class StaffMobileController extends Controller
             } else {
                 $currPeriodDisplay = $currPName !== '' ? $currPName : '-';
             }
-            if(!isset($umf->invoice[0]->created_at)){
+            $invoice = Invoice::where('meter_id_fk', $umf->meter_id)
+                ->where('inv_period_id_fk', 7)
+                ->orderByDesc('id')
+                ->first() ?: $umf->invoice->first();
+            if (!$invoice || !$invoice->created_at) {
                 return $umf;
             }
-            $inv_created_at = explode(' ',$umf->invoice[0]->created_at);
-            $date =  Carbon::parse($inv_created_at[0]);
+            $inv_created_at = explode(' ', (string) $invoice->created_at);
+            $date = Carbon::parse($inv_created_at[0]);
             $expired_date = $date->addDays(15)->format('Y-m-d');
 
             $thai_created_date = (new FunctionsController())->engDateToThaiDateFormat($inv_created_at[0]);
             $thai_expired_date = (new FunctionsController())->engDateToThaiDateFormat($expired_date);
-        $org = Organization::getOrgInfos(2);
+
+            $orgId = (int) ($umf->org_id_fk ?: 2);
+            $org = Organization::getOrgInfos($orgId);
+            $orgModel = Organization::find($orgId);
+            $netPaid = round((float) $invoice->totalpaid + (float) collect($owe_infos)->sum('totalpaid'), 2);
+
+            // สร้าง QR ตามค่าตั้งค่าขององค์กร (ชุดเดียวกับหน้า /admin/settings และ API meter-records)
+            $qrData = $orgModel
+                ? \App\Support\PaymentQrBuilder::buildFromOrganization($orgModel, [
+                    'meter_id'        => $umf->meter_id,
+                    'meternumber'     => $umf->meternumber ?? '',
+                    'user_id'         => $umf->user_id ?? '',
+                    'id_card'         => $umf->user->id_card ?? '',
+                    'invoice_id'      => $invoice->id,
+                    'acc_trans_id_fk' => $invoice->acc_trans_id_fk ?? $invoice->id,
+                    'inv_no'          => $invoice->inv_no ?? $invoice->id,
+                    'inv_period_id'   => $invoice->inv_period_id_fk ?? '',
+                ], $netPaid)
+                : ['enabled' => false];
+
         $data = [
                 'org_name' => $org['org_type_name'].$org['org_name'],
                 'org_address' =>$org['org_address']." ". $org['org_zone']." ต.".$org['org_tambons']
@@ -165,8 +188,8 @@ class StaffMobileController extends Controller
                 'org_dept_name' => $org['org_dept_name'],
                 'org_dept_phone' => $org['org_dept_phone'],
                 'meter_id' => $request->get('meter_id'),
-                'inv_id' => $umf->invoice[0]->id,
-                'invoice_ref' => Invoice::formatInvoiceRef($umf->invoice[0]),
+                'inv_id' => $invoice->id,
+                'invoice_ref' => Invoice::formatInvoiceRef($invoice),
                 'meternumber' => $umf->meternumber,
                 'factory_no' => $umf->factory_no,
                 'submeter_name' => $umf->submeter_name,
@@ -175,18 +198,19 @@ class StaffMobileController extends Controller
                 'user_address' => $umf->user->address." ".$umf->user->user_zone->zone_name
                         . " ".$umf->user->user_tambon->tambon_name . " ".$umf->user->user_district->district_name
                         . " ".$umf->user->user_province->province_name,
-                'lastmeter' => $umf->invoice[0]->lastmeter,
-                'currentmeter' => $umf->invoice[0]->currentmeter,
-                'water_used' =>  $umf->invoice[0]->water_used,
-                'paid' =>  $umf->invoice[0]->paid,
-                'vat' =>  $umf->invoice[0]->vat,
-                'reserve_meter' =>  $umf->invoice[0]->reserve_meter,
-                'totalpaid' =>  $umf->invoice[0]->totalpaid,
+                'lastmeter' => $invoice->lastmeter,
+                'currentmeter' => $invoice->currentmeter,
+                'water_used' =>  $invoice->water_used,
+                'paid' =>  $invoice->paid,
+                'vat' =>  $invoice->vat,
+                'reserve_meter' =>  $invoice->reserve_meter,
+                'totalpaid' =>  $invoice->totalpaid,
                 'period' => $currPeriodDisplay,
                 'created_at' => $thai_created_date,
                 'expired_date' => $thai_expired_date,
                 'owe_infos' => $owe_infos,
-                'netpaid' => number_format($umf->invoice[0]->totalpaid + collect($owe_infos)->sum('totalpaid'),2)
+                'netpaid' => number_format($netPaid, 2),
+                'qr' => $qrData,
         ];
         
         return view('tabwater.staff.mobile.print_bill', compact('data'));

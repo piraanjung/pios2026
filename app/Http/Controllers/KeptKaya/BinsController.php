@@ -4,8 +4,11 @@ namespace App\Http\Controllers\KeptKaya;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin\Organization;
+use App\Models\FoodWaste\FoodAnnualTrash;
 use App\Models\FoodWaste\FoodAnnualTrashStocks;
 use App\Models\FoodWaste\FoodwastIotbox; // ต้องใช้ Model ของ IoT Box เพื่อดึงข้อมูลมาแสดงในฟอร์ม
+use App\Models\FoodWaste\FoodWasteUserPreference;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -110,6 +113,101 @@ class BinsController extends Controller
             'start_code' => $validated['prefix'] . str_pad((string) $startNumber, 4, '0', STR_PAD_LEFT),
             'end_code' => $validated['prefix'] . str_pad((string) $endNumber, 4, '0', STR_PAD_LEFT),
         ]);
+    }
+
+    /**
+     * รายชื่อผู้ใช้สำหรับ Select2 ค้นหา (AJAX) ในหน้า /keptkayas/bins
+     */
+    public function userOptions(Request $request)
+    {
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+        $search = trim((string) $request->input('q', ''));
+
+        $users = User::query()
+            ->where('org_id_fk', $orgId)
+            ->where('status', 'active')
+            ->when($search !== '', function ($query) use ($search) {
+                $like = '%' . addcslashes($search, '%_\\') . '%';
+                $query->where(function ($q) use ($like) {
+                    $q->where('firstname', 'like', $like)
+                        ->orWhere('lastname', 'like', $like)
+                        ->orWhere('username', 'like', $like)
+                        ->orWhere('phone', 'like', $like)
+                        ->orWhere('address', 'like', $like);
+                });
+            })
+            ->orderBy('firstname')
+            ->orderBy('lastname')
+            ->limit(30)
+            ->get(['id', 'prefix', 'firstname', 'lastname', 'phone', 'address']);
+
+        return response()->json([
+            'results' => $users->map(function ($user) {
+                $name = trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? ''));
+                $extra = array_filter([
+                    $user->phone ?: null,
+                    $user->address ?: null,
+                ]);
+
+                return [
+                    'id' => $user->id,
+                    'text' => $name . (count($extra) ? ' · ' . implode(' · ', $extra) : ''),
+                ];
+            })->values(),
+        ]);
+    }
+
+    /**
+     * ผูกผู้ใช้กับถังขยะ (foodwaste_bin_stocks -> foodwaste_bins + foodwaste_user_preferences)
+     */
+    public function bindUser(Request $request, $bin)
+    {
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+
+        $request->validate([
+            'user_id' => 'required|integer',
+        ], [
+            'user_id.required' => 'กรุณาเลือกผู้ใช้ที่ต้องการผูกกับถัง',
+        ]);
+
+        $stock = FoodAnnualTrashStocks::where('org_id_fk', $orgId)->findOrFail($bin);
+        $user = User::where('org_id_fk', $orgId)->findOrFail($request->integer('user_id'));
+
+        DB::transaction(function () use ($stock, $user, $orgId) {
+            $pref = FoodWasteUserPreference::firstOrCreate(
+                ['org_id_fk' => $orgId, 'user_id' => $user->id],
+                ['status' => 1]
+            );
+
+            $foodBin = FoodAnnualTrash::where('org_id_fk', $orgId)
+                ->where('bin_code', $stock->bin_code)
+                ->first();
+
+            if ($foodBin) {
+                $foodBin->update([
+                    'u_pref_id_fk' => $pref->id,
+                    'bin_code_fk' => $stock->id,
+                ]);
+            } else {
+                FoodAnnualTrash::create([
+                    'org_id_fk' => $orgId,
+                    'u_pref_id_fk' => $pref->id,
+                    'bin_code_fk' => $stock->id,
+                    'bin_code' => $stock->bin_code,
+                    'bin_type' => $stock->bin_type ?: 'annual',
+                    'status' => 'active',
+                ]);
+            }
+
+            if ($stock->status === 'pending') {
+                $stock->update(['status' => 'active']);
+            }
+        });
+
+        $userName = trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? ''));
+
+        return redirect()->route('keptkayas.bins.index')
+            ->with('success', 'ผูกผู้ใช้ ' . ($userName !== '' ? $userName : $user->username) . ' กับถัง ' . $stock->bin_code . ' เรียบร้อยแล้ว');
     }
 
     private function nextRunNumber(string $prefix, ?int $orgId = null): int

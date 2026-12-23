@@ -122,10 +122,16 @@
                 bankBox.style.display = isBankFmt ? 'block' : 'none';
                 if (!isBankFmt) return;
 
-                const rawId = (qrIdEl?.value || '099400035262000').trim();
+                const rawId = (qrIdEl?.value || '').trim();
                 const billerId = rawId.replace(/\D+/g, '') || rawId;
                 const padWidth = Math.max(0, Math.min(32, parseInt(refPadEl?.value || '18', 10) || 0));
                 const orgCode = orgCodeEl?.value || 'ORG01';
+
+                if (billerId === '') {
+                    if (qrPayloadText) qrPayloadText.textContent = 'ยังไม่ได้กรอก Biller ID / รหัสพร้อมเพย์ (ต้องบันทึกก่อนจึงจะสร้าง QR ได้)';
+                    if (qrPreviewBox) qrPreviewBox.innerHTML = '<span class="text-danger small">กรุณากรอก Biller ID / รหัสพร้อมเพย์ก่อน</span>';
+                    return;
+                }
 
                 const rawR1 = ref1El?.value === 'org_code' ? orgCode : (sampleMap[ref1El?.value || 'meter_id'] || '105');
                 const rawR2 = ref2El?.value === 'org_code' ? orgCode : (sampleMap[ref2El?.value || 'invoice_id'] || '2048');

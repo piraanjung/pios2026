@@ -34,7 +34,20 @@
         .payment-table th, .payment-table td { border: 1px solid #7e8992; padding: 3px 4px; }
         .payment-table th { background: #edf2f4; text-align: left; }
         .payment-table .amount { width: 29%; text-align: right; white-space: nowrap; }
-        .totals { margin-top: auto; padding-top: 6px; text-align: right; font-size: 9.5pt; }
+        .payment-table-grid { table-layout: fixed; font-size: 8.3pt; }
+        .payment-table-grid th, .payment-table-grid td { padding: 2px 3px; }
+        .payment-table-grid th { font-size: 7.8pt; line-height: 1.1; white-space: normal; text-align: center; }
+        .payment-table-grid .month-cell { width: 17%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .payment-table-grid .amount { width: 8%; text-align: right; white-space: nowrap; }
+        .payment-table-grid .total-label { text-align: right; }
+        .payment-table-two-rows { table-layout: auto; font-size: 6.5pt; }
+        .payment-table-two-rows th, .payment-table-two-rows td { padding: 1.5px 2px; }
+        .payment-table-two-rows th { font-size: 6pt; }
+        .payment-table-two-rows .month-cell { width: 10.3%; font-size: 6.5pt; }
+        .payment-table-two-rows .amount { width: 6.36%; font-size: 6pt; }
+        .payment-table-two-rows .unselected-cell { color: #8a94a0; font-style: italic; font-size: 5.6pt; }
+        .payment-note { margin-top: 3px; font-size: 7.2pt; color: #526879; }
+        .totals { margin-top: inherit; padding-top: 6px; text-align: right; font-size: 9.5pt; }
         .total-amount { font-size: 14pt; font-weight: 700; }
         .signature { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 9px; text-align: center; font-size: 9pt; }
         .signature-line { margin-top: 15px; padding-top: 3px; border-top: 1px solid #58636c; }
@@ -88,21 +101,52 @@
                         <div><strong>ประเภท</strong>{{ $bin->kpUserGroup->usergroup_name ?? 'ทั่วไป' }}</div>
                     </div>
 
-                    <table class="payment-table">
-                        <thead><tr><th>รายการ / รอบเดือน</th><th class="amount">จำนวนเงิน (บาท)</th></tr></thead>
+                    @php
+                        // แสดงครบทุก 12 เดือนของปีงบประมาณ (ต.ค. - ก.ย.) แบบ 2 แถว แถวละ 6 เดือน
+                        $fiscalYearAD = $fiscalYear > 2500 ? $fiscalYear - 543 : $fiscalYear;
+                        $fiscalStart = \Carbon\Carbon::create($fiscalYearAD - 1, 10, 1);
+                        $paymentsByMonth = $receiptItems->keyBy(fn ($p) => (int) $p->pay_mon . '|' . (int) $p->pay_yr);
+
+                        $monthEntries = [];
+                        for ($i = 0; $i < 12; $i++) {
+                            $monthDate = $fiscalStart->copy()->addMonths($i);
+                            $key = $monthDate->month . '|' . $monthDate->year;
+                            $monthEntries[] = [
+                                'label' => $monthDate->locale('th')->isoFormat('MMM YYYY'),
+                                'payment' => $paymentsByMonth->get($key),
+                            ];
+                        }
+                        $monthRows = array_chunk($monthEntries, 2);
+                    @endphp
+                    <table class="payment-table payment-table-grid payment-table-two-rows">
+                        <thead>
+                            <tr>
+                                @for($i = 0; $i < 2; $i++)
+                                    <th class="month-cell">เดือน</th>
+                                    <th class="amount">บาท</th>
+                                @endfor
+                            </tr>
+                        </thead>
                         <tbody>
-                            @foreach($receiptItems as $payment)
+                            @foreach($monthRows as $rowMonths)
                                 <tr>
-                                    <td>ค่าธรรมเนียมขยะ · {{ \Carbon\Carbon::createFromDate($payment->pay_yr, $payment->pay_mon, 1)->locale('th')->isoFormat('MMM YYYY') }}</td>
-                                    <td class="amount">{{ number_format($payment->amount_paid, 2) }}</td>
+                                    @foreach($rowMonths as $entry)
+                                        <td class="month-cell">{{ $entry['label'] }}</td>
+                                        @if($entry['payment'])
+                                            <td class="amount">{{ number_format($entry['payment']->amount_paid, 2) }}</td>
+                                        @else
+                                            <td class="amount unselected-cell">ไม่ได้ชำระ</td>
+                                        @endif
+                                    @endforeach
                                 </tr>
                             @endforeach
                             <tr>
-                                <th>รวมรับเงิน</th>
+                                <th colspan="3" class="total-label">รวมรับเงิน</th>
                                 <th class="amount">{{ number_format($sheet['amount'], 2) }}</th>
                             </tr>
                         </tbody>
                     </table>
+                    <div class="payment-note">* หมายเหตุ: ช่องที่ระบุ "ไม่ได้ชำระ" คือเดือนที่ไม่ได้เลือกชำระในครั้งนี้</div>
 
                     <div class="totals">
                         <div>({{ \App\Http\Controllers\Api\FunctionsController::convertAmountToLetter(number_format($sheet['amount'], 2)) }})</div>

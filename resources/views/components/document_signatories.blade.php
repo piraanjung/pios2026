@@ -4,6 +4,7 @@
     $isCompact = !empty($compact);
     $showDates = $showDate ?? !$isCompact;
     $showCardBox = !empty($boxed);
+    $useGrid = !empty($grid);
     $slotCount = count($slots);
     $colsPerRow = $isCompact
         ? min(max($slotCount, 2), 3)
@@ -45,6 +46,14 @@
                 padding: 10px 8px;
                 background: #fff;
             }
+            .doc-sign-grid.is-grid {
+                justify-content: flex-start;
+                gap: 12px 0;
+            }
+            .doc-sign-grid.is-grid .doc-sign-item {
+                flex: 0 0 auto;
+                min-width: 0;
+            }
             .doc-sign-grid.is-compact .doc-sign-item {
                 font-size: 8.8pt;
                 line-height: 1.25;
@@ -58,7 +67,7 @@
                 margin-bottom: 4px;
             }
             .doc-sign-img-wrap {
-                min-height: 44px;
+                min-height: 20px;
                 display: flex;
                 align-items: flex-end;
                 justify-content: center;
@@ -81,7 +90,8 @@
                 white-space: nowrap;
             }
             .doc-sign-pos {
-                font-size: 0.92em;
+                margin-top:0.5em;
+                /* font-size: 1em; */
                 color: #333;
             }
             .doc-sign-date {
@@ -96,7 +106,7 @@
         </style>
     @endonce
 
-    <div class="doc-sign-grid {{ $signLayout === 'vertical' ? 'is-vertical' : '' }} {{ $isCompact ? 'is-compact' : '' }} {{ $showCardBox ? 'is-boxed' : '' }}">
+    <div class="doc-sign-grid {{ $useGrid ? 'is-grid row' : '' }} {{ $signLayout === 'vertical' ? 'is-vertical' : '' }} {{ $isCompact ? 'is-compact' : '' }} {{ $showCardBox ? 'is-boxed' : '' }}">
         @foreach($slots as $slot)
             @php
                 $colBasis = $signLayout === 'vertical' ? '280px' : (match ($colsPerRow) {
@@ -111,7 +121,7 @@
                 $slotDate = $slot['date_text'] ?? null;
                 $slotStatus = $slot['status'] ?? null;
             @endphp
-            <div class="doc-sign-item" style="flex: 0 1 {{ $colBasis }}; min-width: {{ $isCompact ? '130px' : '180px' }};">
+            <div class="{{ $useGrid ? 'col-6' : '' }} doc-sign-item" @if(!$useGrid) style="flex: 0 1 {{ $colBasis }}; min-width: {{ $isCompact ? '130px' : '180px' }};" @endif>
                 @if($slotLabel !== '')
                     <div class="doc-sign-role-top">{{ $slotLabel }}</div>
                 @endif
@@ -124,7 +134,7 @@
                     @endif
                 </div>
 
-                <div class="doc-sign-line-dots">ลงชื่อ ........................................</div>
+                <div class="doc-sign-line-dots"> ............................................</div>
                 <div>(&nbsp;&nbsp;{{ $slotName !== '' ? $slotName : '........................................' }}&nbsp;&nbsp;)</div>
                 @if($slotPos !== '')
                     <div class="doc-sign-pos">{{ $slotPos }}</div>

@@ -4,7 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Models\KpBankAccount;
-use App\Models\Keptkaya\KpRecycleBankMember;
+use App\Models\KeptKaya\KpRecycleBankMember;
 use App\Models\KeptKaya\KpUserWastePreference;
 use App\Models\KeptKaya\KpUserGroup;
 use App\Models\FoodWaste\FoodWasteAccount;
@@ -284,7 +284,6 @@ class UserService
                 ->first();
 
             if ($payRate) {
-                $monthFee = $payRate->payrate_permonth;
                 AnnualTrashSubscription::firstOrCreate(
                     [
                         'org_id_fk' => $orgId,
@@ -294,8 +293,9 @@ class UserService
                     [
                         'user_id' => $user->id,
                         'payrate_permonth_id_fk' => $payRate->id,
-                        'month_fee' => $monthFee,
-                        'annual_fee' => $monthFee * 12,
+                        'month_fee' => $payRate->averageMonthlyRate(),
+                        'monthly_fees' => $payRate->toMonthlyFeesArray(),
+                        'annual_fee' => $payRate->annualTotal(),
                         'total_paid_amt' => 0,
                         'status' => 'pending',
                     ]

@@ -100,7 +100,13 @@
                                         <div class="icon icon-shape icon-sm me-3 bg-gradient-info shadow text-center"><i class="fas fa-coins text-white opacity-10"></i></div>
                                         <div class="d-flex flex-column">
                                             <h6 class="mb-1 text-dark text-sm">ค่าธรรมเนียมรายปี</h6>
-                                            <span class="text-xs">เดือนละ {{ number_format($wasteBinSubscription->month_fee, 0) }} ฿</span>
+                                            <span class="text-xs">
+                                                @if ($wasteBinSubscription->hasCustomMonthlyFees())
+                                                    ตามเดือน (เฉลี่ย {{ number_format($wasteBinSubscription->month_fee, 0) }} ฿)
+                                                @else
+                                                    เดือนละ {{ number_format($wasteBinSubscription->month_fee, 0) }} ฿
+                                                @endif
+                                            </span>
                                         </div>
                                     </div>
                                     <div class="d-flex align-items-center text-dark text-sm font-weight-bold"><span id="annual_fee_display">{{ number_format($proratedAnnualFee, 2) }}</span> ฿</div>

@@ -23,16 +23,16 @@
                         @endif
 
                         <div class="mb-3">
-                            <label for="user_id" class="form-label">เลือกผู้ใช้งาน (User)</label>
-                            <select class="form-select @error('user_id') is-invalid @enderror" id="user_id" name="user_id" required>
-                                <option value="">-- เลือกผู้ใช้งาน --</option>
-                                @foreach($usersToAssign as $user)
-                                    <option value="{{ $user->id }}" {{ old('user_id') == $user->id ? 'selected' : '' }}>
-                                        {{ $user->prefix ?? '' }} {{ $user->firstname }} {{ $user->lastname }} ({{ $user->email }})
-                                    </option>
-                                @endforeach
-                            </select>
-                            @error('user_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <x-select2-select
+                                name="user_id"
+                                id="user_id"
+                                label="เลือกผู้ใช้งาน (User)"
+                                placeholder="-- เลือกผู้ใช้งาน --"
+                                :options="$usersToAssign->mapWithKeys(fn($user) => [$user->id => ($user->prefix ?? '') . ' ' . $user->firstname . ' ' . $user->lastname . ' (' . $user->email . ')'])->toArray()"
+                                :selected="old('user_id')"
+                                required
+                                :error="$errors->first('user_id')"
+                            />
                         </div>
 
 

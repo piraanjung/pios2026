@@ -499,6 +499,76 @@
             font-size: 12.5px;
         }
 
+        /* Interactive Pipe Edit Vertices & Midpoints */
+        .ge-edit-vertex {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid #f59e0b;
+            color: #0f172a;
+            font-size: 10px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: grab;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+            user-select: none;
+        }
+        .ge-edit-vertex.is-selected {
+            background: #ef4444;
+            border-color: #ffffff;
+            color: #ffffff;
+            transform: scale(1.18);
+            box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.4);
+        }
+        .ge-edit-midpoint {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: rgba(56, 189, 248, 0.92);
+            border: 2px solid #ffffff;
+            color: #0f172a;
+            font-size: 12px;
+            font-weight: 800;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+            opacity: 0.85;
+        }
+        .ge-edit-midpoint:hover {
+            opacity: 1;
+            transform: scale(1.15);
+        }
+        .ge-ticket-pin {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: rgba(220, 38, 38, 0.95);
+            border: 2px solid #fef08a;
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 0 12px rgba(239, 68, 68, 0.85);
+            animation: gePulse 1.2s infinite;
+        }
+        .ge-pipe-size-select {
+            background: rgba(30, 41, 59, 0.9);
+            color: #f8fafc;
+            border: 1px solid rgba(148, 163, 184, 0.4);
+            border-radius: 8px;
+            font-size: 12px;
+            padding: 4px 8px;
+            font-weight: 600;
+        }
+
         @media (max-width: 768px) {
             .earth-wrapper {
                 height: calc(100vh - 150px);
@@ -591,6 +661,13 @@
                     </button>
                 @endforeach
 
+                @if($curModule === 'water')
+                    <select id="activePipeSizeSelect" class="ge-pipe-size-select" title="เลือกขนาดท่อ (รูปแบบเส้นประจะเปลี่ยนตามขนาด)"></select>
+                    <button type="button" class="ge-pal-btn" id="btnOpenPipeSizeModal" data-tool="config_pipe_size" title="ตั้งค่าขนาดท่อและรูปแบบเส้นประ">
+                        ⚙️ ขนาด/เส้นประ
+                    </button>
+                @endif
+
                 <div class="ge-pal-divider"></div>
 
                 @foreach($activePalette['icons'] as $ic)
@@ -641,6 +718,10 @@
                 <label class="form-check-label text-xs" for="chkLyrPipes">{{ $activePalette['lineLayerLabel'] }} (<span id="cntPipes">0</span>)</label>
             </div>
             <div class="form-check form-switch mb-1">
+                <input class="form-check-input ge-layer-chk" type="checkbox" data-layer="pipe_labels" id="chkLyrPipeLabels" checked>
+                <label class="form-check-label text-xs" for="chkLyrPipeLabels">🏷️ ชื่อเส้นท่อตามแนว</label>
+            </div>
+            <div class="form-check form-switch mb-1">
                 <input class="form-check-input ge-layer-chk" type="checkbox" data-layer="items" id="chkLyrItems" checked>
                 <label class="form-check-label text-xs" for="chkLyrItems">{{ $activePalette['itemLayerLabel'] }} (<span id="cntItems">0</span>)</label>
             </div>
@@ -648,6 +729,14 @@
                 <input class="form-check-input ge-layer-chk" type="checkbox" data-layer="zones" id="chkLyrZones" checked>
                 <label class="form-check-label text-xs" for="chkLyrZones">⬡ พื้นที่ / โซน (<span id="cntZones">0</span>)</label>
             </div>
+            @if($curModule === 'water')
+                <hr class="border-secondary my-2">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="text-xs font-weight-bold text-info">📏 คู่มือขนาดท่อ (เส้นประ)</span>
+                    <button type="button" class="btn btn-xs btn-outline-info py-0 px-1 mb-0" onclick="openPipeSizeConfigModal()">ตั้งค่า</button>
+                </div>
+                <div id="pipeSizeLegend" class="d-flex flex-column gap-1" style="max-height: 170px; overflow-y: auto;"></div>
+            @endif
             <hr class="border-secondary my-2">
             <div class="text-xs text-muted">
                 💡 กด <b>คลิกขวา + ลากเมาส์</b> หรือ <b>Ctrl + ลาก</b> เพื่อเอียงมุมมอง 3D และหมุนทิศทาง
@@ -668,6 +757,32 @@
             <p class="text-xs text-muted mb-2" id="measureHintText">
                 คลิกจุดบนแผนที่เพื่อลากเส้น [{{ $defaultLine['label'] }}] (ดับเบิลคลิกหรือกดบันทึกเพื่อจบเส้น)
             </p>
+
+            <!-- Pipe Edit Mode Controls (แสดงเมื่อกดปุ่มแก้ไขเส้นท่อ) -->
+            <div id="pipeEditBanner" class="p-2 rounded mb-2 d-none" style="background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.55);">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="text-xs font-weight-bold text-warning">✏️ กำลังแก้ไขเส้นท่อ</span>
+                    <button type="button" class="btn btn-xs btn-outline-light py-0 px-2 mb-0" onclick="cancelEditPipeShape()">ยกเลิก</button>
+                </div>
+                <div class="mb-1">
+                    <input type="text" id="editPipeNameInput" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="ชื่อเส้นท่อ">
+                </div>
+                <div class="row g-1 mb-1">
+                    <div class="col-6">
+                        <select id="editPipeKindSelect" class="form-select form-select-sm bg-dark text-white border-secondary text-xs">
+                            @foreach($activePalette['lines'] as $ln)
+                                <option value="{{ $ln['kind'] }}">{{ $ln['label'] }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <select id="editPipeSizeSelect" class="form-select form-select-sm bg-dark text-white border-secondary text-xs"></select>
+                    </div>
+                </div>
+                <div id="selectedVertexBox" class="text-xs text-light d-flex justify-content-between align-items-center mt-1">
+                    <span>คลิกจุดสีเหลืองเพื่อเลือก/ลบ หรือลากย้าย หรือกด + เพื่อแทรกจุด</span>
+                </div>
+            </div>
 
             <div class="ge-stat-grid">
                 <div class="ge-stat-item">
@@ -728,6 +843,50 @@
                     🧭 ทิศเหนือ
                 </button>
                 <span class="text-xs text-muted">Free 3D GIS • MapLibre + Terrarium + Open-Meteo Elevation</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal ตั้งค่าขนาดท่อและรูปแบบเส้นประยาวสลับกัน -->
+<div class="modal fade" id="pipeSizeConfigModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content bg-dark text-white border border-secondary">
+            <div class="modal-header border-secondary">
+                <h6 class="modal-title fw-bold mb-0">⚙️ ตั้งค่าขนาดท่อ &amp; รูปแบบเส้นประยาวสลับกัน</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-xs text-muted mb-2">
+                    กำหนดรูปแบบเส้นประเพื่อแยกขนาดท่อบนแผนที่ (เช่น ท่อ 1" เป็นเส้นยาวสลับสั้น <code>6, 2, 1.2, 2</code>, ท่อ 2" เป็น <code>8, 2, 1.2, 2, 1.2, 2</code> หรือเว้นว่างสำหรับเส้นทึบ)
+                    เมื่อมีจุดแจ้งเตือนท่อแตกบนแผนที่ จะดูลายเส้นประแล้วรู้ทันทีว่าต้องเตรียมท่อขนาดใดไปเปลี่ยน
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-dark table-bordered align-middle mb-2 text-xs">
+                        <thead>
+                            <tr>
+                                <th style="width:110px;">ขนาดท่อ</th>
+                                <th style="width:150px;">ชื่อแสดง</th>
+                                <th style="width:75px;">ความหนา</th>
+                                <th>รูปแบบเส้นประ (ยาว, ช่องว่าง, สั้น, ...)</th>
+                                <th style="width:155px;">ตัวอย่างเส้น</th>
+                                <th style="width:45px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="pipeSizeModalTbody"></tbody>
+                    </table>
+                </div>
+                <div class="d-flex justify-content-between align-items-center">
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-xs btn-outline-info mb-0" onclick="addPipeSizeModalRow()">+ เพิ่มขนาดท่อ</button>
+                        <button type="button" class="btn btn-xs btn-outline-warning mb-0" onclick="resetPipeSizesToDefault()">คืนค่าเริ่มต้น (1/2" – 6")</button>
+                    </div>
+                    <span class="text-xs text-muted">คลิกปุ่ม <b>ยาว / สั้น / ทึบ</b> ในแต่ละแถวเพื่อจัดรูปแบบได้ทันที</span>
+                </div>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-sm btn-secondary mb-0" data-bs-dismiss="modal">ปิด</button>
+                <button type="button" class="btn btn-sm btn-success mb-0" id="btnSavePipeSizesConfig" onclick="savePipeSizesConfigToDB()">💾 บันทึกการตั้งค่าขนาดท่อ</button>
             </div>
         </div>
     </div>
@@ -832,11 +991,37 @@
     let placePopup = null;
     let placedItemMarkers = [];
 
+    const DEFAULT_PIPE_SIZES = [
+        { key: '1/2"',   label: '1/2" (4 หุน)',       dash: [5, 2],                 weight: 3.0 },
+        { key: '3/4"',   label: '3/4" (6 หุน)',       dash: [3, 2],                 weight: 3.5 },
+        { key: '1"',     label: '1" (1 นิ้ว)',        dash: [6, 1.8, 1.2, 1.8],     weight: 4.0 },
+        { key: '1 1/2"', label: '1 1/2" (นิ้วครึ่ง)', dash: [6, 1.8, 1.2, 1.8, 1.2, 1.8], weight: 4.5 },
+        { key: '2"',     label: '2" (2 นิ้ว)',        dash: [8, 1.8, 1.2, 1.8, 1.2, 1.8], weight: 5.0 },
+        { key: '2 1/2"', label: '2 1/2" (2 นิ้วครึ่ง)', dash: [8, 1.8, 1.2, 1.8, 1.2, 1.8, 1.2, 1.8], weight: 5.5 },
+        { key: '3"',     label: '3" (3 นิ้ว)',        dash: [8, 2, 3, 2],           weight: 6.0 },
+        { key: '4"',     label: '4" (4 นิ้ว)',        dash: [10, 2, 3, 2, 1.2, 2],  weight: 6.8 },
+        { key: '6"',     label: '6" (6 นิ้ว - ทึบ)',  dash: [],                     weight: 7.5 }
+    ];
+
+    let pipeSizesConfig = DEFAULT_PIPE_SIZES.map(s => ({ ...s, dash: [...s.dash] }));
+    let activePipeSizeKey = '1"';
+    let modalPipeSizeDraft = [];
+
     let dbStations = [];
     let dbNodes = [];
     let dbPipes = [];
     let dbItems = [];
     let dbZones = [];
+    let dbTickets = [];
+    let placedTicketMarkers = [];
+
+    let editingPipeShape = null;
+    let selectedEditVertexIdx = null;
+    let editVertexMarkers = [];
+    let editMidpointMarkers = [];
+    const boundPipeClickLayers = new Set();
+    let dynamicPipeSizeLayerIds = [];
+    let registeredPipeLabelIcons = new Set();
 
     document.addEventListener('DOMContentLoaded', () => {
         initMapLibreEarth();
@@ -949,7 +1134,7 @@
         });
 
         map.on('click', (e) => {
-            if (activeTool.mode === 'line') {
+            if (activeTool.mode === 'line' || editingPipeShape) {
                 addMeasurePoint([e.lngLat.lng, e.lngLat.lat]);
             } else if (activeTool.mode === 'icon') {
                 openIconPlacePopup([e.lngLat.lng, e.lngLat.lat]);
@@ -957,7 +1142,7 @@
         });
 
         map.on('dblclick', (e) => {
-            if (activeTool.mode === 'line' && measurePoints.length >= 2) {
+            if ((activeTool.mode === 'line' || editingPipeShape) && measurePoints.length >= 2) {
                 e.preventDefault();
                 saveMeasuredPipeToDB();
             }
@@ -990,16 +1175,32 @@
             type: 'line',
             source: 'db-pipes',
             layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#0f172a', 'line-width': 7.5, 'line-opacity': 0.65 }
+            paint: { 'line-color': '#0f172a', 'line-width': 7.5, 'line-opacity': 0.55 }
         });
         map.addLayer({
             id: 'lyr-db-pipes',
             type: 'line',
             source: 'db-pipes',
+            filter: ['!', ['has', 'pipe_size_key']],
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: {
                 'line-color': ['coalesce', ['get', 'pipe_color'], '#38bdf8'],
                 'line-width': ['coalesce', ['get', 'pipe_weight'], 4]
+            }
+        });
+        map.addLayer({
+            id: 'lyr-db-pipes-labels',
+            type: 'symbol',
+            source: 'db-pipes',
+            layout: {
+                'symbol-placement': 'line',
+                'symbol-spacing': 210,
+                'icon-image': ['get', 'pipe_label_icon'],
+                'icon-rotation-alignment': 'map',
+                'icon-keep-upright': true,
+                'icon-allow-overlap': false,
+                'icon-ignore-placement': false,
+                'icon-padding': 4
             }
         });
 
@@ -1027,23 +1228,169 @@
             }
         });
 
-        ['lyr-db-stations', 'lyr-db-pipes', 'lyr-db-nodes'].forEach(layerId => {
+        ['lyr-db-stations', 'lyr-db-nodes'].forEach(layerId => {
             map.on('click', layerId, (e) => {
                 if (activeTool.mode !== 'select') return;
                 const props = e.features[0].properties || {};
-                const deleteBtn = (props.src === 'gis' && props.db_id)
-                    ? `<button type="button" class="btn btn-xs btn-danger w-100 mt-2 mb-0" onclick="deleteShapePipeFromDB(${props.db_id})"><i class="fas fa-trash me-1"></i> ลบแนวเส้นนี้</button>`
-                    : '';
                 const html = `
                     <div style="min-width:190px;">
                         <div class="fw-bold text-primary">${escapeHtml(props.title || 'ข้อมูลในระบบ')}</div>
                         <div class="text-xs text-muted mt-1">${escapeHtml(props.subtitle || '')}</div>
-                        ${deleteBtn}
                     </div>
                 `;
                 new maplibregl.Popup().setLngLat(e.lngLat).setHTML(html).addTo(map);
             });
         });
+
+        bindPipeLayerInteractions('lyr-db-pipes');
+        syncPipeDashLayers();
+    }
+
+    function bindPipeLayerInteractions(layerId) {
+        if (!map || boundPipeClickLayers.has(layerId)) return;
+        boundPipeClickLayers.add(layerId);
+
+        map.on('mouseenter', layerId, () => {
+            if (activeTool.mode === 'select') map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', layerId, () => {
+            if (activeTool.mode === 'select') map.getCanvas().style.cursor = '';
+        });
+
+        map.on('click', layerId, (e) => {
+            if (activeTool.mode !== 'select' || editingPipeShape) return;
+            const props = e.features[0].properties || {};
+            const sizeKey = props.pipe_size_key || '';
+            const sizeObj = getPipeSizeConfigByKey(sizeKey);
+            const dashPreviewHtml = sizeObj
+                ? `<div class="mt-1 d-flex align-items-center gap-2"><span class="text-xs fw-bold">ขนาด: ${escapeHtml(sizeObj.label)}</span>${buildDashSvgPreview(sizeObj.dash, props.pipe_color || '#2563eb', 3.2, 84)}</div>`
+                : '';
+
+            const actionBtns = (props.src === 'gis' && props.db_id)
+                ? `<div class="d-flex gap-1 mt-2">
+                        <button type="button" class="btn btn-xs btn-warning flex-fill mb-0" onclick="startEditPipeShape(${props.db_id})">✏️ แก้ไขเส้นท่อ</button>
+                        <button type="button" class="btn btn-xs btn-outline-danger mb-0" onclick="deleteShapePipeFromDB(${props.db_id})">🗑️ ลบ</button>
+                   </div>`
+                : '';
+            const html = `
+                <div style="min-width:215px;">
+                    <div class="fw-bold text-primary">${escapeHtml(props.title || 'แนวเส้น')}</div>
+                    <div class="text-xs text-muted mt-1">${escapeHtml(props.subtitle || '')}</div>
+                    ${dashPreviewHtml}
+                    ${actionBtns}
+                </div>
+            `;
+            if (placePopup) placePopup.remove();
+            placePopup = new maplibregl.Popup({ offset: 12 }).setLngLat(e.lngLat).setHTML(html).addTo(map);
+        });
+    }
+
+    function getPipeSizeConfigByKey(key) {
+        if (!key) return null;
+        return pipeSizesConfig.find(s => s.key === key) || null;
+    }
+
+    function parseDashString(str) {
+        if (!str) return [];
+        const parts = String(str).split(/[\s,]+/).map(n => parseFloat(n)).filter(n => !isNaN(n) && n > 0);
+        if (parts.length % 2 === 1) parts.push(parts[parts.length - 1]);
+        return parts;
+    }
+
+    function buildDashSvgPreview(dashArray, color = '#38bdf8', strokeWidth = 3, widthPx = 110) {
+        const dashAttr = (Array.isArray(dashArray) && dashArray.length > 0)
+            ? `stroke-dasharray="${dashArray.map(v => +(v * 4.2).toFixed(1)).join(' ')}"`
+            : '';
+        return `<svg width="${widthPx}" height="12" viewBox="0 0 ${widthPx} 12" style="vertical-align:middle;"><line x1="2" y1="6" x2="${widthPx - 2}" y2="6" stroke="${escapeHtml(color)}" stroke-width="${strokeWidth}" stroke-linecap="butt" ${dashAttr}/></svg>`;
+    }
+
+    function ensurePipeLabelImage(text, colorHex) {
+        if (!map) return '';
+        const cleanText = String(text || '').trim().slice(0, 40) || 'ท่อ';
+        const iconId = `pipe-lbl-${btoa(unescape(encodeURIComponent(cleanText + '|' + colorHex))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 32)}`;
+        if (map.hasImage(iconId) || registeredPipeLabelIcons.has(iconId)) return iconId;
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const dpr = 2;
+        ctx.font = `600 ${12 * dpr}px "Kanit", sans-serif`;
+        const textWidth = Math.ceil(ctx.measureText(cleanText).width);
+        const padX = 10 * dpr;
+        const dotSpace = 12 * dpr;
+        const w = Math.max(48 * dpr, textWidth + padX * 2 + dotSpace);
+        const h = 22 * dpr;
+        canvas.width = w;
+        canvas.height = h;
+
+        const r = h / 2;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+        ctx.beginPath();
+        ctx.roundRect(1, 1, w - 2, h - 2, r);
+        ctx.fill();
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.strokeStyle = colorHex || '#38bdf8';
+        ctx.stroke();
+
+        ctx.fillStyle = colorHex || '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(padX + 2 * dpr, h / 2, 3.5 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = `600 ${11.5 * dpr}px "Kanit", sans-serif`;
+        ctx.fillStyle = '#f8fafc';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cleanText, padX + dotSpace, h / 2 + 1);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        map.addImage(iconId, imgData, { pixelRatio: dpr });
+        registeredPipeLabelIcons.add(iconId);
+        return iconId;
+    }
+
+    function syncPipeDashLayers() {
+        if (!map || !map.getSource('db-pipes')) return;
+        const showPipes = document.getElementById('chkLyrPipes')?.checked ?? true;
+        const vis = showPipes ? 'visible' : 'none';
+
+        dynamicPipeSizeLayerIds.forEach(id => {
+            if (map.getLayer(id)) map.removeLayer(id);
+        });
+        dynamicPipeSizeLayerIds = [];
+
+        const knownKeys = [];
+        pipeSizesConfig.forEach((sz, idx) => {
+            const layerId = `lyr-db-pipes-sz-${idx}`;
+            knownKeys.push(sz.key);
+            const dash = Array.isArray(sz.dash) ? sz.dash.filter(n => n > 0) : [];
+            const paint = {
+                'line-color': ['coalesce', ['get', 'pipe_color'], '#38bdf8'],
+                'line-width': ['coalesce', ['get', 'pipe_weight'], sz.weight || 4.5]
+            };
+            if (dash.length >= 2) {
+                paint['line-dasharray'] = dash;
+            }
+
+            map.addLayer({
+                id: layerId,
+                type: 'line',
+                source: 'db-pipes',
+                filter: ['==', ['get', 'pipe_size_key'], sz.key],
+                layout: {
+                    'visibility': vis,
+                    'line-cap': dash.length >= 2 ? 'butt' : 'round',
+                    'line-join': 'round'
+                },
+                paint
+            }, map.getLayer('lyr-db-pipes-labels') ? 'lyr-db-pipes-labels' : undefined);
+
+            bindPipeLayerInteractions(layerId);
+            dynamicPipeSizeLayerIds.push(layerId);
+        });
+
+        if (map.getLayer('lyr-db-pipes')) {
+            map.setFilter('lyr-db-pipes', ['!', ['in', ['coalesce', ['get', 'pipe_size_key'], ''], ['literal', knownKeys]]]);
+            map.setLayoutProperty('lyr-db-pipes', 'visibility', vis);
+        }
     }
 
     function addMeasureOverlayLayers() {

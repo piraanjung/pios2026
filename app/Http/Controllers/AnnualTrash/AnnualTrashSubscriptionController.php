@@ -182,7 +182,11 @@ class AnnualTrashSubscriptionController extends Controller
         $startOfFiscalYear = $this->fiscalYearStart($fiscalYear);
         $memberSince = $this->memberStartDate($wasteBinSubscription);
         $proratedAnnualFee = $this->annualFeeTarget($wasteBinSubscription);
-        $fullYearAnnualFee = (float) $wasteBinSubscription->month_fee * 12;
+        $fullYearAnnualFee = 0.0;
+        for ($monthOffset = 0; $monthOffset < 12; $monthOffset++) {
+            $fullYearAnnualFee += $wasteBinSubscription->monthlyFeeFor($startOfFiscalYear->copy()->addMonths($monthOffset)->month);
+        }
+        $fullYearAnnualFee = round($fullYearAnnualFee, 2);
         $hasHistoricalMonths = $memberSince->gt($startOfFiscalYear);
         $paymentsByMonth = $wasteBinSubscription->payments
             ->groupBy(fn($payment) => $payment->pay_mon . '|' . $payment->pay_yr);
@@ -192,12 +196,13 @@ class AnnualTrashSubscriptionController extends Controller
             $monthDate = $startOfFiscalYear->copy()->addMonths($monthOffset);
             $monthKey = $monthDate->month . '|' . $monthDate->year;
             $paidAmount = (float) $paymentsByMonth->get($monthKey, collect())->sum('amount_paid');
+            $monthFee = $wasteBinSubscription->monthlyFeeFor($monthDate->month);
             $paymentSchedule[] = [
                 'month_num' => $monthDate->month,
                 'year' => $monthDate->year,
-                'due_amount' => max((float) $wasteBinSubscription->month_fee - $paidAmount, 0),
+                'due_amount' => max($monthFee - $paidAmount, 0),
                 'paid_amount' => $paidAmount,
-                'is_paid' => $paidAmount >= (float) $wasteBinSubscription->month_fee,
+                'is_paid' => $paidAmount >= $monthFee,
                 'before_member' => $monthDate->lt($memberSince),
                 'active' => $monthDate->gte($memberSince) ? 1 : 0,
             ];
@@ -303,6 +308,17 @@ class AnnualTrashSubscriptionController extends Controller
                 $serviceMonths = 12;
             }
 
+            $annualFee = 0.0;
+            for ($m = 0; $m < 12; $m++) {
+                $monthDate = $startOfFiscalYear->copy()->addMonths($m);
+                if ($monthDate->gte($memberSince)) {
+                    $annualFee += $payrate->monthlyRateFor($monthDate->month);
+                }
+            }
+            if ($serviceMonths === 12 && $annualFee <= 0) {
+                $annualFee = $payrate->annualTotal();
+            }
+
             AnnualTrashSubscription::firstOrCreate(
                 [
                     'org_id_fk' => $orgId,
@@ -312,8 +328,9 @@ class AnnualTrashSubscriptionController extends Controller
                 [
                     'user_id' => $member->user_id,
                     'payrate_permonth_id_fk' => $payrate->id,
-                    'month_fee' => $payrate->payrate_permonth,
-                    'annual_fee' => (float) $payrate->payrate_permonth * $serviceMonths,
+                    'month_fee' => $payrate->averageMonthlyRate(),
+                    'monthly_fees' => $payrate->toMonthlyFeesArray(),
+                    'annual_fee' => round($annualFee, 2),
                     'total_paid_amt' => 0,
                     'status' => 'pending',
                 ]
@@ -697,21 +714,18 @@ class AnnualTrashSubscriptionController extends Controller
 
     private function annualFeeTarget(AnnualTrashSubscription $subscription, bool $includePreviousMonths = false): float
     {
-        if ($includePreviousMonths) {
-            return (float) $subscription->month_fee * 12;
-        }
-
         $startOfFiscalYear = $this->fiscalYearStart((int) $subscription->fiscal_year);
         $memberSince = $this->memberStartDate($subscription);
-        $serviceMonths = 0;
+        $total = 0.0;
 
         for ($monthOffset = 0; $monthOffset < 12; $monthOffset++) {
-            if ($startOfFiscalYear->copy()->addMonths($monthOffset)->gte($memberSince)) {
-                $serviceMonths++;
+            $monthDate = $startOfFiscalYear->copy()->addMonths($monthOffset);
+            if ($includePreviousMonths || $monthDate->gte($memberSince)) {
+                $total += $subscription->monthlyFeeFor($monthDate->month);
             }
         }
 
-        return (float) $subscription->month_fee * $serviceMonths;
+        return round($total, 2);
     }
 
     private function outstandingMonthPlan(AnnualTrashSubscription $subscription): array
@@ -735,7 +749,7 @@ class AnnualTrashSubscriptionController extends Controller
 
             $monthPayments = $paymentsByMonth->get($monthDate->month . '|' . $monthDate->year, collect());
             $monthBalance = max(
-                (float) $subscription->month_fee - (float) $monthPayments->sum('amount_paid'),
+                $subscription->monthlyFeeFor($monthDate->month) - (float) $monthPayments->sum('amount_paid'),
                 0
             );
             $amount = min($monthBalance, $remainingAnnualFee);
@@ -766,7 +780,7 @@ class AnnualTrashSubscriptionController extends Controller
             $monthDate = $startOfFiscalYear->copy()->addMonths($monthOffset);
             $value = $monthDate->month . '|' . $monthDate->year;
             $paidAmount = (float) $paymentsByMonth->get($value, collect())->sum('amount_paid');
-            $amountDue = max((float) $subscription->month_fee - $paidAmount, 0);
+            $amountDue = max($subscription->monthlyFeeFor($monthDate->month) - $paidAmount, 0);
 
             $schedule[] = [
                 'value' => $value,
@@ -827,7 +841,7 @@ class AnnualTrashSubscriptionController extends Controller
                 ->where('pay_mon', $month)
                 ->where('pay_yr', $year)
                 ->sum('amount_paid');
-            $dueTotal += max((float) $wasteBinSubscription->month_fee - (float) $paidForMonth, 0);
+            $dueTotal += max($wasteBinSubscription->monthlyFeeFor($month) - (float) $paidForMonth, 0);
         }
 
         if (abs((float) $validated['amount_paid'] - $dueTotal) > 0.01) {
@@ -843,7 +857,7 @@ class AnnualTrashSubscriptionController extends Controller
                     ->where('pay_mon', $month)
                     ->where('pay_yr', $year)
                     ->sum('amount_paid');
-                $amountForMonth = max((float) $wasteBinSubscription->month_fee - (float) $paidForMonth, 0);
+                $amountForMonth = max($wasteBinSubscription->monthlyFeeFor($month) - (float) $paidForMonth, 0);
 
                 if ($amountForMonth > 0) {
                     AnnualTrashPayment::create([

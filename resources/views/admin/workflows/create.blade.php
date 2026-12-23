@@ -93,6 +93,20 @@
         return full || user.username || `User #${user.id}`;
     }
 
+    function initializeSelect2(container) {
+        // Initialize all select2 elements in the container
+        $(container).find('.select2-init').each(function() {
+            if (!$(this).hasClass('select2-hidden-accessible')) {
+                $(this).select2({
+                    theme: 'bootstrap-5',
+                    allowClear: true,
+                    placeholder: $(this).data('placeholder') || 'กรุณาเลือก',
+                    language: 'th'
+                });
+            }
+        });
+    }
+
     document.getElementById('addRowBtn').addEventListener('click', function () {
         let tableBody = document.querySelector('#stepsTable tbody');
 
@@ -119,13 +133,13 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label text-xs mb-1">Role (ตำแหน่งสิทธิ์)</label>
-                            <select name="steps[${rowIndex}][role_name]" class="form-control form-control-sm">
+                            <select name="steps[${rowIndex}][role_name]" class="form-control form-control-sm select2-init" data-placeholder="-- เลือก Role --">
                                 ${roleOptions}
                             </select>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label text-xs mb-1">หรือระบุผู้ใช้งานเฉพาะคน</label>
-                            <select name="steps[${rowIndex}][specific_user_id]" class="form-control form-control-sm">
+                            <select name="steps[${rowIndex}][specific_user_id]" class="form-control form-control-sm select2-init" data-placeholder="-- หรือระบุตัวบุคคล --">
                                 ${userOptions}
                             </select>
                         </div>
@@ -150,13 +164,27 @@
         `;
 
         tableBody.insertAdjacentHTML('beforeend', newRow);
+
+        // Initialize Select2 for the newly added row
+        const newRowElement = tableBody.querySelector('tr:last-child');
+        initializeSelect2(newRowElement);
+
         rowIndex++;
     });
 
     document.addEventListener('click', function (e) {
         if (e.target && e.target.classList.contains('removeRowBtn')) {
+            const $select = $(e.target.closest('tr')).find('.select2-init');
+            if ($select.length) {
+                $select.select2('destroy');
+            }
             e.target.closest('tr').remove();
         }
+    });
+
+    // Initialize Select2 on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        initializeSelect2(document.body);
     });
 </script>
 @endsection

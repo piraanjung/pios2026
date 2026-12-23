@@ -35,17 +35,33 @@
 //      บอร์ดจะปล่อย Wi-Fi ชื่อ "Kiosk_WiFi_Setup" (รหัส 12345678)
 //      เอามือถือเกาะแล้วเลือก Wi-Fi ของ Router/Hotspot หน้างาน กด Save -> จำค่าถาวร
 // ============================================================================
+// ============================================================================
+// 0. กำหนดหมายเลขช่องหย่อนขวดประจำบอร์ด (1 = ช่อง Master, 2..5 = ช่อง Terminal)
+//    - ช่อง 1: Static IP = 192.168.1.50, mDNS = ws://kiosk.local:81
+//    - ช่อง 2: Static IP = 192.168.1.51, mDNS = ws://kiosk-slot2.local:81
+//    - ช่อง 3..5: Static IP = 192.168.1.52..54, mDNS = ws://kiosk-slot3..5.local:81
+// ============================================================================
+#define KIOSK_SLOT_ID 1
+
 const char* ROUTER_SSID   = "Envsogo_Kiosk_01"; // เปลี่ยนเลขท้ายตามตู้ (01, 02, ...)
 const char* ROUTER_PASS   = "12345678";
-const char* SETUP_AP_SSID = "Kiosk_WiFi_Setup";
+const char* SETUP_AP_SSID = (KIOSK_SLOT_ID == 1) ? "Kiosk_WiFi_Setup"
+                          : (KIOSK_SLOT_ID == 2) ? "Kiosk_WiFi_Setup_S2"
+                          : (KIOSK_SLOT_ID == 3) ? "Kiosk_WiFi_Setup_S3"
+                          : (KIOSK_SLOT_ID == 4) ? "Kiosk_WiFi_Setup_S4"
+                                                 : "Kiosk_WiFi_Setup_S5";
 const char* SETUP_AP_PASS = "12345678";
-const char* MDNS_HOSTNAME = "kiosk";            // รองรับ ws://kiosk.local:81 เพิ่มเติม
+const char* MDNS_HOSTNAME = (KIOSK_SLOT_ID == 1) ? "kiosk"
+                          : (KIOSK_SLOT_ID == 2) ? "kiosk-slot2"
+                          : (KIOSK_SLOT_ID == 3) ? "kiosk-slot3"
+                          : (KIOSK_SLOT_ID == 4) ? "kiosk-slot4"
+                                                 : "kiosk-slot5";
 
 // กำหนด Static IP ของ ESP8266 ในวง 4G SIM Router (ปรับ Gateway ให้ตรงกับ Router จริง)
 // หมายเหตุ: หากทดสอบด้วย Hotspot มือถือ (Android 192.168.43.x / iPhone 172.20.10.x) ให้ตั้งเป็น false เพื่อรับ IP อัตโนมัติ (DHCP)
-//           เมื่อนำไปใช้กับ 4G SIM Router จริง (วง 192.168.1.x) ค่อยเปลี่ยนเป็น true
+//           เมื่อนำไปใช้กับ Router จริง (วง 192.168.1.x) ให้เปลี่ยนเป็น true เพื่อให้ IP ช่อง 1..5 เรียง .50..54 อัตโนมัติ
 #define USE_STATIC_IP false
-IPAddress LOCAL_IP(192, 168, 1, 50);
+IPAddress LOCAL_IP(192, 168, 1, 49 + KIOSK_SLOT_ID);
 IPAddress GATEWAY_IP(192, 168, 1, 1);
 IPAddress SUBNET_MASK(255, 255, 255, 0);
 IPAddress PRIMARY_DNS(8, 8, 8, 8);
@@ -336,6 +352,7 @@ bool isServoAtHome() {
 void broadcastSensorStatus(const char* eventName, float distanceCm = -1.0, bool measuredLive = false) {
   StaticJsonDocument<768> doc;
   doc["event"] = eventName;
+  doc["slot_id"] = KIOSK_SLOT_ID;
   doc["measured_live"] = measuredLive;
   doc["uptime_ms"] = millis();
   doc["ip"] = WiFi.localIP().toString();
@@ -848,10 +865,10 @@ void setup() {
     ESP.restart();
   }
 
-  // เปิด mDNS เพื่อให้เรียกผ่าน ws://kiosk.local:81 ได้ด้วย
+  // เปิด mDNS เพื่อให้เรียกผ่าน ws://kiosk.local:81 หรือ ws://kiosk-slotN.local:81 ได้ด้วย
   if (MDNS.begin(MDNS_HOSTNAME)) {
     MDNS.addService("ws", "tcp", 81);
-    Serial.println("[mDNS] Started: ws://kiosk.local:81");
+    Serial.printf("[mDNS] Started (Slot #%d): ws://%s.local:81\n", KIOSK_SLOT_ID, MDNS_HOSTNAME);
   }
 
   // เริ่มต้น WebSocket Server ที่พอร์ต 81

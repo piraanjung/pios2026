@@ -60,6 +60,9 @@ class PaymentQrBuilder
         }
 
         if ($qrType === 'bank_format') {
+            if ($qrId === '') {
+                return ['enabled' => false];
+            }
             $template = trim((string) ($org?->payment_qr_format ?? ''));
             if ($template === '') {
                 $template = self::DEFAULT_BANK_FORMAT;
@@ -104,6 +107,9 @@ class PaymentQrBuilder
         string $orgCode = ''
     ): string {
         $billerId = preg_replace('/\D+/', '', $billerIdRaw) ?: trim($billerIdRaw);
+        if ($billerId === '') {
+            return '';
+        }
 
         $rawRef1 = self::resolveRefValue($ref1Source, $context, $orgCode, '0');
         $rawRef2 = self::resolveRefValue($ref2Source, $context, $orgCode, '0');

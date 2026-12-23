@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\AnnualTrash\AnnualTrash;
 use App\Models\AnnualTrash\AnnualTrashMember;
 use App\Models\AnnualTrash\AnnualTrashSubscription;
+use App\Models\FoodWaste\FoodAnnualTrashStocks;
 use App\Models\KeptKaya\KpUserGroup;
+use App\Models\Admin\Organization;
 use App\Models\Admin\Zone;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -31,7 +33,8 @@ class AnnualTrashMemberController extends Controller
                     $u->where('firstname', 'like', "%{$search}%")
                       ->orWhere('lastname', 'like', "%{$search}%")
                       ->orWhere('phone', 'like', "%{$search}%")
-                      ->orWhere('id_card', 'like', "%{$search}%");
+                      ->orWhere('id_card', 'like', "%{$search}%")
+                      ->orWhere('address', 'like', "%{$search}%");
                 })->orWhere('member_number', 'like', "%{$search}%");
             });
         }
@@ -66,7 +69,8 @@ class AnnualTrashMemberController extends Controller
                 $q->where('firstname', 'like', "%{$search}%")
                   ->orWhere('lastname', 'like', "%{$search}%")
                   ->orWhere('phone', 'like', "%{$search}%")
-                  ->orWhere('id_card', 'like', "%{$search}%");
+                  ->orWhere('id_card', 'like', "%{$search}%")
+                  ->orWhere('address', 'like', "%{$search}%");
             });
         }
 
@@ -99,30 +103,112 @@ class AnnualTrashMemberController extends Controller
         DB::beginTransaction();
         try {
             $maxMemberNo = AnnualTrashMember::where('org_id_fk', $orgId)->max('member_number') ?? 0;
+            [$binPrefix, $nextBinNumber] = $this->nextAnnualBinCodeInfo($orgId);
+
+            // ถังที่ว่าง = สต็อกที่ยัง pending และยังไม่ถูกผูกกับถังรายปีของผู้ใช้คนไหน
+            $usedBinCodes = AnnualTrash::where('org_id_fk', $orgId)
+                ->pluck('bin_code')->filter()->values()->all();
+
+            $availableStocks = FoodAnnualTrashStocks::where('org_id_fk', $orgId)
+                ->whereIn('bin_type', ['annual', 'ab'])
+                ->where('status', 'pending')
+                ->when(!empty($usedBinCodes), fn ($q) => $q->whereNotIn('bin_code', $usedBinCodes))
+                ->orderBy('bin_code')
+                ->lockForUpdate()
+                ->get();
+
+            $stockIndex = 0;
+            $reusedBins = 0;
+            $createdBins = 0;
+            $addedMembers = 0;
 
             foreach ($request->user_ids as $userId) {
                 $user = User::where('org_id_fk', $orgId)->find($userId);
                 if (!$user) continue;
 
+                // 1) จับคู่ถังที่ยังว่างจากสต็อกก่อน
+                $stock = $availableStocks->get($stockIndex);
+                if ($stock) {
+                    $binCode = $stock->bin_code;
+                    $stockIndex++;
+                    $stock->update(['status' => 'active']);
+                    $reusedBins++;
+                } else {
+                    // 2) ถังว่างไม่พอ -> สร้างรหัสถังใหม่ต่อจากรันล่าสุด
+                    do {
+                        $binCode = $binPrefix . str_pad((string) $nextBinNumber, 4, '0', STR_PAD_LEFT);
+                        $nextBinNumber++;
+                    } while (
+                        AnnualTrash::where('bin_code', $binCode)->exists()
+                        || FoodAnnualTrashStocks::where('bin_code', $binCode)->exists()
+                    );
+
+                    FoodAnnualTrashStocks::create([
+                        'bin_code' => $binCode,
+                        'bin_type' => 'annual',
+                        'org_id_fk' => $orgId,
+                        'description' => 'สร้างอัตโนมัติจากการเพิ่มสมาชิก',
+                        'status' => 'active',
+                    ]);
+                    $createdBins++;
+                }
+
                 $maxMemberNo++;
 
+                // 3) สร้างถังขยะรายปีผูกกับผู้ใช้
+                $annualTrash = AnnualTrash::create([
+                    'org_id_fk' => $orgId,
+                    'user_id' => $user->id,
+                    'bin_code' => $binCode,
+                    'bin_type' => $request->user_group_id_fk,
+                    'location_description' => $user->address,
+                    'status' => 'active',
+                    'is_active_for_annual_collection' => true,
+                ]);
+
+                // 4) ลงทะเบียนสมาชิก + สร้าง subscription ให้กับถังที่ผูก
                 $userService->registerToAnnualTrash($user, [
                     'member_number'    => $maxMemberNo,
                     'user_group_id_fk' => $request->user_group_id_fk,
                     'zone_id'          => $request->zone_id[$userId] ?? $user->zone_id,
                     'subzone_id'       => $user->subzone_id,
+                    'waste_bin_id'     => $annualTrash->id,
                 ]);
+                $addedMembers++;
             }
 
             DB::commit();
             return redirect()->route('keptkayas.annual-members.index')
-                ->with('success', 'ลงทะเบียนสมาชิกขยะรายปีจากตารางผู้ใช้งานหลักเรียบร้อยแล้ว');
+                ->with('success', "ลงทะเบียนสมาชิกขยะรายปี {$addedMembers} คน — จับคู่ถังว่าง {$reusedBins} ใบ, สร้างถังใหม่เพิ่ม {$createdBins} ใบ");
 
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()
                 ->with('error', 'เกิดข้อผิดพลาดในการบันทึกข้อมูล: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * หา prefix และเลขรันถัดไปของรหัสถังรายปี (เช่น HS-B0501)
+     * อ้างอิงรหัสสูงสุดจากทั้ง foodwaste_bin_stocks และ annual_trashs
+     */
+    private function nextAnnualBinCodeInfo(int $orgId): array
+    {
+        $orgCode = (string) (Organization::where('id', $orgId)->value('org_code') ?: 'ORG');
+        $prefix = $orgCode . '-B';
+        $maxNumber = 0;
+
+        $codes = collect()
+            ->merge(FoodAnnualTrashStocks::where('org_id_fk', $orgId)->where('bin_code', 'like', $prefix . '%')->pluck('bin_code'))
+            ->merge(AnnualTrash::where('org_id_fk', $orgId)->where('bin_code', 'like', $prefix . '%')->pluck('bin_code'));
+
+        foreach ($codes as $code) {
+            if (preg_match('/^' . preg_quote($prefix, '/') . '(\d+)$/', (string) $code, $m)) {
+                $maxNumber = max($maxNumber, (int) $m[1]);
+            }
+        }
+
+        return [$prefix, $maxNumber + 1];
     }
 
     /**

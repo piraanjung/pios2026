@@ -7,10 +7,53 @@ $fnc = new FunctionsController();
 
 $firstInv = $invoicesPaidForPrint[0] ?? null;
 $rcAccTrans = $firstInv?->tw_acc_transactions;
+
+// เลขที่ใบเสร็จรับเงิน = ระดับหัวใบเสร็จ (tw_acc_transactions.receipt_no)
+// 1 ใบเสร็จสามารถมีได้หลายใบแจ้งหนี้ จึงต้องไม่ใช้เลขใบแจ้งหนี้ (inv_no) ของบิลใดบิลหนึ่ง
+$rcReceiptNo = $rcAccTrans?->receipt_no ?? null;
+$legacyReceiptCode = $firstInv?->id !== null
+    ? (substr('00000', strlen((string) $firstInv->id)) . $firstInv->id)
+    : '';
+$legacyInvoiceNo = $firstInv
+    ? ($firstInv->full_inv_no ?? (substr('00000', strlen((string) $firstInv->inv_no)) . $firstInv->inv_no))
+    : '';
+
+// แก้ไข/auto-run เลขที่หัวใบเสร็จได้เฉพาะหน้าหลังบันทึกการชำระเงิน (store / store_by_inv_no)
+$allowReceiptEdit = (bool) ($allowReceiptEdit ?? false);
+
+// เลขที่หัวใบเสร็จ — รับจาก parent ถ้ามี, ไม่มีใช้ legacy
+$rcReceiptNoValue = $receiptNoValue ?? ($rcReceiptNo ?: ($legacyReceiptCode !== '' ? $legacyReceiptCode : ''));
+$rcReceiptKey = $receiptKey ?? ('rcp' . ($page ?? 0));
 $rcOrgId = (int) ($firstInv?->org_id_fk ?? $firstInv?->tw_meter_infos?->org_id_fk ?? 0);
 $resolvedOrg = (isset($orgCtx) && is_array($orgCtx) && ($rcOrgId === 0 || (int) ($orgCtx['org_id'] ?? 0) === $rcOrgId))
     ? $orgCtx
     : OrgPrintHelper::resolve($rcOrgId ?: null);
+
+$resolvedPrintMode = in_array(($printMode ?? null), ['preprinted', 'a4'], true)
+    ? $printMode
+    : (in_array(($resolvedOrg['receipt_print_mode'] ?? null), ['preprinted', 'a4'], true)
+        ? $resolvedOrg['receipt_print_mode']
+        : 'preprinted');
+
+// เลขที่ใบเสร็จรับเงิน (RC-) — ข้อมูลเก่าที่ยังไม่มี receipt_no ให้สร้างจาก org_code + ปี พ.ศ. ของวันที่รับเงิน + acc_trans id
+$rcReceiptDisplayNo = $rcReceiptNo;
+if (($rcReceiptDisplayNo === null || $rcReceiptDisplayNo === '') && $rcAccTrans) {
+    $rcOrgCode = trim((string) ($resolvedOrg['org']->org_code ?? ''));
+    if ($rcOrgCode === '') {
+        $rcOrgCode = 'ORG';
+    }
+    $rcCreatedAt = (string) ($rcAccTrans->created_at ?? $rcAccTrans->updated_at ?? '');
+    $rcBeYear = $rcCreatedAt !== ''
+        ? ((int) date('Y', strtotime($rcCreatedAt)) + 543)
+        : ((int) date('Y') + 543);
+    $rcYy = substr((string) $rcBeYear, -2);
+    $rcReceiptDisplayNo = 'RC-' . $rcOrgCode . '-' . $rcYy . '-' . str_pad((string) ($rcAccTrans->id ?? $firstInv?->acc_trans_id_fk ?? 0), 5, '0', STR_PAD_LEFT);
+}
+
+// โหมดอ่านอย่างเดียว (หน้าอื่นที่ไม่ใช่ store / store_by_inv_no) ให้แสดงเลขที่จาก log ล่าสุด หรือ fallback เป็นเลขที่ใบเสร็จเดิม
+if (!$allowReceiptEdit && ($rcReceiptNoValue === null || $rcReceiptNoValue === '') && $rcReceiptDisplayNo) {
+    $rcReceiptNoValue = $rcReceiptDisplayNo;
+}
 
 $exp = explode(' ', (string) ($rcAccTrans?->updated_at ?? date('Y-m-d H:i:s')));
 $receipt_th_date = $fnc->engDateToThaiDateFormat($exp[0]);
@@ -41,12 +84,13 @@ $receiptSignatories = $effectiveRcOrgId > 0
 ?>
 
 
+<div class="rc-sheet {{ $resolvedPrintMode === 'a4' ? 'rc-a4' : 'rc-preprinted' }}" data-print-mode="{{ $resolvedPrintMode }}">
 <table  width="99.5%" style="{{ $page == 1 ? "margin-top:13px !important;"  : "margin-top:13px !important;" }}">
     <tr>
         <td colspan="7" class="text-center head pt-2 pb-2 header-bg">
-            {{ $page == 1 ? 'ต้นขั้ว' : 'สำเนา' }}ใบเสร็จรับเงิน/ใบกำกับภาษี 
+            <span class="rc-label">{{ $page == 1 ? 'ต้นขั้ว' : 'สำเนา' }}ใบเสร็จรับเงิน/ใบกำกับภาษี</span>
             &nbsp;
-            <div class="tax_number header-bg">
+            <div class="tax_number header-bg rc-preprinted-hide">
                 @if (!empty($resolvedOrg['tax_id']))
                     เลขที่ผู้เสียภาษี {{ $resolvedOrg['tax_id_formatted'] }}
                 @endif
@@ -56,13 +100,27 @@ $receiptSignatories = $effectiveRcOrgId > 0
         {{-- <td colspan="1" class="text-center header-bg head2 pt-2 pb-2 border-right-none inv_number_text">เลขที่</td> --}}
         <td colspan="3" class="text-start head2 pt-1 pb-1">
             <div  style="border-bottom: 1px solid #000;font-size: 1.2rem; font-weight:bolder">
-                 เลขที่  {{ (substr("00000", strlen($invoicesPaidForPrint[0]->id)) . $invoicesPaidForPrint[0]->id) }}
+                 @if ($allowReceiptEdit)
+                 <span class="no-print">เลขที่
+                     <input type="text" class="rcp-no-input" data-rcp-key="{{ $rcReceiptKey }}"
+                         data-acc-trans-id="{{ (int) ($firstInv->acc_trans_id_fk ?? 0) }}"
+                         value="{{ $rcReceiptNoValue }}"
+                         style="width:110px;font-size:1.05rem;font-weight:bolder;text-align:center;border:1px solid #999;border-radius:3px;padding:1px 4px;">
+                 </span>
+                 <span class="print-only rcp-no-print" data-rcp-key="{{ $rcReceiptKey }}"><span class="rc-label">เลขที่ </span><span class="rcp-no-value">{{ $rcReceiptNoValue }}</span></span>
+                 @else
+                 {{-- หน้าอื่นที่ไม่ใช่ store / store_by_inv_no: แสดงเลขจาก tw_receipt_print_logs แบบอ่านอย่างเดียว --}}
+                 <input type="hidden" class="rcp-no-input" data-rcp-key="{{ $rcReceiptKey }}"
+                     data-acc-trans-id="{{ (int) ($firstInv->acc_trans_id_fk ?? 0) }}"
+                     value="{{ $rcReceiptNoValue }}">
+                 <span class="rc-label">เลขที่ </span><span class="rcp-no-value">{{ $rcReceiptNoValue ?: '-' }}</span>
+                 @endif
                 &nbsp;
             </div>
-            <div class="header-bg" style="">
+            <div class="header-bg rc-preprinted-hide" style="">
               
                <div style="font-size: 0.9rem; font-weight:bolder">เลขที่ใบเสร็จรับเงิน </div>
-               <div style="text-indent: 10px">{{ $invoicesPaidForPrint[0]->full_inv_no ?? (substr("00000", strlen($invoicesPaidForPrint[0]->inv_no)) . $invoicesPaidForPrint[0]->inv_no) }}</div>
+               <div style="text-indent: 10px">{{ $rcReceiptDisplayNo ?: '-' }}</div>
             </div>
         </td>
     </tr>
@@ -80,7 +138,7 @@ $receiptSignatories = $effectiveRcOrgId > 0
 
     </tr>
     <tr>
-        <td colspan="7" class="text-left text-primary row2">
+        <td colspan="7" class="text-left text-primary row2 rc-label">
              {{ $resolvedOrg['org_name'] ?: '-' }}
             &nbsp;
             <div class="address2">
@@ -89,7 +147,7 @@ $receiptSignatories = $effectiveRcOrgId > 0
             </div>
         </td>
         <td colspan="3" class="text-center pt-4 pb-0 row2">
-                <div style="font-weight:bolder">วันที่ออกใบเสร็จรับเงิน</div>
+                <div style="font-weight:bolder" class="rc-label">วันที่ออกใบเสร็จรับเงิน</div>
                 <div>{{ $receipt_th_date }}</div>
 
             @if ($receipt_th_date < $fnc->engDateToThaiDateFormat(date('Y-m-d')))
@@ -116,7 +174,7 @@ $receiptSignatories = $effectiveRcOrgId > 0
 
         <td colspan="3" rowspan="2" class="text-center border-0" >
             &nbsp;
-             <img src="{{ $resolvedOrg['logo_url'] }}" width="100" alt="Logo" onerror="this.style.display='none'"> 
+             <img src="{{ $resolvedOrg['logo_url'] }}" width="100" alt="Logo" class="rc-preprinted-hide" onerror="this.style.display='none'"> 
         </td>
     </tr>
 
@@ -171,7 +229,7 @@ $receiptSignatories = $effectiveRcOrgId > 0
         <td width="20%" class="text-left pt-3 {{ $page == 1 ? 'pl-3' : 'pl-3' }}">
             <!-- {{-- &nbsp; --}} -->
 
-            {{ $fnc::createInvoiceNumberString($invoicesPaidForPrint[0]->tw_meter_infos->meter_id) }}
+            {{ optional($invoicesPaidForPrint[0]->tw_meter_infos)->meternumber ?? '-' }}
         </td>
     </tr>
 </table>
@@ -397,14 +455,14 @@ style="margin-top:10px !important;"
         <td colspan="4" class="text-center border-0" rowspan="3" style="border-top: white solid 2px !important">
             &nbsp;
             @if (!empty($resolvedOrg['phone']))
-                <div>{{ $resolvedOrg['dept_name'] }} โทร. {{ $resolvedOrg['phone'] }}</div>
+                <div class="rc-preprinted-hide">{{ $resolvedOrg['dept_name'] }} โทร. {{ $resolvedOrg['phone'] }}</div>
             @else
-                <div>{{ $resolvedOrg['dept_name'] }}</div>
+                <div class="rc-preprinted-hide">{{ $resolvedOrg['dept_name'] }}</div>
             @endif
         </td>
         <td class="pl-2 summary_text" colspan="4">
             <!-- &nbsp; -->
-             รวมเป็นเงิน <span class="baht"> (บาท)</span> 
+             <span class="rc-label">รวมเป็นเงิน <span class="baht"> (บาท)</span></span> 
         </td>
         <td class="text-right t2-pr-3 ">
             <!-- {{-- &nbsp; --}} -->
@@ -415,7 +473,7 @@ style="margin-top:10px !important;"
     <tr>
         <td class="pl-3 summary_text" colspan="4">
             <!-- &nbsp; -->
-             ภาษีมูลค่าเพิ่ม {{ $resolvedOrg['vat_percent'] > 0 ? rtrim(rtrim(number_format($resolvedOrg['vat_percent'], 2), '0'), '.') . '%' : '' }} <span class="baht"> (บาท)</span> 
+             <span class="rc-label">ภาษีมูลค่าเพิ่ม {{ $resolvedOrg['vat_percent'] > 0 ? rtrim(rtrim(number_format($resolvedOrg['vat_percent'], 2), '0'), '.') . '%' : '' }} <span class="baht"> (บาท)</span></span> 
         </td>
         <td class="text-right t2-pr-3 pt-2">
             <!-- {{-- &nbsp; --}} -->
@@ -428,8 +486,8 @@ style="margin-top:10px !important;"
                 <div class="col-8 pt-1">
                     <span style="font-size: 0.95rem">
                         <!-- &nbsp; -->
-                         รวมที่ต้องชำระทั้งสิ้น</span> 
-                     <span class="baht">
+                         <span class="rc-label">รวมที่ต้องชำระทั้งสิ้น</span></span> 
+                     <span class="baht rc-label">
                         (บาท)
 
                      </span>
@@ -456,28 +514,28 @@ style="margin-top:10px !important;"
     <tr>
          <td colspan="3" class="text-center border-left-none">
             <div style="padding-bottom:20px !important">
-             (ลงชื่อ) 
+             <span class="rc-label">(ลงชื่อ)</span> 
             @if (!empty($receiverSigImg) && !Str::endsWith(strtolower($receiverSigImg), '.pdf'))
-                <img src="{{ asset($receiverSigImg) }}" width="130" height="40" style="position: absolute; margin-top:-5px; margin-left: -70px; object-fit: contain;">
+                <img src="{{ asset($receiverSigImg) }}" width="130" height="40" class="rc-preprinted-hide" style="position: absolute; margin-top:-5px; margin-left: -70px; object-fit: contain;">
             @endif
             </div>
                 ( &nbsp;&nbsp;{{ $receiverDisplayName }}&nbsp;&nbsp;)
             </div>
-            <div>
+            <div class="rc-label">
                  ผู้รับเงิน
             </div>
 
         </td>
         <td colspan="3" class="text-center border-left-none">
             <div style="padding-bottom:20px !important">
-             (ลงชื่อ) 
+             <span class="rc-label">(ลงชื่อ)</span> 
             @if (!empty($finHeadSigImg) && !Str::endsWith(strtolower($finHeadSigImg), '.pdf'))
-                <img src="{{ asset($finHeadSigImg) }}" width="130" height="40" style="position: absolute; margin-top:-5px; margin-left: -70px; object-fit: contain;">
+                <img src="{{ asset($finHeadSigImg) }}" width="130" height="40" class="rc-preprinted-hide" style="position: absolute; margin-top:-5px; margin-left: -70px; object-fit: contain;">
             @endif
             </div>
                 ( &nbsp;&nbsp;{{ $finHeadDisplayName }}&nbsp;&nbsp;)
             </div>
-            <div>
+            <div class="rc-label">
                  {{ $finHeadPosition }}
             </div>
 
@@ -485,3 +543,5 @@ style="margin-top:10px !important;"
     </tr>
 </table>
 @endif
+</div>
+

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ตั้งค่า Envsogo Kiosk Android</title>
+    <style>
+        * { box-sizing: border-box; font-family: sans-serif; }
+        body {
+            margin: 0;
+            padding: 18px;
+            background: #f1f5f9;
+            color: #0f172a;
+        }
+        .card {
+            max-width: 520px;
+            margin: 16px auto;
+            background: #ffffff;
+            border-radius: 18px;
+            padding: 22px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+            border: 1px solid #e2e8f0;
+        }
+        h2 { margin: 0 0 6px; font-size: 1.25rem; color: #0f766e; }
+        p.sub { margin: 0 0 18px; font-size: 0.88rem; color: #64748b; }
+        label { display: block; font-weight: 600; font-size: 0.88rem; margin: 12px 0 5px; }
+        input, select {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid #cbd5e1;
+            font-size: 0.95rem;
+            background: #fff;
+        }
+        .row { display: flex; gap: 10px; }
+        .row > div { flex: 1; }
+        .ip-box {
+            margin-top: 12px;
+            padding: 10px 12px;
+            background: #ecfdf5;
+            border: 1px solid #a7f3d0;
+            border-radius: 10px;
+            font-size: 0.85rem;
+            color: #065f46;
+        }
+        button {
+            width: 100%;
+            margin-top: 18px;
+            padding: 13px;
+            border: none;
+            border-radius: 12px;
+            background: #0f766e;
+            color: #fff;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        button:active { opacity: 0.9; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h2>♻️ Envsogo Kiosk Launcher</h2>
+    <p class="sub">ตั้งค่าบทบาทเครื่อง (Master ช่อง 1 หรือ Terminal ช่อง 2–5) เพื่อทำงานร่วมกันผ่าน Wi-Fi LAN</p>
+
+    <div class="ip-box">
+        IP Wi-Fi ของเครื่องนี้: <strong id="self-ip">กำลังตรวจสอบ...</strong>
+    </div>
+
+    <label for="server-url">URL ของหน้า Kiosk Web App (/kiosk-app)</label>
+    <input type="url" id="server-url" placeholder="https://your-domain.com/kiosk-app" value="http://192.168.1.10/pios2026/public/kiosk-app">
+
+    <div class="row">
+        <div>
+            <label for="kiosk-id">รหัสตู้ (Kiosk ID)</label>
+            <input type="text" id="kiosk-id" value="KIOSK-001">
+        </div>
+        <div>
+            <label for="role">บทบาท (Role)</label>
+            <select id="role" onchange="onRoleChange()">
+                <option value="master">Master (ช่อง 1 + AI Hub)</option>
+                <option value="terminal">Terminal (ช่อง 2–5)</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="row">
+        <div>
+            <label for="slot-id">หมายเลขช่อง (Slot ID)</label>
+            <select id="slot-id" onchange="onSlotChange()">
+                <option value="1">Slot #1 (Master)</option>
+                <option value="2">Slot #2 (Terminal)</option>
+                <option value="3">Slot #3 (Terminal)</option>
+                <option value="4">Slot #4 (Terminal)</option>
+                <option value="5">Slot #5 (Terminal)</option>
+            </select>
+        </div>
+        <div>
+            <label for="master-port">Master LAN Port</label>
+            <input type="number" id="master-port" value="8765" min="1024" max="65535">
+        </div>
+    </div>
+
+    <label for="master-ip">Master LAN IP (ใช้สำหรับ Terminal ส่งรูปมาประมวลผล)</label>
+    <input type="text" id="master-ip" value="192.168.1.100" placeholder="เช่น 192.168.1.100">
+
+    <button onclick="launch()">บันทึกและเปิดระบบ Kiosk</button>
+</div>
+
+<script>
+    function loadSaved() {
+        try {
+            if (window.AndroidKiosk) {
+                const selfIp = window.AndroidKiosk.getLocalIpAddress();
+                document.getElementById('self-ip').textContent = selfIp || 'ไม่พบ Wi-Fi IP';
+                const cfgJson = window.AndroidKiosk.getSavedConfig();
+                if (cfgJson) {
+                    const cfg = JSON.parse(cfgJson);
+                    if (cfg.server_url) document.getElementById('server-url').value = cfg.server_url;
+                    if (cfg.kiosk_id) document.getElementById('kiosk-id').value = cfg.kiosk_id;
+                    if (cfg.role) document.getElementById('role').value = cfg.role;
+                    if (cfg.slot_id) document.getElementById('slot-id').value = String(cfg.slot_id);
+                    if (cfg.master_ip) document.getElementById('master-ip').value = cfg.master_ip;
+                    else if (cfg.role === 'master' && selfIp) document.getElementById('master-ip').value = selfIp;
+                    if (cfg.master_port) document.getElementById('master-port').value = String(cfg.master_port);
+                }
+            }
+        } catch (e) {}
+    }
+
+    function onRoleChange() {
+        const role = document.getElementById('role').value;
+        const slotEl = document.getElementById('slot-id');
+        if (role === 'master') {
+            slotEl.value = '1';
+            const selfIp = document.getElementById('self-ip').textContent;
+            if (selfIp && /^\d+\.\d+\.\d+\.\d+$/.test(selfIp)) {
+                document.getElementById('master-ip').value = selfIp;
+            }
+        } else if (slotEl.value === '1') {
+            slotEl.value = '2';
+        }
+    }
+
+    function onSlotChange() {
+        const slot = parseInt(document.getElementById('slot-id').value, 10);
+        document.getElementById('role').value = (slot === 1) ? 'master' : 'terminal';
+    }
+
+    function launch() {
+        const serverUrl = document.getElementById('server-url').value.trim();
+        const kioskId = document.getElementById('kiosk-id').value.trim() || 'KIOSK-001';
+        const role = document.getElementById('role').value;
+        const slotId = parseInt(document.getElementById('slot-id').value, 10) || 1;
+        const masterIp = document.getElementById('master-ip').value.trim() || '192.168.1.100';
+        const masterPort = parseInt(document.getElementById('master-port').value, 10) || 8765;
+
+        if (!serverUrl) {
+            alert('กรุณาระบุ URL ของหน้า Kiosk Web App');
+            return;
+        }
+        if (window.AndroidKiosk && typeof window.AndroidKiosk.saveAndLaunchKiosk === 'function') {
+            window.AndroidKiosk.saveAndLaunchKiosk(serverUrl, kioskId, role, slotId, masterIp, masterPort);
+        }
+    }
+
+    window.addEventListener('DOMContentLoaded', loadSaved);
+</script>
+</body>
+</html>

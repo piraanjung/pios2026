@@ -97,6 +97,9 @@ class OrgPrintHelper
             'tax_id_formatted' => $taxFormatted,
             'vat_percent' => (float) ($org?->vat ?? 0),
             'payment_expired_days' => (int) ($org?->payment_expired_days ?? 15),
+            'receipt_print_mode' => in_array($org?->receipt_print_mode, ['preprinted', 'a4'], true)
+                ? $org->receipt_print_mode
+                : 'preprinted',
             'signatories' => $signatories,
         ];
     }

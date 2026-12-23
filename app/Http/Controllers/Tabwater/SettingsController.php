@@ -213,6 +213,7 @@ class SettingsController extends Controller
             'owepaper_workflow_id' => 'nullable|integer|exists:approval_workflows,id',
             'owepaper_doc_prefix' => 'nullable|string|max:100',
             'payment_expired_days' => 'required|integer|min:0|max:365',
+            'receipt_print_mode' => 'nullable|in:preprinted,a4',
             'vat' => 'required|numeric|between:0,100',
             'payment_qr_type' => 'nullable|in:none,promptpay,bill_payment,bank_format,static_image',
             'payment_qr_id' => 'nullable|string|max:50',
@@ -277,13 +278,14 @@ class SettingsController extends Controller
             'org_zipcode', 'org_phone', 'org_tax_id', 'org_dept_name', 'org_dept_short_name', 'org_dept_phone',
             'org_head_name', 'fin_head_name', 'tw_head_name', 'meternumbercode',
             'cutmeter_count', 'cutmeter_workflow_id', 'owepaper_workflow_id', 'owepaper_doc_prefix',
-            'payment_expired_days', 'vat',
+            'payment_expired_days', 'vat', 'receipt_print_mode',
             'payment_qr_type', 'payment_qr_id', 'payment_qr_label',
             'payment_qr_format', 'payment_qr_ref1_source', 'payment_qr_ref2_source', 'payment_qr_ref_pad',
             'lat', 'lng',
         ])->all();
         $data['cutmeter_require_workflow'] = $request->boolean('cutmeter_require_workflow');
         $data['owepaper_require_workflow'] = $request->boolean('owepaper_require_workflow');
+        $data['receipt_print_mode'] = ($data['receipt_print_mode'] ?? null) ?: 'preprinted';
         $data['payment_qr_type'] = ($data['payment_qr_type'] ?? null) ?: 'none';
         $data['payment_qr_ref1_source'] = ($data['payment_qr_ref1_source'] ?? null) ?: 'meter_id';
         $data['payment_qr_ref2_source'] = ($data['payment_qr_ref2_source'] ?? null) ?: 'invoice_id';

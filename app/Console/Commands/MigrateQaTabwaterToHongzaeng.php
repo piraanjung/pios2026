@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 class MigrateQaTabwaterToHongzaeng extends Command
 {
@@ -65,6 +66,79 @@ class MigrateQaTabwaterToHongzaeng extends Command
         'provinces',
     ];
 
+    /** map old user id -> new user id (สำหรับกลุ่ม id ที่กระโดด) */
+    protected array $userMap = [];
+
+    /** map old meter id -> new meter id (สำหรับกลุ่ม id ที่กระโดด) */
+    protected array $meterMap = [];
+
+    protected function mapUserId(?int $id): ?int
+    {
+        if ($id === null) {
+            return null;
+        }
+        return $this->userMap[$id] ?? $id;
+    }
+
+    protected function mapMeterId(?int $id): ?int
+    {
+        if ($id === null) {
+            return null;
+        }
+        return $this->meterMap[$id] ?? $id;
+    }
+
+    /**
+     * ตรวจหากลุ่ม id ที่ "กระโดด" (มีช่องว่าง > 1000) แล้ว map กลุ่มนั้นให้รันต่อจาก max ของกลุ่มปกติ
+     * @param int[] $sortedIds เรียงจากน้อยไปมาก
+     * @return array<int,int> [oldId => newId]
+     */
+    protected function buildJumpRemap(array $sortedIds): array
+    {
+        $n = count($sortedIds);
+        if ($n < 2) {
+            return [];
+        }
+
+        $gapIdx = null;
+        $maxGap = 0;
+        for ($i = 1; $i < $n; $i++) {
+            $gap = $sortedIds[$i] - $sortedIds[$i - 1];
+            if ($gap > $maxGap) {
+                $maxGap = $gap;
+                $gapIdx = $i;
+            }
+        }
+
+        if ($gapIdx === null || $maxGap <= 1000) {
+            return [];
+        }
+
+        $normalMax = $sortedIds[$gapIdx - 1];
+        $map = [];
+        $next = $normalMax + 1;
+        for ($i = $gapIdx; $i < $n; $i++) {
+            $map[$sortedIds[$i]] = $next++;
+        }
+        return $map;
+    }
+
+    protected function findJunkDeletedMeterIds($srcConn): array
+    {
+        $rows = $srcConn->select("
+            SELECT m.meter_id
+            FROM user_meter_infos m
+            WHERE m.status = 'deleted'
+              AND NOT EXISTS (SELECT 1 FROM invoice i WHERE i.meter_id_fk = m.meter_id AND i.deleted = 0)
+              AND NOT EXISTS (SELECT 1 FROM invoice_history h WHERE h.meter_id_fk = m.meter_id AND h.deleted = 0)
+        ");
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int) $r->meter_id] = true;
+        }
+        return $out;
+    }
+
     public function handle(): int
     {
         $sourceDb = (string) $this->option('source');
@@ -93,6 +167,14 @@ class MigrateQaTabwaterToHongzaeng extends Command
             return self::FAILURE;
         }
 
+        // 0. ID remap: กลุ่ม id ที่กระโดด (users / meters) ให้รันต่อจาก max ของกลุ่มปกติ
+        $this->userMap = $this->buildJumpRemap(
+            $srcConn->table('users')->orderBy('id')->pluck('id')->map(fn ($v) => (int) $v)->all()
+        );
+        $this->meterMap = $this->buildJumpRemap(
+            $srcConn->table('user_meter_infos')->orderBy('meter_id')->pluck('meter_id')->map(fn ($v) => (int) $v)->all()
+        );
+
         // 1. Pre-compute exclusion & mapping sets from source
         $excludedUserIds = $this->findExcludedUserIds($srcConn);
         $allUsers = $srcConn->table('users')->orderBy('id')->get();
@@ -107,8 +189,14 @@ class MigrateQaTabwaterToHongzaeng extends Command
             ?? $migratedUsers->first();
         $fallbackAdminId = $fallbackAdmin ? (int) $fallbackAdmin->id : 1;
 
+        // meter ขยะ: status='deleted' และไม่มี invoice/invoice_history (deleted=0) เลย -> ข้าม
+        $junkDeletedMeterIds = $this->findJunkDeletedMeterIds($srcConn);
+
         $allMeters = $srcConn->table('user_meter_infos')->orderBy('meter_id')->get();
-        $migratedMeters = $allMeters->filter(fn ($m) => isset($validUserIds[(int) $m->user_id]))->values();
+        $migratedMeters = $allMeters->filter(function ($m) use ($validUserIds, $junkDeletedMeterIds) {
+            $mid = (int) $m->meter_id;
+            return isset($validUserIds[(int) $m->user_id]) && !isset($junkDeletedMeterIds[$mid]);
+        })->values();
         $validMeterIds = [];
         foreach ($migratedMeters as $m) {
             $validMeterIds[(int) $m->meter_id] = true;
@@ -120,11 +208,17 @@ class MigrateQaTabwaterToHongzaeng extends Command
             $validPeriodIds[(int) $p->id] = true;
         }
 
+        $extraRoles = $migratedUsers->whereIn('role_id', [2, 4, 5])->count();
         $stats = [
+            'remapped_user_ids' => count($this->userMap),
+            'remapped_meter_ids' => count($this->meterMap),
             'excluded_users_rule5' => count($excludedUserIds),
-            'excluded_meters_rule5' => $allMeters->count() - $migratedMeters->count(),
-            'users' => $migratedUsers->count(),
-            'staffs' => $migratedUsers->where('role_id', '!=', 3)->count(),
+            'excluded_meters_invalid_or_junk' => $allMeters->count() - $migratedMeters->count(),
+            'junk_deleted_meters' => count($junkDeletedMeterIds),
+            'users' => $migratedUsers->count() + 1, // + superadmin
+            'superadmin_new' => 1,
+            'staffs' => $migratedUsers->where('role_id', '!=', 3)->count() + 1,
+            'model_has_roles' => $migratedUsers->count() + $extraRoles + 1,
             'zones' => $srcConn->table('zones')->count(),
             'subzones' => $srcConn->table('subzones')->count(),
             'undertaker_subzones' => $srcConn->table('undertaker_subzone')->count(),
@@ -183,6 +277,8 @@ class MigrateQaTabwaterToHongzaeng extends Command
                 $migratedMeters,
                 $orgId
             );
+
+            $this->createSuperAdmin($dstConn, $orgId);
 
             $this->migrateUndertakerSubzones($srcConn, $dstConn, $staffIdByUserId);
             $this->migrateMeterTypesAndRates($srcConn, $dstConn, $orgId);
@@ -437,8 +533,37 @@ class MigrateQaTabwaterToHongzaeng extends Command
 
     protected function migrateUsersStaffsAndRoles($srcConn, $dstConn, $migratedUsers, $migratedMeters, int $orgId): array
     {
-        $this->info('-> ย้าย users, สร้าง staffs (role_id != 3), และกำหนด model_has_roles...');
-        $roleIdMap = $dstConn->table('roles')->pluck('id', 'name');
+        $this->info('-> ย้าย users, สร้าง staffs, และกำหนด model_has_roles...');
+
+        // map role เก่า(id) -> role ใหม่(id) โดยจับคู่ชื่อ (case-insensitive) + alias
+        $oldRoles = $srcConn->table('roles')->pluck('name', 'id');
+        $newRoleIdByName = [];
+        foreach ($dstConn->table('roles')->get(['id', 'name']) as $nr) {
+            $newRoleIdByName[strtolower(trim((string) $nr->name))] = (int) $nr->id;
+        }
+        $roleAlias = [
+            'super admin' => 'super admin',
+            'admin'       => 'admin',
+            'user'        => 'user',
+            'finance'     => 'finance staff',
+            'tabwater'    => 'tabwater staff',
+        ];
+        $userRoleId = $newRoleIdByName['user'] ?? 7;
+        $oldRoleToNewIds = [];
+        foreach ($oldRoles as $oldRoleId => $oldRoleName) {
+            $key = strtolower(trim((string) $oldRoleName));
+            $targetKey = $roleAlias[$key] ?? $key;
+            $newId = $newRoleIdByName[$targetKey] ?? null;
+            if ($newId === null) {
+                continue;
+            }
+            $ids = [$newId];
+            // staff/admin (admin, tabwater, finance) ต้องมี role User ด้วย
+            if (in_array($key, ['admin', 'tabwater', 'finance'], true) && $newId !== $userRoleId) {
+                $ids[] = $userRoleId;
+            }
+            $oldRoleToNewIds[(int) $oldRoleId] = $ids;
+        }
         $validZones = array_flip($dstConn->table('zones')->pluck('id')->all());
         $subzoneRows = $dstConn->table('subzones')->orderBy('id')->get(['id', 'zone_id']);
         $validSubzones = [];
@@ -465,17 +590,18 @@ class MigrateQaTabwaterToHongzaeng extends Command
         $roleAssignments = [];
 
         foreach ($migratedUsers as $u) {
-            $id = (int) $u->id;
+            $oldId = (int) $u->id;
+            $newId = (int) $this->mapUserId($oldId);
 
             $username = trim((string) ($u->username ?? ''));
             if ($username === '' || isset($seenUsernames[strtolower($username)])) {
-                $username = ($username !== '' ? $username : 'user') . '_dup' . $id;
+                $username = ($username !== '' ? $username : 'user') . '_dup' . $newId;
             }
             $seenUsernames[strtolower($username)] = true;
 
             $email = trim((string) ($u->email ?? ''));
             if ($email === '' || isset($seenEmails[strtolower($email)])) {
-                $email = "user{$id}@hz.lgov";
+                $email = "user{$newId}@hz.lgov";
             }
             $seenEmails[strtolower($email)] = true;
 
@@ -485,11 +611,11 @@ class MigrateQaTabwaterToHongzaeng extends Command
             $zoneId = isset($validZones[(int) $u->zone_id]) ? (int) $u->zone_id : 1;
             $subzoneId = (int) $u->subzone_id;
             if (!isset($validSubzones[$subzoneId])) {
-                $subzoneId = $meterSubzoneByUser[$id] ?? $firstSubzoneByZone[$zoneId] ?? 1;
+                $subzoneId = $meterSubzoneByUser[$oldId] ?? $firstSubzoneByZone[$zoneId] ?? 1;
             }
 
             $userBatch[] = [
-                'id' => $id,
+                'id' => $newId,
                 'org_id_fk' => $orgId,
                 'username' => mb_substr($username, 0, 191),
                 'password' => (string) $u->password,
@@ -520,31 +646,34 @@ class MigrateQaTabwaterToHongzaeng extends Command
             ];
 
             $oldRoleId = (int) $u->role_id;
-            if ($oldRoleId === 3) {
-                $targetRoleId = (int) ($roleIdMap['User'] ?? 7);
-            } else {
+            $newRoleIds = $oldRoleToNewIds[$oldRoleId] ?? [$userRoleId];
+
+            $isStaff = false;
+            foreach ($newRoleIds as $rid) {
+                if ((int) $rid !== (int) $userRoleId) {
+                    $isStaff = true;
+                    break;
+                }
+            }
+            if ($isStaff) {
                 $staffInputs[] = [
                     'org_id_fk' => $orgId,
-                    'user_id' => $id,
+                    'user_id' => $newId,
                     'status' => $statusStr,
                     'deleted' => '0',
                     'created_at' => $u->created_at,
                     'updated_at' => $u->updated_at,
+                    '_old_user_id' => $oldId,
                 ];
-                $targetRoleName = match ($oldRoleId) {
-                    1 => 'Super Admin',
-                    2 => 'Admin',
-                    4 => 'Finance Staff',
-                    default => 'Tabwater Staff',
-                };
-                $targetRoleId = (int) ($roleIdMap[$targetRoleName] ?? $roleIdMap['Staff'] ?? 4);
             }
 
-            $roleAssignments[] = [
-                'role_id' => $targetRoleId,
-                'model_type' => 'App\\Models\\User',
-                'model_id' => $id,
-            ];
+            foreach (array_unique($newRoleIds) as $rid) {
+                $roleAssignments[] = [
+                    'role_id' => (int) $rid,
+                    'model_type' => 'App\\Models\\User',
+                    'model_id' => $newId,
+                ];
+            }
         }
 
         foreach (array_chunk($userBatch, 500) as $chunk) {
@@ -553,8 +682,10 @@ class MigrateQaTabwaterToHongzaeng extends Command
 
         $staffIdByUserId = [];
         foreach ($staffInputs as $staffRow) {
+            $oldUserId = (int) ($staffRow['_old_user_id'] ?? $staffRow['user_id']);
+            unset($staffRow['_old_user_id']);
             $staffId = $dstConn->table('staffs')->insertGetId($staffRow);
-            $staffIdByUserId[(int) $staffRow['user_id']] = (int) $staffId;
+            $staffIdByUserId[$oldUserId] = (int) $staffId;
         }
 
         foreach (array_chunk($roleAssignments, 1000) as $chunk) {
@@ -562,6 +693,57 @@ class MigrateQaTabwaterToHongzaeng extends Command
         }
 
         return $staffIdByUserId;
+    }
+
+    protected function createSuperAdmin($dstConn, int $orgId): void
+    {
+        $this->info('-> สร้าง Super Admin ใหม่ (username: superadmin)...');
+
+        if ($dstConn->table('users')->where('username', 'superadmin')->exists()) {
+            $this->warn('   มี user superadmin อยู่แล้ว ข้าม');
+            return;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $userId = (int) $dstConn->table('users')->max('id') + 1;
+
+        $dstConn->table('users')->insert([
+            'id' => $userId,
+            'org_id_fk' => $orgId,
+            'username' => 'superadmin',
+            'password' => Hash::make('Super@1234'),
+            'firstname' => 'Super',
+            'lastname' => 'Admin',
+            'email' => 'superadmin@hz.lgov',
+            'zone_id' => 1,
+            'subzone_id' => 1,
+            'tambon_code' => 350805,
+            'district_code' => 3508,
+            'province_code' => 35,
+            'age' => 0,
+            'weight' => 0,
+            'height' => 0,
+            'gender' => 'm',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $superRoleId = (int) ($dstConn->table('roles')->where('name', 'Super Admin')->value('id') ?? 1);
+        $dstConn->table('model_has_roles')->insert([
+            'role_id' => $superRoleId,
+            'model_type' => 'App\\Models\\User',
+            'model_id' => $userId,
+        ]);
+
+        $dstConn->table('staffs')->insert([
+            'org_id_fk' => $orgId,
+            'user_id' => $userId,
+            'status' => 'active',
+            'deleted' => '0',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     protected function migrateUndertakerSubzones($srcConn, $dstConn, array $staffIdByUserId): void
@@ -695,7 +877,8 @@ class MigrateQaTabwaterToHongzaeng extends Command
         $this->info('-> ย้าย tw_meter_infos (คง id = meter_id = old_meter_id)...');
         $batch = [];
         foreach ($migratedMeters as $m) {
-            $meterId = (int) $m->meter_id;
+            $meterId = (int) $m->meter_id;              // old meter id
+            $newMeterId = (int) $this->mapMeterId($meterId);
             $status = match ((string) $m->status) {
                 'active' => 'active',
                 'deleted' => 'deleted',
@@ -704,11 +887,11 @@ class MigrateQaTabwaterToHongzaeng extends Command
             $recorderId = (int) ($m->recorder_id ?? 0);
 
             $batch[] = [
-                'id' => $meterId,
-                'meter_id' => $meterId,
+                'id' => $newMeterId,
+                'meter_id' => $newMeterId,
                 'old_meter_id' => $meterId,
                 'org_id_fk' => $orgId,
-                'user_id' => (int) $m->user_id,
+                'user_id' => (int) $this->mapUserId((int) $m->user_id),
                 'factory_no' => '',
                 'submeter_name' => '',
                 'meter_address' => $m->meter_address,
@@ -722,7 +905,7 @@ class MigrateQaTabwaterToHongzaeng extends Command
                 'cutmeter' => ((int) $m->cutmeter === 1) ? '1' : '0',
                 'inv_no_index' => is_numeric($m->inv_no) ? (int) $m->inv_no : 1,
                 'payment_id' => (int) $m->payment_id,
-                'recorder_id' => isset($validUserIds[$recorderId]) ? $recorderId : null,
+                'recorder_id' => isset($validUserIds[$recorderId]) ? $this->mapUserId($recorderId) : null,
                 'last_meter_recording' => $latestReadingByMeter[$meterId] ?? 0,
                 'created_at' => $m->created_at,
                 'updated_at' => $m->updated_at,
@@ -759,11 +942,12 @@ class MigrateQaTabwaterToHongzaeng extends Command
             if (!isset($validUserIds[$cashier])) {
                 $cashier = isset($validUserIds[$agg['recorder_id']]) ? $agg['recorder_id'] : $fallbackAdminId;
             }
+            $cashier = (int) $this->mapUserId((int) $cashier);
 
             $batch[] = [
                 'id' => $accId,
                 'org_id_fk' => $orgId,
-                'meter_id_fk' => $agg['meter_id_fk'],
+                'meter_id_fk' => $this->mapMeterId((int) $agg['meter_id_fk']),
                 'paidsum' => round($agg['paidsum'], 2),
                 'vatsum' => round($agg['vatsum'], 2),
                 'reserve_meter_sum' => round($agg['reserve_meter_sum'], 2),
@@ -812,12 +996,15 @@ class MigrateQaTabwaterToHongzaeng extends Command
             $resolvedRec = isset($validUserIds[$recId])
                 ? $recId
                 : ($includePreviousBalance ? null : $fallbackAdminId);
+            if ($resolvedRec !== null) {
+                $resolvedRec = $this->mapUserId((int) $resolvedRec);
+            }
 
             $row = [
                 'id' => (int) $r->inv_id,
                 'inv_no' => (string) $r->inv_no,
                 'org_id_fk' => $orgId,
-                'meter_id_fk' => $meterId,
+                'meter_id_fk' => $this->mapMeterId($meterId),
                 'inv_period_id_fk' => $periodId,
                 'lastmeter' => (float) $r->lastmeter,
                 'currentmeter' => (float) $r->currentmeter,
@@ -861,7 +1048,7 @@ class MigrateQaTabwaterToHongzaeng extends Command
                 continue;
             }
             $batch[] = [
-                'acc_user_id' => $userId,
+                'acc_user_id' => (int) $this->mapUserId($userId),
                 'deposit' => (float) $a->deposit,
                 'comment' => $a->comment,
                 'created_at' => $a->created_at,
@@ -883,26 +1070,34 @@ class MigrateQaTabwaterToHongzaeng extends Command
             }
             $progressItems = json_decode((string) ($c->progress ?? '[]'), true) ?: [];
             $undertakerIds = [];
-            foreach ($progressItems as $item) {
-                foreach ((array) ($item['undertaker'] ?? []) as $uid) {
-                    if (isset($validUserIds[(int) $uid])) {
-                        $undertakerIds[] = (int) $uid;
+            foreach ($progressItems as &$item) {
+                if (isset($item['undertaker']) && is_array($item['undertaker'])) {
+                    $mapped = [];
+                    foreach ($item['undertaker'] as $uid) {
+                        if (isset($validUserIds[(int) $uid])) {
+                            $newUid = (int) $this->mapUserId((int) $uid);
+                            $mapped[] = $newUid;
+                            $undertakerIds[] = $newUid;
+                        }
                     }
+                    $item['undertaker'] = array_values(array_unique($mapped));
                 }
             }
+            unset($item);
             $undertakerIds = array_values(array_unique($undertakerIds));
+            $progressJson = json_encode($progressItems, JSON_UNESCAPED_UNICODE);
 
             $dstConn->table('tw_cutmeter')->insert([
                 'id' => (int) $c->id,
                 'org_id_fk' => $orgId,
                 'doc_no' => 'CUT-OLD-' . str_pad((string) $c->id, 4, '0', STR_PAD_LEFT),
-                'meter_id_fk' => $meterId,
+                'meter_id_fk' => $this->mapMeterId($meterId),
                 'request_type' => 'warning',
                 'reason' => null,
                 'owe_count' => (int) $c->owe_count,
                 'warning_print' => (int) $c->warning_print,
                 'status' => (string) $c->status,
-                'progress' => $c->progress,
+                'progress' => $progressJson,
                 'requires_workflow' => 0,
                 'reconnect_fee' => 0,
                 'operate_by' => !empty($undertakerIds) ? implode(',', $undertakerIds) : null,
@@ -943,14 +1138,17 @@ class MigrateQaTabwaterToHongzaeng extends Command
             $dstConn->table('settings')->insert($settingsRows);
         }
 
+        // sequence_number: ตั้งค่าเริ่มต้นใหม่ให้ต่อจาก id สูงสุดจริง (กันชนกับ id ที่ remap/สร้างใหม่)
+        $maxMeterId = (int) $dstConn->table('tw_meter_infos')->max('meter_id');
+        $maxUserId = (int) $dstConn->table('users')->max('id');
         $seqRows = [];
         foreach ($srcConn->table('sequence_number')->orderBy('id')->get() as $sq) {
             $seqRows[] = [
                 'id' => (int) $sq->id,
-                'tabmeter' => (int) $sq->tabmeter,
-                'user' => (int) $sq->user,
+                'tabmeter' => $maxMeterId + 1,
+                'user' => $maxUserId + 1,
                 'created_at' => $sq->created_at,
-                'updated_at' => $sq->updated_at,
+                'updated_at' => date('Y-m-d H:i:s'),
             ];
         }
         if (!empty($seqRows)) {
@@ -972,6 +1170,7 @@ class MigrateQaTabwaterToHongzaeng extends Command
             'tw_invoice_history' => $dstConn->table('tw_invoice_history')->count(),
             'accounts' => $dstConn->table('accounts')->count(),
             'tw_cutmeter' => $dstConn->table('tw_cutmeter')->count(),
+            'model_has_roles' => $dstConn->table('model_has_roles')->count(),
         ];
 
         $rows = [];

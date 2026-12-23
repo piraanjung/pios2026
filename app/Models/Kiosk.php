@@ -57,6 +57,19 @@ class Kiosk extends Model
                 'secondary'     => 'https://teachablemachine.withgoogle.com/models/87UPguPsX/',
                 'cap_detect'    => 'https://teachablemachine.withgoogle.com/models/-P-FF13LN/',
             ],
+            'multi_slot' => [
+                'enabled' => true,
+                'total_slots' => 5,
+                'master_lan_ip' => '192.168.1.100',
+                'master_lan_port' => 8765,
+                'slot_ws_urls' => [
+                    '1' => 'ws://192.168.1.50:81',
+                    '2' => 'ws://192.168.1.51:81',
+                    '3' => 'ws://192.168.1.52:81',
+                    '4' => 'ws://192.168.1.53:81',
+                    '5' => 'ws://192.168.1.54:81',
+                ],
+            ],
             'config_version' => 1,
         ];
     }

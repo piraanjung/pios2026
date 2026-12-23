@@ -322,7 +322,19 @@
                                     @foreach ($invoices as $inv)
                                         <tr>
                                             <td class="text-center text-nowrap">{{ \App\Models\Tabwater\TwInvoice::formatInvoiceRef($inv) }}</td>
-                                            <td class="text-center">{{ $inv->invoice_period->inv_p_name ?? '-' }}</td>
+                                            @php
+                                                $rawPeriod = trim((string) ($inv->invoice_period->inv_p_name ?? ''));
+                                                $periodText = '-';
+                                                if ($rawPeriod !== '') {
+                                                    $pParts = preg_split('/[\s\-]+/', $rawPeriod);
+                                                    $pMonth = trim($pParts[0] ?? '');
+                                                    $pYear = trim($pParts[1] ?? '');
+                                                    $pMonthNum = is_numeric($pMonth) ? str_pad($pMonth, 2, '0', STR_PAD_LEFT) : \App\Http\Controllers\Api\FunctionsController::fullThaiMonth($pMonth);
+                                                    if (strlen($pYear) === 2) { $pYear = (string) ((int) $pYear + 2500); }
+                                                    $periodText = $pMonthNum . ($pYear !== '' ? '/' . $pYear : '');
+                                                }
+                                            @endphp
+                                            <td class="text-center">{{ $periodText }}</td>
                                             <td class="text-center">
                                                 @if ($inv->status === 'owe')
                                                     <span class="text-danger  text-sm">ค้างชำระ</span>

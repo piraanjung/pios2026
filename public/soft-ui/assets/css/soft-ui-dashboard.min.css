@@ -2689,7 +2689,7 @@ textarea.form-control,textarea.form-control-lg,textarea.form-control-sm {
     background-repeat: no-repeat;
     background-position: 50%;
     background-size: contain;
-    border: none;
+    border: 1px solid #000000;
     print-color-adjust: exact;
     transition: background-color .25s ease,border-color .25s ease,background-position .15s ease-in-out,opacity .15s ease-out,box-shadow .15s ease-in-out
 }

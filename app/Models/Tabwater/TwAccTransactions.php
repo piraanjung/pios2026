@@ -13,7 +13,7 @@ class TwAccTransactions extends Model
     public $timestamps = false;
     protected $table = 'tw_acc_transactions';
 
-    protected $fillable = ['id', 'org_id_fk', 'meter_id_fk', 'vatsum', 'reserve_meter_sum', 'paidsum', 'totalpaidsum', 'cashier'];
+    protected $fillable = ['id', 'receipt_no', 'org_id_fk', 'meter_id_fk', 'vatsum', 'reserve_meter_sum', 'paidsum', 'totalpaidsum', 'cashier'];
 
     public function cashier_info()
     {

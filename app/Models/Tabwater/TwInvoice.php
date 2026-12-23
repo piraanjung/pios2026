@@ -73,7 +73,8 @@ class TwInvoice extends Model
     }
 
     /**
-     * สร้าง Prefix รหัสใบเสร็จจาก organizations.org_code + ปีงบประมาณ 2 หลักท้าย (เช่น SWAT1 + 70 = SWAT170)
+     * สร้าง Prefix เลขที่ใบแจ้งหนี้จาก organizations.org_code + ปีงบประมาณ 2 หลักท้าย
+     * รูปแบบ: INV-{org_code}-{yy}-  (เช่น INV-SWAT1-70-)
      */
     public static function getOrgBudgetPrefix(int $budgetYearId, int $orgId): string
     {
@@ -99,7 +100,7 @@ class TwInvoice extends Model
         }
 
         $yy = substr($budgetYearName, -2);
-        return self::$orgBudgetPrefixCache[$cacheKey] = "{$orgPrefix}{$yy}";
+        return self::$orgBudgetPrefixCache[$cacheKey] = "INV-{$orgPrefix}-{$yy}-";
     }
 
     /**
@@ -113,63 +114,110 @@ class TwInvoice extends Model
             return 0;
         }
 
-        $prefix = self::getOrgBudgetPrefix($budgetYearId, $orgId);
+        // prefix ใหม่: INV-{org_code}-{yy}-
+        $newPrefix = self::getOrgBudgetPrefix($budgetYearId, $orgId);
 
-        $maxFormatted = self::withoutGlobalScopes()
-            ->where('inv_no', 'like', $prefix . '%')
+        // prefix เก่า: {org_code}{yy}  (derive กลับจาก prefix ใหม่) — รองรับ server ที่ยังไม่ reformat
+        $oldPrefix = str_replace('-', '', preg_replace('/^INV-/', '', $newPrefix));
+
+        // 1) max running ของ format ใหม่
+        $maxNew = self::withoutGlobalScopes()
+            ->where('inv_no', 'like', $newPrefix . '%')
             ->max('inv_no');
+        $runNew = $maxNew ? (int) substr((string) $maxNew, strlen($newPrefix)) : 0;
 
-        if (!empty($maxFormatted)) {
-            $runningPart = substr((string) $maxFormatted, strlen($prefix));
-            return (int) $runningPart;
+        // 2) max running ของ format เก่า (เช่น SWAT170xxxxx)
+        $maxOld = self::withoutGlobalScopes()
+            ->where('inv_no', 'like', $oldPrefix . '%')
+            ->where('inv_no', 'not like', 'INV-%')
+            ->max('inv_no');
+        $runOld = 0;
+        if ($maxOld) {
+            $rest = substr((string) $maxOld, strlen($oldPrefix));
+            if ($rest !== '' && ctype_digit($rest)) {
+                $runOld = (int) $rest;
+            }
         }
 
-        return 0;
+        return max($runNew, $runOld);
     }
 
     /**
-     * สร้างรหัสเลขใบแจ้งหนี้อ้างอิงรูปแบบ INV{ปีงบประมาณไทย 2 หลัก}{รัน 5 หลักจาก id} เช่น INV7000588
+     * สร้างรหัสเลขใบแจ้งหนี้อ้างอิงรูปแบบใหม่ INV-{org_code}-{yy}-{00001} (เช่น INV-SWAT1-70-00588)
+     * - ถ้า inv_no เป็น format ใหม่อยู่แล้ว (INV-...) คืนค่าเดิม
+     * - ถ้า inv_no เป็น format เก่า {org_code}{yy}{00001} -> แปลงให้ตรงกัน
+     * - ถ้าไม่มี inv_no -> ใช้ id (pad 5) เป็นเลขรัน + ปีงบประมาณจาก invoice_period
      */
     public static function formatInvoiceRef(?object $invoice, ?string $fallbackBudgetYear = null): string
     {
         $rawId = $invoice ? ($invoice->id ?? $invoice->inv_id ?? null) : null;
-        if (empty($rawId)) {
+        $invNo = trim((string) ($invoice->inv_no ?? ''));
+
+        if (empty($rawId) && $invNo === '') {
             return '-';
         }
 
-        $budgetYearName = '';
-        if (isset($invoice->invoice_period) && isset($invoice->invoice_period->budgetyear)) {
-            $budgetYearName = (string) ($invoice->invoice_period->budgetyear->budgetyear_name ?? '');
-        }
-        if ($budgetYearName === '' && !empty($fallbackBudgetYear)) {
-            $fallbackDigits = preg_replace('/\D+/', '', (string) $fallbackBudgetYear);
-            if (strlen($fallbackDigits) >= 2) {
-                $budgetYearName = $fallbackDigits;
-            }
-        }
-        if ($budgetYearName === '') {
-            $periodId = (int) ($invoice->inv_period_id_fk ?? 0);
-            if ($periodId > 0) {
-                $budgetYearName = (string) (DB::table('invoice_period as ip')
-                    ->join('budget_year as by', 'ip.budgetyear_id', '=', 'by.id')
-                    ->where('ip.id', $periodId)
-                    ->value('by.budgetyear_name') ?? '');
-            }
-        }
-        if ($budgetYearName === '') {
-            $orgId = (int) ($invoice->org_id_fk ?? (function_exists('getAuthOrgId') ? getAuthOrgId() : 0));
-            $budgetYearName = (string) (DB::table('budget_year')
-                ->when($orgId > 0, fn ($q) => $q->where('org_id_fk', $orgId))
-                ->where('status', 'active')
-                ->value('budgetyear_name') ?? ((int) date('Y') + 543));
+        // format ใหม่แล้ว (INV-...) -> คืนค่าเดิม
+        if ($invNo !== '' && stripos($invNo, 'INV-') === 0) {
+            return $invNo;
         }
 
-        $digits = preg_replace('/\D+/', '', $budgetYearName) ?: (string) ((int) date('Y') + 543);
-        $yy = substr($digits, -2);
-        $idStr = (string) $rawId;
-        $paddedId = str_pad($idStr, 5, '0', STR_PAD_LEFT);
+        // org_code
+        $orgId = (int) ($invoice->org_id_fk ?? (function_exists('getAuthOrgId') ? getAuthOrgId() : 0));
+        $orgCode = $orgId > 0 ? (string) (DB::table('organizations')->where('id', $orgId)->value('org_code') ?? '') : '';
+        if ($orgCode === '') {
+            $orgCode = str_pad((string) $orgId, 4, '0', STR_PAD_LEFT);
+        }
 
-        return 'INV' . $yy . $paddedId;
+        // แยก yy / running จาก inv_no format เก่า {org_code}{yy}{00001} (ถ้าทำได้)
+        $yy = null;
+        $running = null;
+        if ($invNo !== '' && $orgCode !== '' && str_starts_with($invNo, $orgCode)) {
+            $rest = substr($invNo, strlen($orgCode));
+            $maybeYy = substr($rest, 0, 2);
+            $maybeRun = substr($rest, 2);
+            if ($maybeYy !== '' && $maybeRun !== '' && ctype_digit($maybeYy) && ctype_digit($maybeRun)) {
+                $yy = $maybeYy;
+                $running = (int) $maybeRun;
+            }
+        }
+
+        // fallback: หาปีงบประมาณจาก invoice_period / budget_year
+        if ($yy === null) {
+            $budgetYearName = '';
+            if (isset($invoice->invoice_period) && isset($invoice->invoice_period->budgetyear)) {
+                $budgetYearName = (string) ($invoice->invoice_period->budgetyear->budgetyear_name ?? '');
+            }
+            if ($budgetYearName === '' && !empty($fallbackBudgetYear)) {
+                $fallbackDigits = preg_replace('/\D+/', '', (string) $fallbackBudgetYear);
+                if (strlen($fallbackDigits) >= 2) {
+                    $budgetYearName = $fallbackDigits;
+                }
+            }
+            if ($budgetYearName === '') {
+                $periodId = (int) ($invoice->inv_period_id_fk ?? 0);
+                if ($periodId > 0) {
+                    $budgetYearName = (string) (DB::table('invoice_period as ip')
+                        ->join('budget_year as by', 'ip.budgetyear_id', '=', 'by.id')
+                        ->where('ip.id', $periodId)
+                        ->value('by.budgetyear_name') ?? '');
+                }
+            }
+            if ($budgetYearName === '') {
+                $budgetYearName = (string) (DB::table('budget_year')
+                    ->when($orgId > 0, fn ($q) => $q->where('org_id_fk', $orgId))
+                    ->where('status', 'active')
+                    ->value('budgetyear_name') ?? ((int) date('Y') + 543));
+            }
+            $digits = preg_replace('/\D+/', '', $budgetYearName) ?: (string) ((int) date('Y') + 543);
+            $yy = substr($digits, -2);
+        }
+
+        if ($running === null) {
+            $running = (int) ($rawId ?: 0);
+        }
+
+        return 'INV-' . $orgCode . '-' . $yy . '-' . str_pad((string) $running, 5, '0', STR_PAD_LEFT);
     }
 
     /**

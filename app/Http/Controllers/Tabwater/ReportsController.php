@@ -514,7 +514,7 @@ class ReportsController extends Controller
         if ($sortedByInvNo->isNotEmpty()) {
             $minReceiptNo = $sortedByInvNo->first()->full_inv_no;
             $maxReceiptNo = $sortedByInvNo->last()->full_inv_no;
-            $defaultNote  = "เลขที่ใบเสร็จ {$minReceiptNo} - {$maxReceiptNo} รวมเป็น " . number_format($totals['bill_count']) . " ฉบับ";
+            $defaultNote  = "เลขที่ใบเสร็จที่พิมพ์ตั้งแต่ {$minReceiptNo} ถึง {$maxReceiptNo} รวมจำนวน " . number_format($totals['bill_count']) . " ฉบับ";
         } else {
             $defaultNote = '';
         }

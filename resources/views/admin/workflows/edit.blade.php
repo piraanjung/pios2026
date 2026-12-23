@@ -88,24 +88,26 @@
                                             <input type="text" name="steps[{{ $index }}][action_label]" class="form-control form-control-sm" value="{{ $step->action_label ?? '' }}" placeholder="เช่น ผู้นำส่ง / ผู้ตรวจสอบ / ผู้อนุมัติ">
                                         </div>
                                         <div class="col-md-4">
-                                            <label class="form-label text-xs mb-1">Role (ตำแหน่งสิทธิ์)</label>
-                                            <select name="steps[{{ $index }}][role_name]" class="form-control form-control-sm">
-                                                <option value="">-- เลือก Role --</option>
-                                                @foreach($roles as $role)
-                                                    <option value="{{ $role->name }}" {{ $step->role_name == $role->name ? 'selected' : '' }}>{{ $role->name }}</option>
-                                                @endforeach
-                                            </select>
+                                            <x-select2-select
+                                                name="steps[{{ $index }}][role_name]"
+                                                id="role_name_{{ $index }}"
+                                                label="Role (ตำแหน่งสิทธิ์)"
+                                                :options="$roles->pluck('name', 'name')->toArray()"
+                                                :selected="$step->role_name"
+                                                placeholder="-- เลือก Role --"
+                                            />
                                         </div>
                                         <div class="col-md-4">
-                                            <label class="form-label text-xs mb-1">หรือระบุผู้ใช้งานเฉพาะคน</label>
-                                            <select name="steps[{{ $index }}][specific_user_id]" class="form-control form-control-sm">
-                                                <option value="">-- หรือระบุตัวบุคคล --</option>
-                                                @foreach($users as $user)
-                                                    <option value="{{ $user->id }}" {{ $step->specific_user_id == $user->id ? 'selected' : '' }}>
-                                                        {{ trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? '')) ?: $user->username }}
-                                                    </option>
-                                                @endforeach
-                                            </select>
+                                            <x-select2-select
+                                                name="steps[{{ $index }}][specific_user_id]"
+                                                id="specific_user_{{ $index }}"
+                                                label="หรือระบุผู้ใช้งานเฉพาะคน"
+                                                :options="$users->mapWithKeys(fn($user) => [
+                                                    $user->id => trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? '')) ?: $user->username
+                                                ])->toArray()"
+                                                :selected="$step->specific_user_id"
+                                                placeholder="-- หรือระบุตัวบุคคล --"
+                                            />
                                         </div>
                                         <div class="col-md-6">
                                             <label class="form-label text-xs mb-1">ชื่อตำแหน่งที่จะพิมพ์ใต้ลายเซ็น (ไม่กรอก=ดึงจาก Role)</label>
@@ -149,6 +151,20 @@
         return full || user.username || `User #${user.id}`;
     }
 
+    function initializeSelect2(container) {
+        // Initialize all select2 elements in the container
+        $(container).find('.select2-init').each(function() {
+            if (!$(this).hasClass('select2-hidden-accessible')) {
+                $(this).select2({
+                    theme: 'bootstrap-5',
+                    allowClear: true,
+                    placeholder: $(this).data('placeholder') || 'กรุณาเลือก',
+                    language: 'th'
+                });
+            }
+        });
+    }
+
     document.getElementById('addRowBtn').addEventListener('click', function () {
         let tableBody = document.querySelector('#stepsTable tbody');
 
@@ -175,13 +191,13 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label text-xs mb-1">Role (ตำแหน่งสิทธิ์)</label>
-                            <select name="steps[${rowIndex}][role_name]" class="form-control form-control-sm">
+                            <select name="steps[${rowIndex}][role_name]" class="form-control form-control-sm select2-init" data-placeholder="-- เลือก Role --">
                                 ${roleOptions}
                             </select>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label text-xs mb-1">หรือระบุผู้ใช้งานเฉพาะคน</label>
-                            <select name="steps[${rowIndex}][specific_user_id]" class="form-control form-control-sm">
+                            <select name="steps[${rowIndex}][specific_user_id]" class="form-control form-control-sm select2-init" data-placeholder="-- หรือระบุตัวบุคคล --">
                                 ${userOptions}
                             </select>
                         </div>
@@ -206,13 +222,27 @@
         `;
 
         tableBody.insertAdjacentHTML('beforeend', newRow);
+        
+        // Initialize Select2 for the newly added row
+        const newRowElement = tableBody.querySelector('tr:last-child');
+        initializeSelect2(newRowElement);
+        
         rowIndex++;
     });
 
     document.addEventListener('click', function (e) {
         if (e.target && e.target.classList.contains('removeRowBtn')) {
+            const $select = $(e.target.closest('tr')).find('.select2-init');
+            if ($select.length) {
+                $select.select2('destroy');
+            }
             e.target.closest('tr').remove();
         }
+    });
+
+    // Initialize Select2 on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        initializeSelect2(document.body);
     });
 </script>
 @endsection

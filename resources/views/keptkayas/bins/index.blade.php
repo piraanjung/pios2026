@@ -109,7 +109,24 @@
                             @endphp
                             <tr>
                                 <td><span class="bin-code">{{ $bin->bin_code }}</span></td>
-                                <td>{{ trim(($user->firstname ?? '') . ' ' . ($user->lastname ?? '')) ?: 'ยังไม่ผูกผู้ใช้' }}</td>
+                                <td style="min-width: 280px;">
+                                    <form action="{{ route('keptkayas.bins.bind_user', $bin->id) }}" method="POST"
+                                        class="d-flex align-items-center gap-2 bin-user-form">
+                                        @csrf
+                                        <select class="form-select form-select-sm bin-user-select"
+                                            name="user_id" style="min-width: 190px;"
+                                            data-placeholder="{{ $user ? 'เปลี่ยนผู้ใช้...' : 'ยังไม่ผูกผู้ใช้ - ค้นหา user' }}">
+                                            @if($user)
+                                                <option value="{{ $user->id }}" selected>
+                                                    {{ trim(($user->prefix ?? '') . ($user->firstname ?? '') . ' ' . ($user->lastname ?? '')) ?: $user->username }}
+                                                </option>
+                                            @endif
+                                        </select>
+                                        <button type="submit" class="btn btn-sm btn-primary mb-0 text-nowrap">
+                                            {{ $user ? 'เปลี่ยน' : 'ผูกผู้ใช้' }}
+                                        </button>
+                                    </form>
+                                </td>
                                 <td><span class="badge bg-{{ $statusStyle }}">{{ ['active' => 'กำลังใช้งาน', 'pending' => 'พร้อมใช้งาน', 'damaged' => 'ชำรุด', 'removed' => 'ยกเลิก'][$bin->status] ?? $bin->status }}</span></td>
                                 <td>{{ $bin->description ?: '-' }}</td>
                                 <td class="text-end">
@@ -134,6 +151,44 @@
 @endsection
 
 @section('script')
+<script>
+    (function initBinUserSelect2() {
+        if (!window.jQuery || !jQuery.fn.select2) return;
+
+        $('.bin-user-select').each(function () {
+            const $el = $(this);
+            $el.select2({
+                theme: 'bootstrap-5',
+                width: '100%',
+                allowClear: true,
+                placeholder: $el.data('placeholder') || 'ค้นหาผู้ใช้...',
+                minimumInputLength: 1,
+                language: {
+                    inputTooShort: () => 'พิมพ์ชื่อ / เบอร์โทร / ที่อยู่ เพื่อค้นหา',
+                    noResults: () => 'ไม่พบผู้ใช้',
+                    searching: () => 'กำลังค้นหา...',
+                    removeAllItems: () => 'ล้างค่าที่เลือก'
+                },
+                ajax: {
+                    url: "{{ route('keptkayas.bins.user_options') }}",
+                    dataType: 'json',
+                    delay: 250,
+                    data: (params) => ({ q: params.term || '' }),
+                    processResults: (data) => ({ results: data.results || [] }),
+                    cache: true
+                }
+            });
+        });
+
+        $('.bin-user-form').on('submit', function (event) {
+            const $select = $(this).find('.bin-user-select');
+            if (!$select.val()) {
+                event.preventDefault();
+                alert('กรุณาเลือกผู้ใช้ที่ต้องการผูกกับถัง');
+            }
+        });
+    })();
+</script>
 <script>
     (() => {
         const prefixInput = document.getElementById('prefix');

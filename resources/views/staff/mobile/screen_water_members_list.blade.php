@@ -23,10 +23,10 @@
     </div>
 
     <!-- แถบแจ้งโหมดการทำงาน (แยกสีชัดเจนระหว่าง จดมิเตอร์ vs แก้ไขข้อมูล) -->
-    <div id="waterModeBanner" class="rounded-3 px-3 py-2 mb-3 fw-bold small d-flex align-items-center gap-2 shadow-sm"
+    {{-- <div id="waterModeBanner" class="rounded-3 px-3 py-2 mb-3 fw-bold small d-flex align-items-center gap-2 shadow-sm"
         style="background: #e7f1ff; color: #084298; border-left: 5px solid #0d6efd;">
         <span>📝 โหมดจดมิเตอร์ใหม่ — แสดงเฉพาะรายการที่ยังไม่จด (init)</span>
-    </div>
+    </div> --}}
     <!-- แถบสถานะเครื่องพิมพ์ -->
     <div id="global_printer_status" class="connect_bluethooth_status mb-3"
         style="background: #fff; padding: 10px 15px; border-radius: 12px; border-left: 5px solid #dc3545; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 6px rgba(0,0,0,0.05); cursor: pointer;">
@@ -156,7 +156,7 @@
                     </div>
 
                     <input type="hidden" id="modalCurrentMeterInput" value="0">
-                    <small class="text-muted d-block mt-1" id="meterInputHintText">พิมพ์ตัวเลขต่อเนื่องได้เลย ระบบจัดชิดขวาอัตโนมัติ (เช่น 872 → 0872)</small>
+                    {{-- <small class="text-muted d-block mt-1" id="meterInputHintText">พิมพ์ตัวเลขต่อเนื่องได้เลย ระบบจัดชิดขวาอัตโนมัติ (เช่น 872 → 0872)</small> --}}
                 </div>
 
                 <div id="modalUsageAlertBox" class="alert alert-info d-flex justify-content-between align-items-center py-2 px-3 rounded-3 mb-2 border-0">

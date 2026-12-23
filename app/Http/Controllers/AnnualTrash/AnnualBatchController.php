@@ -107,7 +107,16 @@ class AnnualBatchController extends Controller
                     $serviceMonths = 12;
                 }
 
-                $annualFee = (float) $rateCard->payrate_permonth * $serviceMonths;
+                $annualFee = 0.0;
+                for ($m = 0; $m < 12; $m++) {
+                    $monthDate = $fiscalStart->copy()->addMonths($m);
+                    if ($monthDate->gte($memberSince)) {
+                        $annualFee += $rateCard->monthlyRateFor($monthDate->month);
+                    }
+                }
+                if ($serviceMonths === 12 && $annualFee <= 0) {
+                    $annualFee = $rateCard->annualTotal();
+                }
 
                 // 4. Create (พร้อม user_id ที่เป็น NOT NULL)
                 AnnualTrashSubscription::firstOrCreate(
@@ -119,8 +128,9 @@ class AnnualBatchController extends Controller
                     [
                         'user_id' => $bin->user_id,
                         'payrate_permonth_id_fk' => $rateCard->id,
-                        'annual_fee' => $annualFee,
-                        'month_fee' => $rateCard->payrate_permonth,
+                        'annual_fee' => round($annualFee, 2),
+                        'month_fee' => $rateCard->averageMonthlyRate(),
+                        'monthly_fees' => $rateCard->toMonthlyFeesArray(),
                         'total_paid_amt' => 0,
                         'status' => 'pending',
                     ]

@@ -36,11 +36,7 @@ class AnnualTrashPayratePerMonthController extends Controller
     public function store(Request $request) 
     { 
         $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
-        $request->validate([ 
-            'kp_usergroup_idfk' => 'required',
-            'budgetyear_idfk'   => 'required|integer',
-            'payrate_permonth'  => 'required|numeric', 
-        ]); 
+        $this->validateRateRequest($request);
 
         $budgetYear = BudgetYear::where('org_id_fk', $orgId)->findOrFail($request->budgetyear_idfk);
 
@@ -56,11 +52,15 @@ class AnnualTrashPayratePerMonthController extends Controller
         } 
 
         try { 
+            $rateData = $this->buildRatePayload($request);
+
             AnnualTrashPayratePerMonth::create([ 
                 'org_id_fk'         => $orgId,
                 'kp_usergroup_idfk' => $request->get('kp_usergroup_idfk'), 
                 'budgetyear_idfk'   => $budgetYear->id, 
-                'payrate_permonth'  => $request->get('payrate_permonth'), 
+                'payrate_permonth'  => $rateData['payrate_permonth'], 
+                'rate_mode'         => $rateData['rate_mode'],
+                'monthly_rates'     => $rateData['monthly_rates'],
                 'status'            => $request->get('status', 'active'), 
                 'vat'               => $request->get('vat', 0), 
             ]); 
@@ -72,6 +72,68 @@ class AnnualTrashPayratePerMonthController extends Controller
                 ->with('error', 'เกิดข้อผิดพลาดในการบันทึกข้อมูล: ' . $e->getMessage()); 
         } 
     } 
+
+    /**
+     * ตรวจสอบข้อมูลอัตราค่าบริการ รองรับทั้งโหมดเท่ากันทุกเดือน (equal) และแยกแต่ละเดือน (custom)
+     */
+    private function validateRateRequest(Request $request): void
+    {
+        $mode = $request->input('rate_mode', AnnualTrashPayratePerMonth::RATE_MODE_EQUAL) === AnnualTrashPayratePerMonth::RATE_MODE_CUSTOM
+            ? AnnualTrashPayratePerMonth::RATE_MODE_CUSTOM
+            : AnnualTrashPayratePerMonth::RATE_MODE_EQUAL;
+
+        $rules = [
+            'kp_usergroup_idfk' => 'required',
+            'budgetyear_idfk'   => 'required|integer',
+            'rate_mode'         => 'nullable|in:equal,custom',
+            'vat'               => 'nullable|numeric|min:0',
+            'status'            => 'nullable|in:active,inactive',
+        ];
+
+        if ($mode === AnnualTrashPayratePerMonth::RATE_MODE_CUSTOM) {
+            $rules['monthly_rates']   = 'required|array';
+            $rules['monthly_rates.*'] = 'nullable|numeric|min:0';
+        } else {
+            $rules['payrate_permonth'] = 'required|numeric|min:0';
+        }
+
+        $request->validate($rules, [
+            'payrate_permonth.required' => 'กรุณากรอกอัตราค่าบริการต่อเดือน',
+            'monthly_rates.required'    => 'กรุณากำหนดอัตราค่าบริการรายเดือนให้ครบ 12 เดือน',
+        ]);
+    }
+
+    /**
+     * แปลงข้อมูลจากฟอร์มเป็นข้อมูลที่บันทึกได้
+     * - equal : payrate_permonth = ค่าที่กรอก, monthly_rates = null
+     * - custom: monthly_rates = [1..12 => ยอดต่อเดือน], payrate_permonth = ค่าเฉลี่ยต่อเดือน (ไว้แสดงผล/รองรับโค้ดเดิม)
+     */
+    private function buildRatePayload(Request $request): array
+    {
+        $mode = $request->input('rate_mode', AnnualTrashPayratePerMonth::RATE_MODE_EQUAL) === AnnualTrashPayratePerMonth::RATE_MODE_CUSTOM
+            ? AnnualTrashPayratePerMonth::RATE_MODE_CUSTOM
+            : AnnualTrashPayratePerMonth::RATE_MODE_EQUAL;
+
+        if ($mode === AnnualTrashPayratePerMonth::RATE_MODE_CUSTOM) {
+            $input = (array) $request->input('monthly_rates', []);
+            $monthlyRates = [];
+            for ($month = 1; $month <= 12; $month++) {
+                $monthlyRates[$month] = round((float) ($input[$month] ?? 0), 2);
+            }
+
+            return [
+                'payrate_permonth' => round(array_sum($monthlyRates) / 12, 2),
+                'rate_mode'        => AnnualTrashPayratePerMonth::RATE_MODE_CUSTOM,
+                'monthly_rates'    => $monthlyRates,
+            ];
+        }
+
+        return [
+            'payrate_permonth' => round((float) $request->get('payrate_permonth', 0), 2),
+            'rate_mode'        => AnnualTrashPayratePerMonth::RATE_MODE_EQUAL,
+            'monthly_rates'    => null,
+        ];
+    }
 
     public function edit($id) 
     { 
@@ -90,19 +152,21 @@ class AnnualTrashPayratePerMonthController extends Controller
     public function update(Request $request, $id) 
     { 
         $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
-        $request->validate([ 
-            'payrate_permonth' => 'required|numeric',
-        ]); 
+        $this->validateRateRequest($request);
 
         $payrate = AnnualTrashPayratePerMonth::where('org_id_fk', $orgId)->where('deleted', 0)->findOrFail($id); 
         $budgetYearId = $request->input('budgetyear_idfk', $payrate->budgetyear_idfk);
         $budgetYear = BudgetYear::where('org_id_fk', $orgId)->findOrFail($budgetYearId);
 
         try { 
+            $rateData = $this->buildRatePayload($request);
+
             $payrate->update([ 
                 'kp_usergroup_idfk' => $request->get('kp_usergroup_idfk', $payrate->kp_usergroup_idfk),
                 'budgetyear_idfk'   => $budgetYear->id,
-                'payrate_permonth'  => $request->get('payrate_permonth'),
+                'payrate_permonth'  => $rateData['payrate_permonth'],
+                'rate_mode'         => $rateData['rate_mode'],
+                'monthly_rates'     => $rateData['monthly_rates'],
                 'status'            => $request->get('status', $payrate->status),
                 'vat'               => $request->get('vat', $payrate->vat),
             ]); 

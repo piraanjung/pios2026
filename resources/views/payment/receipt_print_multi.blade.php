@@ -15,6 +15,9 @@ $year2 = date('y') + 43;
 $a = 1;
 $c2 = 1;
 // $invoiceNumber = FunctionsController::invoice_last_record()->id + 1;
+
+// หน้านี้ใช้เฉพาะโหมดกระดาษ A4 (หัวข้อ+เส้นตาราง+ข้อมูลเต็ม) — โหมด preprinted แยกไปหน้าอื่นแล้ว
+$printMode = 'a4';
 ?>
 @section('style')
     <link rel="stylesheet" href="{{ asset('adminlte/dist/css/adminlte.min.css') }}">
@@ -224,7 +227,48 @@ $c2 = 1;
             margin-left: 2px !important
         }
 
+        .print-only {
+            display: none;
+        }
+
+        /* โหมดพิมพ์ลงกระดาษ A4 (องค์กรที่ไม่มีฟอร์มใบเสร็จสำเร็จรูป) */
+        .rc-a4-page {
+            width: 100%;
+            page-break-inside: avoid;
+        }
+        .rc-sheet.rc-a4 td {
+            border: 1px solid #000 !important;
+        }
+        .rc-sheet.rc-a4 td.border-0,
+        .rc-sheet.rc-a4 td.border-left-none,
+        .rc-sheet.rc-a4 td.border-right-none {
+            border: 0 !important;
+        }
+        .rc-sheet.rc-a4 .ref td {
+            border: 1px solid transparent !important;
+        }
+        .rc-sheet.rc-a4 .header-bg {
+            background-color: #f1f5f9;
+        }
+        .rc-page-break {
+            page-break-after: always;
+            break-after: page;
+            height: 0;
+            overflow: hidden;
+        }
+
         @media print {
+            @page {
+                size: A4 portrait;
+                margin: 8mm;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: inline !important;
+            }
+
           
             .waterUsedHisHead2,
             .waterUsedHisHead2 div {
@@ -290,29 +334,67 @@ $c2 = 1;
 @endsection
 @section('content')
     <input type="hidden" id="type" value="{{ $type }}">
-    <br>
-    <?php $count =   1;?>
-    @foreach ($arr as $invoicesPaidForPrint)
-    <div class="row row_info" style="opacity: 1">
+    @php
+        $rcpFirstItem = collect($arr)->first();
+        $rcpOrgId = (int) ($orgCtx['org_id'] ?? (optional(collect($rcpFirstItem)->first())->org_id_fk ?? (Auth::user()->org_id_fk ?? 0)));
+        $allowReceiptEdit = (bool) ($allowReceiptEdit ?? false);
+        $rcpBase = $allowReceiptEdit ? \App\Support\ReceiptNumberCounter::nextForOrg($rcpOrgId) : 0;
 
-        <div class="col-6">
-            <!-- <div class="right" style="position: absolute; z-index: 9999;top:0;margin-left:0%"> -->
-                <div>
-                                @include('payment._rc_right_ref_form', ['page' => 1, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null])
-            </div>
-        </div>
-        <div class="col-6">
-            <div class="right">
-                @include('payment._rc_right_ref_form', ['page' => 2, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null])
-            </div>
-        </div>
-        @if (collect($arr)->count() > $count++)
-        <p style='overflow:hidden;page-break-after:always;'></p>
+        // ปุ่มสลับไปโหมดกระดาษใบเสร็จสำเร็จรูป — ส่ง POST กลับเข้า receipt_print_multi พร้อมรายการเดิม
+        $rcToggleMode = 'preprinted';
+        $rcToggleIds = collect($arr)->map(fn ($group) => (int) ($group->first()->acc_trans_id_fk ?? 0))->filter()->values();
+    @endphp
+    <div class="no-print" style="text-align:center;padding:10px;background:#1e293b;color:#fff;">
+        @if ($allowReceiptEdit)
+        <span style="margin-right:12px;">เลขที่ใบเสร็จ (แก้ช่องเลขที่มุมขวาบนก่อนพิมพ์ได้) — แต่ละใบจะรันเลขต่อกันให้เอง</span>
+        @else
+        <span style="margin-right:12px;">เลขที่ใบเสร็จ (จากประวัติการพิมพ์ — อ่านอย่างเดียว)</span>
         @endif
-        
-
+        <span style="margin-right:12px;">
+            โหมดพิมพ์:
+            <strong>กระดาษ A4 (หัวข้อ+ข้อมูลเต็ม)</strong>
+        </span>
+        <form method="POST" action="{{ route('payment.receipt_print_multi') }}" style="display:inline-block;margin-right:8px;">
+            @csrf
+            @foreach ($rcToggleIds as $rcToggleId)
+                <input type="hidden" name="acc_trans_ids[]" value="{{ $rcToggleId }}">
+            @endforeach
+            <input type="hidden" name="print_mode" value="{{ $rcToggleMode }}">
+            <button type="submit" style="padding:4px 14px;background:#f59e0b;color:#111;border:0;border-radius:4px;font-weight:bold;">
+                สลับเป็นกระดาษใบเสร็จสำเร็จรูป
+            </button>
+        </form>
+        <button type="button" id="rcpPrintBtn" style="padding:4px 14px;background:#16a34a;color:#fff;border:0;border-radius:4px;font-weight:bold;">พิมพ์ใบเสร็จ</button>
     </div>
-
+    <br>
+    @foreach ($arr as $invoicesPaidForPrint)
+    @php
+        $rcpKey = 'rcp' . $loop->index;
+        if ($allowReceiptEdit) {
+            $rcpValue = \App\Support\ReceiptNumberCounter::format($rcpBase + $loop->index);
+        } else {
+            $rcpValue = ($savedReceiptNos[$loop->index] ?? null)
+                ?: ($invoicesPaidForPrint->first()?->tw_acc_transactions?->receipt_no ?? '');
+        }
+    @endphp
+        <div class="row row_info rc-a4-page" style="opacity: 1">
+            <div class="col-12">
+                <div>
+                    @include('payment._rc_right_ref_form', ['page' => 1, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null, 'receiptNoValue' => $rcpValue, 'receiptKey' => $rcpKey, 'printMode' => $printMode, 'allowReceiptEdit' => $allowReceiptEdit])
+                </div>
+            </div>
+        </div>
+        <div class="rc-page-break"></div>
+        <div class="row row_info rc-a4-page" style="opacity: 1">
+            <div class="col-12">
+                <div>
+                    @include('payment._rc_right_ref_form', ['page' => 2, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null, 'receiptNoValue' => $rcpValue, 'receiptKey' => $rcpKey, 'printMode' => $printMode, 'allowReceiptEdit' => $allowReceiptEdit])
+                </div>
+            </div>
+        </div>
+        @if (!$loop->last)
+        <div class="rc-page-break"></div>
+        @endif
     @endforeach
 
     {{-- <br class="print"> --}}
@@ -329,58 +411,54 @@ $c2 = 1;
     <script src="https://cdn.jsdelivr.net/npm/jquery.qrcode@1.0.3/jquery.qrcode.min.js"></script>
     <script>
         $(document).ready(function() {
-           // console.log($('#qrcode_text').val())
-           // $('#qrcode').qrcode($('#qrcode_text').val());
+            // sync เลขที่หัวใบเสร็จ (ต้นขั้ว/สำเนา ใช้ key เดียวกัน)
+            $(document).on('input', '.rcp-no-input', function() {
+                var key = $(this).data('rcp-key');
+                var val = $(this).val();
+                $('.rcp-no-print[data-rcp-key="' + key + '"]').find('.rcp-no-value').text(val);
+                $('.rcp-no-input[data-rcp-key="' + key + '"]').not(this).val(val);
+            });
 
+            var printing = false;
+            $('#rcpPrintBtn').on('click', function() {
+                if (printing) return;
+                printing = true;
+                var btn = $(this);
+                btn.prop('disabled', true).text('กำลังพิมพ์...');
 
-            var os = navigator.platform;
+                var seen = {}, items = [];
+                $('.rcp-no-input').each(function() {
+                    var key = $(this).data('rcp-key');
+                    if (seen[key]) return;
+                    seen[key] = true;
+                    items.push({
+                        receipt_no: $(this).val(),
+                        acc_trans_id_fk: $(this).data('acc-trans-id') || null
+                    });
+                });
 
-            console.log('os', os)
+                var token = $('input[name="_token"]').first().val();
+                var logUrl = "{{ route('payment.receipt_print_log') }}";
 
-            // $('.btnprint').click(function(){
-            $('.btnprint').hide();
-            var css = '@page {  }',
-                head = document.head || document.getElementsByTagName('head')[0],
-                style = document.createElement('style');
-            style.type = 'text/css';
-            style.media = 'print';
-            if (style.styleSheet) {
-                style.styleSheet.cssText = css;
-            } else {
-                style.appendChild(document.createTextNode(css));
-            }
-            head.appendChild(style);
+                var chain = Promise.resolve();
+                items.forEach(function(it) {
+                    chain = chain.then(function() {
+                        return fetch(logUrl, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRF-TOKEN': token,
+                                'Accept': 'application/json'
+                            },
+                            body: JSON.stringify(it)
+                        }).catch(function() {});
+                    });
+                });
 
-            style.type = 'text/css';
-            style.media = 'print';
-
-            if (style.styleSheet) {
-                style.styleSheet.cssText = css;
-            } else {
-                style.appendChild(document.createTextNode(css));
-            }
-
-            head.appendChild(style);
-
-             window.print();
-             if ($('#type').val() == 'paid_receipt') {
-                // setTimeout(function() {
-                //      window.location.href = '/payment';
-                //  }, 200);
-             } else {
-                //  //type == history_recipt
-                //  setTimeout(function() {
-
-                //     document.querySelector("form").addEventListener("submit", function(evt) {
-                //          evt.preventDefault();
-                //      });
-
-                //      // Just call the .click method of the button
-                //      $("input[type='submit']").click();
-
-                //  }, 200);
-
-             }
+                chain.then(function() {
+                    window.print();
+                });
+            });
         });
     </script>
 @endsection

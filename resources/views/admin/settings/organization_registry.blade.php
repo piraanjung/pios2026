@@ -301,6 +301,15 @@
                     <input class="form-control" id="vat" name="vat" type="number" min="0" max="100" step="0.01" value="{{ old('vat', $organization->vat ?? 0) }}" required>
                 </div>
                 <div class="col-md-4">
+                    <label class="form-label" for="receipt_print_mode">รูปแบบพิมพ์ใบเสร็จรับเงิน</label>
+                    @php $receiptPrintMode = old('receipt_print_mode', $organization->receipt_print_mode ?? 'preprinted'); @endphp
+                    <select class="form-select" id="receipt_print_mode" name="receipt_print_mode">
+                        <option value="preprinted" @selected($receiptPrintMode === 'preprinted')>กระดาษใบเสร็จสำเร็จรูป (พิมพ์เฉพาะข้อมูล 2 สำเนา/แผ่น)</option>
+                        <option value="a4" @selected($receiptPrintMode === 'a4')>กระดาษ A4 (พิมพ์หัวข้อ+เส้นตาราง+ข้อมูลเต็ม 1 ใบ/แผ่น)</option>
+                    </select>
+                    <small class="text-secondary">องค์กรที่ไม่มีฟอร์มใบเสร็จสำเร็จรูปให้เลือกแบบ A4</small>
+                </div>
+                <div class="col-md-4">
                     <label class="form-label" for="lat">ละติจูดองค์กร</label>
                     <input class="form-control" id="lat" name="lat" type="number" min="-90" max="90" step="any" value="{{ old('lat', $organization->lat) }}">
                 </div>

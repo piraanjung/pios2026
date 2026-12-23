@@ -57,7 +57,35 @@ class AnnualTrashController extends Controller
             ->orderBy('bin_code')
             ->get();
 
-        return view('annual_trash.bins.create', compact('w_user', 'user_groups', 'active_bins', 'bin_code'));
+        $org = Organization::where('id', $orgId)->first(['id', 'org_name', 'org_code', 'lat', 'lng']);
+        $mapBins = AnnualTrash::where('org_id_fk', $orgId)
+            ->whereNotNull('latitude')
+            ->whereNotNull('longitude')
+            ->with('user:id,prefix,firstname,lastname')
+            ->get(['id', 'user_id', 'bin_code', 'bin_type', 'latitude', 'longitude', 'status']);
+
+        $oldLat = session()->getOldInput('latitude');
+        $oldLng = session()->getOldInput('longitude');
+        $firstMapBin = $mapBins->first();
+        $mapOrgLat = (float) ($org->lat ?? 0);
+        $mapOrgLng = (float) ($org->lng ?? 0);
+        $mapCenterLat = ($oldLat !== null && $oldLat !== '')
+            ? (float) $oldLat
+            : ($firstMapBin?->latitude !== null ? (float) $firstMapBin->latitude : ($mapOrgLat ?: 16.274006));
+        $mapCenterLng = ($oldLng !== null && $oldLng !== '')
+            ? (float) $oldLng
+            : ($firstMapBin?->longitude !== null ? (float) $firstMapBin->longitude : ($mapOrgLng ?: 104.409143));
+
+        return view('annual_trash.bins.create', compact(
+            'w_user',
+            'user_groups',
+            'active_bins',
+            'bin_code',
+            'org',
+            'mapBins',
+            'mapCenterLat',
+            'mapCenterLng'
+        ));
     }
 
     public function store(Request $request, User $w_user)
@@ -112,7 +140,6 @@ class AnnualTrashController extends Controller
                 ->first();
 
             if ($payratePerMonth) {
-                $monthlyFee = (float) $payratePerMonth->payrate_permonth;
                 $fiscalYearAD = ($fiscalYear > 2500) ? $fiscalYear - 543 : $fiscalYear;
                 $startDate = Carbon::now();
                 $endDate = Carbon::create($fiscalYearAD, 9, 30)->endOfDay();
@@ -122,15 +149,15 @@ class AnnualTrashController extends Controller
                 }
 
                 $remainingMonths = 0;
+                $annualFee = 0.0;
                 $checkDate = $startDate->copy()->startOfMonth();
                 $targetDate = $endDate->copy()->startOfMonth();
 
                 while ($checkDate->lte($targetDate)) {
                     $remainingMonths++;
+                    $annualFee += $payratePerMonth->monthlyRateFor($checkDate->month);
                     $checkDate->addMonth();
                 }
-
-                $annualFee = $monthlyFee * $remainingMonths;
 
                 AnnualTrashSubscription::firstOrCreate(
                     [
@@ -142,8 +169,9 @@ class AnnualTrashController extends Controller
                         'org_id_fk' => $orgId,
                         'user_id' => $w_user->id,
                         'payrate_permonth_id_fk' => $payratePerMonth->id,
-                        'annual_fee' => $annualFee,
-                        'month_fee' => $monthlyFee,
+                        'annual_fee' => round($annualFee, 2),
+                        'month_fee' => $payratePerMonth->averageMonthlyRate(),
+                        'monthly_fees' => $payratePerMonth->toMonthlyFeesArray(),
                         'total_paid_amt' => 0,
                         'status' => 'pending',
                         'created_at' => now(),
@@ -177,6 +205,38 @@ class AnnualTrashController extends Controller
         abort_unless((int) $waste_bin->org_id_fk === $orgId, 404);
         $AnnualTrash = $waste_bin;
         return view('annual_trash.bins.edit', compact('AnnualTrash'));
+    }
+
+    /**
+     * อัปเดตตำแหน่ง (lat/lng) ของถังจากแผนที่ (ลากหมุดแล้วบันทึก)
+     */
+    public function updatePosition(Request $request, AnnualTrash $waste_bin)
+    {
+        $orgId = (int) (function_exists('getAuthOrgId') ? getAuthOrgId() : Auth::user()->org_id_fk);
+        abort_unless((int) $waste_bin->org_id_fk === $orgId, 404);
+
+        $validated = $request->validate([
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
+        ]);
+
+        $waste_bin->update([
+            'latitude' => $validated['latitude'],
+            'longitude' => $validated['longitude'],
+            'updated_at' => now(),
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'id' => $waste_bin->id,
+                'bin_code' => $waste_bin->bin_code,
+                'latitude' => (float) $waste_bin->latitude,
+                'longitude' => (float) $waste_bin->longitude,
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'บันทึกตำแหน่งถัง ' . $waste_bin->bin_code . ' เรียบร้อยแล้ว');
     }
 
 
@@ -232,8 +292,9 @@ class AnnualTrashController extends Controller
                     'org_id_fk' => $orgId,
                     'user_id' => $waste_bin->user_id,
                     'payrate_permonth_id_fk' => $payrate->id,
-                    'annual_fee' => (float) $payrate->payrate_permonth * 12,
-                    'month_fee' => $payrate->payrate_permonth,
+                    'annual_fee' => $payrate->annualTotal(),
+                    'month_fee' => $payrate->averageMonthlyRate(),
+                    'monthly_fees' => $payrate->toMonthlyFeesArray(),
                     'total_paid_amt' => 0,
                     'status' => 'pending',
                 ]
@@ -286,6 +347,7 @@ class AnnualTrashController extends Controller
             'members' => $members->map(fn ($m) => [
                 'id' => $m->id,
                 'text' => trim($m->formatted_member_number . ' · ' . ($m->user->firstname ?? '') . ' ' . ($m->user->lastname ?? '') . ' · ' . ($m->userGroup->usergroup_name ?? 'ไม่ระบุประเภท')),
+                'address' => (string) ($m->user->address ?? ''),
             ])->values(),
             'issueTypes' => IssueType::whereIn('system_type', self::ISSUE_SYSTEM_TYPES)->where('is_active', 1)->get(['id', 'name', 'color']),
         ];
@@ -405,8 +467,9 @@ class AnnualTrashController extends Controller
                         [
                             'user_id' => $member->user_id,
                             'payrate_permonth_id_fk' => $payrate->id,
-                            'month_fee' => $payrate->payrate_permonth,
-                            'annual_fee' => (float) $payrate->payrate_permonth * 12,
+                            'month_fee' => $payrate->averageMonthlyRate(),
+                            'monthly_fees' => $payrate->toMonthlyFeesArray(),
+                            'annual_fee' => $payrate->annualTotal(),
                             'total_paid_amt' => 0,
                             'status' => 'pending',
                         ]

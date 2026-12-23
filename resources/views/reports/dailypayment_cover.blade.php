@@ -80,6 +80,22 @@
             display: none;
         }
 
+        .editable-input {
+            display: inline-block;
+            width: auto;
+            min-width: 70px;
+            padding: 1px 6px;
+            font-family: inherit;
+            font-size: inherit;
+            line-height: inherit;
+            color: #000;
+            border: 1px dashed #94a3b8;
+            border-radius: 4px;
+            background: #f8fafc;
+            text-align: center;
+            vertical-align: baseline;
+        }
+
         @media print {
             html, body {
                 background: #fff !important;
@@ -136,7 +152,12 @@
 
         <div class="d-flex justify-content-between mt-3">
             <div>ที่ ........................................</div>
-            <div>วันที่ {{ $todayThai ?? '........../........../..........' }}</div>
+            <div>วันที่
+                <input id="cover-date" type="text" class="editable-input no-print"
+                    data-target="cover-date-print" data-fallback="........../........../.........."
+                    value="{{ $todayThai ?? '' }}">
+                <span id="cover-date-print" class="print-only">{{ $todayThai ?? '........../........../..........' }}</span>
+            </div>
         </div>
 
         <div class="mt-2"><strong>เรื่อง</strong> &nbsp; นำส่งเงินรับชำระค่าน้ำประปาประจำวันที่ {{ $dateRange }}</div>
@@ -144,9 +165,24 @@
 
         <div class="indent mt-2">
             ด้วย{{ $orgDeptName }} {{ $orgName }}
-            ได้รับชำระค่าน้ำประปาจากผู้ใช้น้ำ จำนวน <strong>{{ number_format($totals['meter_count']) }}</strong> ราย
-            รวม <strong>{{ number_format($totals['bill_count']) }}</strong> ใบแจ้งหนี้
-            ประจำวันที่ {{ $dateRange }} จึงขอนำส่งเงินดังรายละเอียดต่อไปนี้
+            ได้รับชำระค่าน้ำประปาจากผู้ใช้น้ำ จำนวน
+            <input id="cover-meter-count" type="text" class="editable-input no-print"
+                data-target="cover-meter-count-print" data-fallback="............"
+                value="{{ number_format($totals['meter_count']) }}">
+            <strong><span id="cover-meter-count-print" class="print-only">{{ number_format($totals['meter_count']) }}</span></strong>
+            ราย
+            รวม
+            <input id="cover-bill-count" type="text" class="editable-input no-print"
+                data-target="cover-bill-count-print" data-fallback="............"
+                value="{{ number_format($totals['bill_count']) }}">
+            <strong><span id="cover-bill-count-print" class="print-only">{{ number_format($totals['bill_count']) }}</span></strong>
+            ใบแจ้งหนี้
+            ประจำวันที่
+            <input id="cover-date-range" type="text" class="editable-input no-print"
+                data-target="cover-date-range-print" data-fallback="........../........../.........."
+                value="{{ $dateRange }}">
+            <span id="cover-date-range-print" class="print-only">{{ $dateRange }}</span>
+            จึงขอนำส่งเงินดังรายละเอียดต่อไปนี้
         </div>
 
         <div class="mt-2" style="font-size: 12pt;">
@@ -220,7 +256,9 @@
         <div class="indent mt-3">จึงเรียนมาเพื่อโปรดตรวจรับเงินและลงบัญชีต่อไป</div>
 
         <div class="mt-4 sign-box">
-            @include('components.document_signatories', ['signatoryData' => $documentSignatories ?? []])
+            @if(!empty($documentSignatories['has_workflow']))
+                @include('components.document_signatories', ['signatoryData' => $documentSignatories ?? [], 'grid' => true])
+            @endif
         </div>
 
         <div class="text-muted mt-4" style="font-size: 10pt;">
@@ -232,6 +270,24 @@
 @section('script')
     <script>
         (function () {
+            // Sync editable fields (date & numbers) into their print-only targets
+            function syncEditable(input) {
+                var target = document.getElementById(input.getAttribute('data-target'));
+                if (!target) return;
+                var fallback = input.getAttribute('data-fallback') || '';
+                var val = input.value.trim();
+                target.textContent = val !== '' ? input.value : fallback;
+            }
+
+            document.querySelectorAll('.editable-input').forEach(function (input) {
+                function sync() { syncEditable(input); }
+                input.addEventListener('input', sync);
+                input.addEventListener('change', sync);
+                window.addEventListener('beforeprint', sync);
+                sync();
+            });
+
+            // Note textarea -> print-only text
             var noteInput = document.getElementById('cover-note-input');
             var notePrint = document.getElementById('cover-note-print');
             var emptyPlaceholder = '........................................................................................................';

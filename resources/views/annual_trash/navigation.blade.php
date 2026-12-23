@@ -1,5 +1,5 @@
 <ul class="navbar-nav">
-    <li class="nav-item">
+    {{-- <li class="nav-item">
         <a href="{{ route('accessmenu') }}" class="nav-link bg-info text-white border-radius-md mb-2 mx-2">
             <div
                 class="icon icon-sm shadow-sm border-radius-md bg-white text-dark text-center d-flex align-items-center justify-content-center me-2">
@@ -7,7 +7,7 @@
             </div>
             <span class="nav-link-text ms-1">กลับไปหน้าหลัก</span>
         </a>
-    </li>
+    </li> --}}
     <li class="nav-item">
         <a class="nav-link {{ request()->routeIs('annual_trash.index') ? 'active' : '' }}" href="{{ route('annual_trash.index') }}">
             <div

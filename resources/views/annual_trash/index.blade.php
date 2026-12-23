@@ -198,7 +198,12 @@
                                 <td class="text-end">฿{{ number_format((float) $subscription->annual_fee, 2) }}</td>
                                 <td class="text-end text-success">฿{{ number_format((float) $subscription->total_paid_amt, 2) }}</td>
                                 <td class="text-end fw-semibold {{ $balance > 0 ? 'text-danger' : 'text-secondary' }}">฿{{ number_format($balance, 2) }}</td>
-                                <td class="text-end">฿{{ number_format((float) $subscription->month_fee, 2) }}</td>
+                                <td class="text-end">
+                                    ฿{{ number_format((float) $subscription->month_fee, 2) }}
+                                    @if ($subscription->hasCustomMonthlyFees())
+                                        <small class="text-secondary d-block">แยกตามเดือน</small>
+                                    @endif
+                                </td>
                                 <td><span class="status-pill {{ $statusClass }}">{{ $statusLabel }}</span></td>
                                 <td class="text-end">
                                     <a href="{{ route('keptkayas.annual_payments.show', $subscription->id) }}" class="btn btn-sm btn-outline-primary mb-0">
