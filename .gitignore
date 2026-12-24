@@ -17,5 +17,5 @@ yarn-error.log
 /storage/logs/*.log
 qa_envsogo_pios_deploy.zip
 deploy_qa_envsogo_pios.zip
-pios to server.zip
+pios_to_server.zip
 /public/videos
