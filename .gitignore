@@ -19,3 +19,29 @@ qa_envsogo_pios_deploy.zip
 deploy_qa_envsogo_pios.zip
 pios_to_server.zip
 /public/videos
+
+# Archives / deployment packages / build artifacts
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+*.apk
+*.aab
+*.ap_
+*.ipa
+*.jks
+*.keystore
+keystore.properties
+*.iml
+.DS_Store
+Thumbs.db
+
+# Environment / secret files
+.env
+.env.*
+!.env.example
+
+# Generated / runtime folders
+/repomix-output.xml
