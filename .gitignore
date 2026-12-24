@@ -16,5 +16,6 @@ yarn-error.log
 /.vscode
 /storage/logs/*.log
 qa_envsogo_pios_deploy.zip
-deploy_qa_envsogo_pios.zip'
+deploy_qa_envsogo_pios.zip
+pios to server.zip
 /public/videos
