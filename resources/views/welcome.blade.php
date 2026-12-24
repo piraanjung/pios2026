@@ -261,7 +261,7 @@
             .airobact-app-img {
                 position: absolute;
                 z-index: 300;
-                margin-left: 71%;
+                margin-left: 88%;
                 width: 250px;
                 margin-top: -1rem;
             }

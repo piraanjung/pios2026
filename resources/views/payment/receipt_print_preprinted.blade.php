@@ -32,14 +32,6 @@ $c2 = 1;
                 ?? \App\Support\ReceiptNumberCounter::latestForTransaction($rcToggleAccTransId)
                 ?: ($invoicesPaidForPrint[0]->tw_acc_transactions->receipt_no ?? '');
         }
-        $currentRouteName = request()->route()?->getName();
-        if (in_array($currentRouteName, ['payment.receipt_print', 'payment.receipt_print_history'], true)) {
-            $rcToggleUrl = request()->fullUrlWithQuery(['print_mode' => 'a4']);
-        } elseif ($rcToggleAccTransId > 0) {
-            $rcToggleUrl = route('payment.receipt_print', ['account_id_fk' => $rcToggleAccTransId, 'print_mode' => 'a4']);
-        } else {
-            $rcToggleUrl = request()->fullUrlWithQuery(['print_mode' => 'a4']);
-        }
     @endphp
 
     <div class="no-print no-print-bar">
@@ -58,9 +50,6 @@ $c2 = 1;
             <strong>{{ $rcpValue ?: '-' }}</strong>
             @endif
         </span>
-        <a href="{{ $rcToggleUrl }}" style="padding:4px 14px;background:#f59e0b;color:#111;border-radius:4px;font-weight:bold;text-decoration:none;margin-right:8px;">
-            สลับเป็นกระดาษ A4
-        </a>
         <button type="button" id="rcpPrintBtn" style="padding:4px 14px;background:#16a34a;color:#fff;border:0;border-radius:4px;font-weight:bold;">พิมพ์ใบเสร็จ</button>
     </div>
 

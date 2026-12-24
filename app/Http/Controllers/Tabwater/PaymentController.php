@@ -299,15 +299,10 @@ class PaymentController extends Controller
      */
     /**
      * โหมดการพิมพ์ใบเสร็จ: 'preprinted' (ฟอร์มสำเร็จรูป) | 'a4' (พิมพ์หัวข้อ+ข้อมูลเต็มลง A4)
-     * ลำดับความสำคัญ: override ที่หน้าพิมพ์ (?print_mode= หรือ input print_mode) > ค่าตั้งค่าขององค์กร
+     * กำหนดจากค่าตั้งค่าองค์กรที่ /admin/settings เท่านั้น (ไม่รับ override จากหน้าพิมพ์)
      */
     private function resolveReceiptPrintMode(?array $orgCtx = null): string
     {
-        $override = request()->input('print_mode');
-        if (in_array($override, ['preprinted', 'a4'], true)) {
-            return $override;
-        }
-
         $orgMode = $orgCtx['receipt_print_mode'] ?? null;
         if (in_array($orgMode, ['preprinted', 'a4'], true)) {
             return $orgMode;

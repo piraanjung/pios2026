@@ -38,6 +38,17 @@ if (($receiptNoValue ?? null) !== null && $receiptNoValue !== '') {
     $rcReceiptDisplayNo = $receiptNoValue;
 }
 
+// ใช้ tw_acc_transactions.id (หัก offset เฉพาะ org ที่กำหนด) เป็นเลขที่ใบเสร็จ
+$rcAccTransId = (int) ($rcAccTrans?->id ?? $firstInv?->acc_trans_id_fk ?? 0);
+$rcDisplayReceiptNo = \App\Support\ReceiptNumberCounter::displayReceiptNumber(
+    $rcAccTransId,
+    (int) ($resolvedOrg['org_id'] ?? $rcOrgId)
+);
+if ($rcDisplayReceiptNo !== '' && !empty($rcReceiptDisplayNo)) {
+    // คงรูปแบบเดิม RC-{org}-{yy}-{running} แต่ใช้เลขรันเดียวกับหัวใบเสร็จ
+    $rcReceiptDisplayNo = preg_replace('/\d+$/', $rcDisplayReceiptNo, (string) $rcReceiptDisplayNo);
+}
+
 $cashierUser = $rcAccTrans?->cashier_info;
 $cashierFullName = $cashierUser
     ? trim(($cashierUser->prefix ?? '') . ($cashierUser->firstname ?? '') . ' ' . ($cashierUser->lastname ?? ''))

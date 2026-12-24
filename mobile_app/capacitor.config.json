@@ -1,9 +1,9 @@
 {
   "appId": "com.envsogo.staff",
-  "appName": "Envsogo Staff",
+  "appName": "PiOSS",
   "webDir": "www",
   "server": {
-    "url": "https://43ca-1-46-50-205.ngrok-free.app/acc",
+    "url": "http://hongzaeng.z25890-fg43st.ps10.zwhhosting.com/public/acc",
     "cleartext": true,
     "androidScheme": "http"
   },
@@ -11,3 +11,4 @@
     "allowMixedContent": true
   }
 }
+

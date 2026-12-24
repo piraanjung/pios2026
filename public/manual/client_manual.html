@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>คู่มือการใช้งานระบบ EnvSoGo — เทศบาลตำบลสวาท</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --navy:#0f172a; --blue:#0369a1; --sky:#0ea5e9; --green:#16a34a; --purple:#7c3aed; --pink:#db2777; --slate:#475569; --line:#dbe4f0; --bg:#f1f5f9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:'Sarabun','Tahoma',sans-serif; color:#172033; background:var(--bg); font-size:10.5pt; line-height:1.55; }
+  .page { width:210mm; min-height:297mm; padding:12mm 13mm 11mm; margin:0 auto 8mm; background:#fff; position:relative; box-shadow:0 10px 30px rgba(15,23,42,.16); page-break-after:always; break-after:page; overflow:hidden; }
+  .page:last-child { page-break-after:auto; break-after:auto; }
+  .page::after { content:'EnvSoGo | คู่มือการใช้งานระบบสำหรับลูกค้า'; position:absolute; left:13mm; right:13mm; bottom:4.5mm; font-size:7.5pt; color:#7b879b; border-top:1px solid var(--line); padding-top:1.5mm; }
+  .cover { padding:0; background:linear-gradient(145deg,#081226 0%,#0c3b63 45%,#0369a1 100%); color:#fff; }
+  .cover::after { display:none; }
+  .cover-inner { padding:16mm 15mm 12mm; min-height:297mm; display:flex; flex-direction:column; }
+  .cover-top { display:flex; align-items:center; gap:4mm; }
+  .cover-logo { width:17mm; height:17mm; background:#fff; border-radius:50%; padding:1.5mm; object-fit:contain; }
+  .cover-brand { font-size:22pt; font-weight:800; letter-spacing:.5px; }
+  .cover-brand small { display:block; font-size:8.5pt; font-weight:400; opacity:.8; letter-spacing:0; }
+  .cover h1 { font-size:31pt; line-height:1.18; margin:22mm 0 3mm; font-weight:800; }
+  .cover h1 span { color:#7dd3fc; }
+  .cover-sub { font-size:12pt; opacity:.92; max-width:155mm; }
+  .cover-chips { display:flex; flex-wrap:wrap; gap:2.5mm; margin:7mm 0; }
+  .chip { padding:1.5mm 3.5mm; border-radius:999px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.22); font-size:8.5pt; font-weight:600; }
+  .cover-shot { margin-top:auto; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.2); border-radius:5mm; padding:2.5mm; box-shadow:0 18px 45px rgba(0,0,0,.35); }
+  .cover-shot img { width:100%; max-height:98mm; object-fit:contain; border-radius:3mm; display:block; background:#f8fafc; }
+  .cover-meta { display:flex; justify-content:space-between; margin-top:5mm; font-size:9pt; opacity:.9; }
+  h2.section { font-size:18pt; margin:0 0 2mm; color:var(--navy); font-weight:800; line-height:1.25; }
+  h2.section .num { display:inline-flex; width:9mm; height:9mm; border-radius:2.5mm; background:var(--blue); color:#fff; font-size:10pt; align-items:center; justify-content:center; margin-right:2.5mm; vertical-align:middle; }
+  h3 { font-size:12pt; margin:4mm 0 1.5mm; color:var(--blue); font-weight:700; }
+  p { margin:0 0 2mm; }
+  .lead { color:#475569; font-size:10pt; margin-bottom:3.5mm; }
+  .kicker { font-size:8pt; font-weight:700; letter-spacing:1px; color:var(--sky); text-transform:uppercase; margin-bottom:1mm; }
+  .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:5mm; }
+  .grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:3.5mm; }
+  .card { border:1px solid var(--line); border-radius:3mm; padding:3.5mm 4mm; background:#fbfdff; }
+  .card.green { border-left:3.5mm solid var(--green); } .card.blue { border-left:3.5mm solid var(--blue); }
+  .card.purple { border-left:3.5mm solid var(--purple); } .card.pink { border-left:3.5mm solid var(--pink); }
+  .card h4 { margin:0 0 1.5mm; font-size:10.5pt; color:var(--navy); }
+  .card ul { margin:0; padding-left:4.5mm; } .card li { margin-bottom:1mm; }
+  .stat-row { display:grid; grid-template-columns:repeat(4,1fr); gap:3mm; margin:3mm 0; }
+  .stat { border-radius:3mm; padding:3mm; background:linear-gradient(150deg,#f8fafc,#eef6ff); border:1px solid var(--line); }
+  .stat b { display:block; font-size:15pt; color:var(--blue); line-height:1.15; }
+  .stat span { font-size:8pt; color:var(--slate); }
+  .figure { border:1px solid var(--line); border-radius:3mm; overflow:hidden; background:#fff; box-shadow:0 4px 14px rgba(15,23,42,.08); }
+  .figure img { width:100%; display:block; max-height:82mm; object-fit:contain; object-position:top center; background:#f8fafc; }
+  .figure.tall img { max-height:105mm; }
+  .figcap { padding:2mm 3mm; background:#f8fafc; font-size:8pt; color:var(--slate); border-top:1px solid var(--line); }
+  .figcap b { color:var(--navy); }
+  .callouts { list-style:none; padding:0; margin:2.5mm 0 0; }
+  .callouts li { display:flex; gap:2mm; align-items:flex-start; margin-bottom:1.6mm; font-size:9pt; }
+  .callouts .n { flex:0 0 5.5mm; height:5.5mm; border-radius:50%; background:#ef4444; color:#fff; font-size:8pt; font-weight:800; display:inline-flex; align-items:center; justify-content:center; margin-top:.3mm; }
+  .flow { display:flex; align-items:center; gap:1.5mm; flex-wrap:wrap; margin:3mm 0; }
+  .flow-step { padding:2mm 3mm; border-radius:2.5mm; background:#e0f2fe; color:#075985; font-weight:700; font-size:8.5pt; border:1px solid #bae6fd; }
+  .flow-arrow { color:#94a3b8; font-weight:800; }
+  .badge { display:inline-block; padding:.6mm 2.2mm; border-radius:999px; font-size:7.5pt; font-weight:700; background:#e0f2fe; color:#0369a1; }
+  .badge.g { background:#dcfce7; color:#166534; } .badge.p { background:#f3e8ff; color:#6b21a8; }
+  .toc { list-style:none; padding:0; margin:2mm 0 0; columns:2; column-gap:9mm; }
+  .toc li { break-inside:avoid; display:flex; gap:2mm; padding:1.6mm 0; border-bottom:1px dashed #d5dfec; font-size:9.5pt; }
+  .toc b { color:var(--blue); min-width:8mm; }
+  .note { padding:2.5mm 3.5mm; border-radius:2.5mm; background:#fffbeb; border:1px solid #fde68a; font-size:8.5pt; color:#78350f; margin-top:3mm; }
+  .table { width:100%; border-collapse:collapse; font-size:8.8pt; margin-top:2mm; }
+  .table th { background:#e0f2fe; color:#075985; text-align:left; padding:1.8mm 2.2mm; border:1px solid #cfe3f5; }
+  .table td { padding:1.6mm 2.2mm; border:1px solid var(--line); vertical-align:top; }
+  .small { font-size:8.5pt; color:var(--slate); }
+  .two-shot { display:grid; grid-template-columns:1fr 1fr; gap:4mm; }
+  .phone-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:3.5mm; margin-top:3mm; }
+  .phone-card { text-align:center; }
+  .phone-frame { border:1.2mm solid #0f172a; border-radius:4.5mm; overflow:hidden; background:#0f172a; box-shadow:0 5px 14px rgba(15,23,42,.18); padding:0; }
+  .phone-frame img { width:100%; display:block; }
+  .phone-cap { font-size:7.6pt; color:var(--slate); margin-top:1.8mm; line-height:1.35; }
+  .phone-cap b { color:var(--navy); display:block; font-size:8.4pt; }
+  .spacer-s { height:2mm; }
+  @media print {
+    body { background:#fff; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    @page { size:A4; margin:0; }
+    .page { margin:0; box-shadow:none; width:210mm; }
+    .cover-shot, .figure { box-shadow:none; }
+  }
+</style>
+</head>
+<body>
+<!-- ============ COVER ============ -->
+<section class="page cover">
+  <div class="cover-inner">
+    <div class="cover-top">
+      <img class="cover-logo" src="images/logo_envsogo.png" alt="EnvSoGo">
+      <div class="cover-brand">EnvSoGo<small>Smart Utility &amp; Environmental Management Platform</small></div>
+    </div>
+    <h1>คู่มือการใช้งาน<br><span>ระบบ EnvSoGo</span></h1>
+    <p class="cover-sub">ระบบบริหารจัดการงานสาธารณูปโภคและสิ่งแวดล้อมแบบครบวงจร สำหรับองค์กรปกครองส่วนท้องถิ่น — น้ำประปา ขยะรายปี ธนาคารขยะ Smart Kiosk กองทุนสวัสดิการ และแผนที่ 3D GIS</p>
+    <div class="cover-chips">
+      <span class="chip">💧 ระบบน้ำประปา</span>
+      <span class="chip">🗑️ ค่าจัดการขยะรายปี</span>
+      <span class="chip">♻️ ธนาคารขยะ &amp; Kiosk</span>
+      <span class="chip">🤝 กองทุนฌาปนกิจ</span>
+      <span class="chip">🗺️ Smart Utility GIS 3D</span>
+    </div>
+    <div class="cover-shot"><img src="images/02_accessmenu.png" alt="หน้าเมนูหลัก EnvSoGo"></div>
+    <div class="cover-meta"><span>เสนอต่อ: เทศบาลตำบลสวาท</span><span>เวอร์ชัน 1.0 • 23 ธันวาคม 2569</span></div>
+  </div>
+</section>
+
+<!-- ============ PAGE 2: TOC / EXEC ============ -->
+<section class="page">
+  <div class="kicker">Executive Summary</div>
+  <h2 class="section"><span class="num">1</span>ภาพรวมและสารบัญ</h2>
+  <p class="lead">EnvSoGo เป็นแพลตฟอร์มบริหารจัดการข้อมูลสาธารณูปโภคและสิ่งแวดล้อมขององค์กรปกครองส่วนท้องถิ่น ในรูปแบบเว็บแอปพลิเคชันและแอปภาคสนาม เชื่อมต่อข้อมูลผู้ใช้น้ำ มิเตอร์ การออกใบแจ้งหนี้ การรับชำระเงิน ใบเสร็จรับเงิน ค่าจัดการขยะรายปี ธนาคารขยะ ตู้คืนขวดอัตโนมัติ กองทุนสวัสดิการ และแผนที่สารสนเทศภูมิศาสตร์ (GIS) ไว้ในระบบเดียว</p>
+  <div class="stat-row">
+    <div class="stat"><b>7+</b><span>โมดูลหลักในระบบเดียว</span></div>
+    <div class="stat"><b>Real-time</b><span>เชื่อมข้อมูลการเงินและรายงาน</span></div>
+    <div class="stat"><b>3D GIS</b><span>แผนที่แนวท่อ/หมุด/เส้นทาง</span></div>
+    <div class="stat"><b>Multi-role</b><span>ผู้บริหาร / เจ้าหน้าที่ / ภาคสนาม</span></div>
+  </div>
+  <h3>สารบัญ</h3>
+  <ul class="toc">
+    <li><b>1</b> ภาพรวมและสารบัญ</li>
+    <li><b>2</b> สถาปัตยกรรมและบทบาทผู้ใช้งาน</li>
+    <li><b>3</b> ระบบน้ำประปา (Tabwater)</li>
+    <li><b>4</b> ระบบจัดเก็บค่าขยะรายปี</li>
+    <li><b>5</b> ธนาคารขยะ &amp; Smart Kiosk</li>
+    <li><b>6</b> กองทุนฌาปนกิจสงเคราะห์</li>
+    <li><b>7</b> Smart Utility GIS 3D</li>
+    <li><b>8</b> ตั้งค่าระบบและความปลอดภัย</li>
+    <li><b>9</b> แอปเจ้าหน้าที่ภาคสนาม (Staff Mobile App)</li>
+    <li><b>10</b> สรุปประโยชน์และแนวทางใช้งาน</li>
+  </ul>
+  <h3>จุดเด่นของระบบ</h3>
+  <div class="grid-2">
+    <div class="card blue"><h4>⚡ ลดงานซ้ำซ้อน</h4><p class="small">เชื่อมข้อมูลผู้ใช้น้ำ มิเตอร์ ใบแจ้งหนี้ การชำระเงิน และใบเสร็จไว้ในฐานข้อมูลเดียว ลดการคีย์ข้อมูลซ้ำระหว่างหน่วยงาน</p></div>
+    <div class="card green"><h4>📊 บริหารด้วยข้อมูล</h4><p class="small">Dashboard และรายงานสรุปยอดค้างชำระ ปริมาณการใช้น้ำ การจัดเก็บรายวัน และผลกระทบสิ่งแวดล้อม ช่วยให้ผู้บริหารตัดสินใจได้รวดเร็ว</p></div>
+    <div class="card purple"><h4>🗺️ ข้อมูลเชิงพื้นที่</h4><p class="small">แสดงพิกัดบ้านผู้ใช้น้ำ แนวท่อประปา จุดอุปกรณ์ และพื้นที่จัดเก็บขยะ บนแผนที่ 3D พร้อมแก้ไขเส้นทางและหมุดได้</p></div>
+    <div class="card pink"><h4>📱 ทำงานภาคสนามได้</h4><p class="small">รองรับการจดมิเตอร์ การรับซื้อขยะ การเก็บเงิน และการพิมพ์ใบเสร็จผ่านอุปกรณ์พกพาในพื้นที่จริง</p></div>
+  </div>
+  <div class="note">📌 เอกสารนี้อ้างอิงภาพหน้าจอจากระบบจริงของ เทศบาลตำบลสวาท (ข้อมูล ณ วันที่จัดทำ) เพื่อประกอบการนำเสนอและเป็นแนวทางเริ่มต้นใช้งาน</div>
+</section>
+<!-- ============ PAGE 3: ARCHITECTURE / ROLES / LOGIN ============ -->
+<section class="page">
+  <div class="kicker">System Overview</div>
+  <h2 class="section"><span class="num">2</span>สถาปัตยกรรมและบทบาทผู้ใช้งาน</h2>
+  <p class="lead">ระบบออกแบบเป็นศูนย์กลางข้อมูลขององค์กร (Centralized Platform) ทำงานผ่านเว็บเบราว์เซอร์ รองรับการใช้งานร่วมกันหลายหน่วยงาน หลายสิทธิ์ผู้ใช้ และเชื่อมต่อกับอุปกรณ์ภาคสนาม/ตู้ Kiosk</p>
+  <div class="flow">
+    <span class="flow-step">👤 ผู้ใช้งาน/ประชาชน</span><span class="flow-arrow">→</span>
+    <span class="flow-step">🌐 เว็บแอป EnvSoGo</span><span class="flow-arrow">→</span>
+    <span class="flow-step">🗄️ ฐานข้อมูลกลาง</span><span class="flow-arrow">→</span>
+    <span class="flow-step">📊 Dashboard &amp; รายงาน</span>
+  </div>
+  <div class="grid-3">
+    <div class="card blue"><h4>👨‍💼 ผู้บริหาร</h4><p class="small">ดู Dashboard ภาพรวม สถิติการจัดเก็บ รายงานการเงิน และติดตามสถานะงานสำคัญของแต่ละฝ่าย</p></div>
+    <div class="card green"><h4>🧑‍💻 เจ้าหน้าที่สำนักงาน</h4><p class="small">จัดการข้อมูลผู้ใช้น้ำ มิเตอร์ ใบแจ้งหนี้ รับชำระเงิน ใบเสร็จ สมาชิกขยะ และตั้งค่าองค์กร</p></div>
+    <div class="card purple"><h4>🧑‍🔧 เจ้าหน้าที่ภาคสนาม</h4><p class="small">จดมิเตอร์ รับซื้อขยะ เก็บเงิน และพิมพ์ใบเสร็จผ่านแอปมือถือ/อุปกรณ์พกพา</p></div>
+  </div>
+  <h3>การเข้าสู่ระบบ</h3>
+  <div class="two-shot">
+    <div class="figure"><img src="images/01_login.png" alt="หน้าเข้าสู่ระบบ"><div class="figcap"><b>หน้า Login</b> — ใช้ชื่อผู้ใช้และรหัสผ่านที่ได้รับมอบหมายจากผู้ดูแลระบบ</div></div>
+    <div class="figure"><img src="images/02_accessmenu.png" alt="หน้าเมนูหลัก"><div class="figcap"><b>หน้าเมนูหลัก (Access Menu)</b> — เลือกโมดูลที่ต้องการใช้งานตามสิทธิ์ของผู้ใช้</div></div>
+  </div>
+  <div class="grid-2" style="margin-top:3.5mm">
+    <div class="card blue"><h4>🔐 ความปลอดภัย</h4><p class="small">แยกสิทธิ์ตามบทบาท (Role/Permission) มีระบบอนุมัติตามสายงาน (Workflow) และบันทึกประวัติการทำรายการที่สำคัญ</p></div>
+    <div class="card green"><h4>🧭 การนำทาง</h4><p class="small">ทุกโมดูลมีเมนูด้านซ้ายและแถบเครื่องมือเฉพาะงาน พร้อมปุ่มกลับหน้าเมนูหลักเพื่อสลับโมดูลได้สะดวก</p></div>
+  </div>
+</section>
+
+<!-- ============ PAGE 4: WATER DASHBOARD + USERS ============ -->
+<section class="page">
+  <div class="kicker">Module 03 — Water Supply</div>
+  <h2 class="section"><span class="num">3</span>ระบบน้ำประปา (Tabwater)</h2>
+  <p class="lead">مسارการทำงานหลัก: ขึ้นทะเบียนผู้ใช้น้ำ/มิเตอร์ → จดมิเตอร์ → ออกใบแจ้งหนี้ → รับชำระเงิน → พิมพ์ใบเสร็จ → รายงานติดตามหนี้และปริมาณการใช้น้ำ</p>
+  <div class="figure"><img src="images/03_water_dashboard.png" alt="Dashboard งานประปา"><div class="figcap"><b>Dashboard งานประปา</b> — สรุปปีงบประมาณ จำนวนหมู่บ้าน สมาชิก ปริมาณการใช้น้ำ และยอดเงินชำระแล้ว พร้อมกราฟเปรียบเทียบรายหมู่บ้าน</div></div>
+  <ul class="callouts">
+    <li><span class="n">1</span><span><b>ข้อมูลทั่วไป:</b> สรุปปีงบประมาณปัจจุบัน จำนวนสมาชิก ผู้ใช้น้ำ และยอดเงินที่จัดเก็บได้</span></li>
+    <li><span class="n">2</span><span><b>กราฟปริมาณการใช้น้ำ:</b> เปรียบเทียบการใช้ตามหมู่บ้าน/พื้นที่จดมิเตอร์ ช่วยวิเคราะห์ปริมาณสูญเสียและความต้องการใช้น้ำ</span></li>
+    <li><span class="n">3</span><span><b>เมนูด้านซ้าย:</b> เข้าถึงการออกใบแจ้งหนี้ รับชำระเงิน รายงาน และ Smart Utility GIS ได้จากจุดเดียว</span></li>
+  </ul>
+  <h3>จัดการผู้ใช้น้ำและมิเตอร์</h3>
+  <div class="figure"><img src="images/08_water_users.png" alt="รายชื่อผู้ใช้น้ำประปา"><div class="figcap"><b>ทะเบียนผู้ใช้น้ำ</b> — ค้นหา แก้ไขข้อมูลผู้ใช้น้ำ ผูก/เปลี่ยนมิเตอร์ และดูประวัติการชำระเงินรายราย</div></div>
+</section>
+<!-- ============ PAGE 5: INVOICE / PAYMENT ============ -->
+<section class="page">
+  <div class="kicker">Water Supply — Billing &amp; Payment</div>
+  <h2 class="section"><span class="num">3</span>ออกใบแจ้งหนี้และรับชำระค่าน้ำประปา</h2>
+  <div class="grid-2">
+    <div>
+      <h3>ออกใบแจ้งหนี้</h3>
+      <div class="figure"><img src="images/04_water_invoice.png" alt="หน้าออกใบแจ้งหนี้"><div class="figcap"><b>ข้อมูลใบแจ้งหนี้ตามเส้นทางจัดเก็บ</b> — แสดงความคืบหน้าการจดมิเตอร์และการชำระเงินรายหมู่บ้าน</div></div>
+      <ul class="callouts">
+        <li><span class="n">1</span><span>เลือกเส้นทางจดมิเตอร์/หมู่บ้าน และดูสถานะ รอจดมิเตอร์ / บันทึกแล้ว / ชำระแล้ว</span></li>
+        <li><span class="n">2</span><span>ส่งออก Excel หรือพิมพ์ใบแจ้งหนี้ทั้งเส้นทางได้ในคลิกเดียว</span></li>
+        <li><span class="n">3</span><span>สรุปยอดที่ต้องชำระ เก็บเงินได้แล้ว และยอดค้างชำระของแต่ละหมู่บ้าน</span></li>
+      </ul>
+    </div>
+    <div>
+      <h3>รับชำระค่าน้ำประปา</h3>
+      <div class="figure"><img src="images/05_water_payment.png" alt="หน้ารับชำระค่าน้ำประปา"><div class="figcap"><b>รายการผู้ใช้น้ำที่ยังไม่ได้ชำระ</b> — เลือกรายการเพื่อชำระได้หลายบิลในครั้งเดียว</div></div>
+      <ul class="callouts">
+        <li><span class="n">1</span><span>กรองตามปีงบประมาณ/เส้นทาง หรือค้นหาด้วยชื่อ เลขผู้ใช้น้ำ เลขมิเตอร์</span></li>
+        <li><span class="n">2</span><span>แสดงยอดรวมที่เลือก (เตรียมชำระ) ก่อนยืนยันการรับเงิน</span></li>
+        <li><span class="n">3</span><span>เมื่อบันทึกการชำระ ระบบออกเลขที่ใบเสร็จและพาไปหน้าพิมพ์ใบเสร็จทันที</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="flow" style="margin-top:4mm">
+    <span class="flow-step">📝 จดเลขมิเตอร์</span><span class="flow-arrow">→</span>
+    <span class="flow-step">🧾 คำนวณค่าน้ำ/ออกบิล</span><span class="flow-arrow">→</span>
+    <span class="flow-step">💳 รับชำระเงิน</span><span class="flow-arrow">→</span>
+    <span class="flow-step">🖨️ พิมพ์ใบเสร็จ</span><span class="flow-arrow">→</span>
+    <span class="flow-step">📈 ติดตามหนี้/รายงาน</span>
+  </div>
+</section>
+
+<!-- ============ PAGE 6: RECEIPT / REPORTS ============ -->
+<section class="page">
+  <div class="kicker">Water Supply — Receipt &amp; Reports</div>
+  <h2 class="section"><span class="num">3</span>ใบเสร็จรับเงินและการรายงาน</h2>
+  <div class="figure"><img src="images/06_water_receipt.png" alt="ตัวอย่างใบเสร็จรับเงิน"><div class="figcap"><b>ตัวอย่างใบเสร็จรับเงิน (โหมดกระดาษ A4)</b> — รองรับต้นขั้ว/สำเนาในแผ่นเดียว พร้อมข้อมูลผู้ใช้น้ำ รายการค่าน้ำ ค่าบริการ และ VAT</div></div>
+  <div class="grid-2" style="margin-top:3.5mm">
+    <div class="card blue">
+      <h4>🧾 ใบเสร็จรับเงิน</h4>
+      <ul class="small">
+        <li>รองรับโหมดกระดาษใบเสร็จสำเร็จรูป และโหมดพิมพ์ลงกระดาษ A4</li>
+        <li>กำหนดโหมดพิมพ์ได้ที่หน้าตั้งค่าองค์กร (/admin/settings)</li>
+        <li>แสดงเลขที่ใบเสร็จ วันที่ ผู้รับเงิน และผู้มีอำนาจลงนาม</li>
+        <li>พิมพ์ซ้ำ/ดูประวัติการพิมพ์ย้อนหลังได้</li>
+      </ul>
+    </div>
+    <div class="card green">
+      <h4>📈 รายงานที่สำคัญ</h4>
+      <ul class="small">
+        <li>รายงานผู้ค้างชำระค่าน้ำประปา</li>
+        <li>สรุปการชำระเงินประจำวัน</li>
+        <li>สมุดจดเลขอ่านมาตรวัดน้ำ (ป.31)</li>
+        <li>สมุดบัญชีแยกประเภท (ป.17) และปริมาณการใช้น้ำ</li>
+      </ul>
+    </div>
+  </div>
+  <div class="figure" style="margin-top:3.5mm"><img src="images/07_water_reports.png" alt="รายงานผู้ค้างชำระ"><div class="figcap"><b>รายงานผู้ค้างชำระค่าน้ำประปา</b> — ค้นหาและส่งออกข้อมูลลูกหนี้เพื่อติดตามการจัดเก็บ</div></div>
+</section>
+<!-- ============ PAGE 7: ANNUAL TRASH OVERVIEW / MAP ============ -->
+<section class="page">
+  <div class="kicker">Module 04 — Annual Trash Collection</div>
+  <h2 class="section"><span class="num">4</span>ระบบจัดเก็บค่าขยะรายปี</h2>
+  <p class="lead">บริหารค่าจัดการขยะรายปีครบวงจร: กำหนดอัตราค่าบริการ → ขึ้นทะเบียนสมาชิก/ผูกถังขยะ → แสดงตำแหน่งถังบนแผนที่ → ออกใบแจ้งหนี้ → รับชำระเงิน → พิมพ์ใบเสร็จ และสรุปการจัดเก็บรายวัน</p>
+  <div class="figure"><img src="images/09_annual_dashboard.png" alt="Dashboard ค่าขยะรายปี"><div class="figcap"><b>Dashboard ภาพรวมการจัดเก็บค่าขยะรายปี</b> — สรุปจำนวนรายการเรียกเก็บ ยอดประเมิน ยอดรับชำระแล้ว และยอดคงค้าง ตามปีงบประมาณ</div></div>
+  <h3>แผนที่แสดงตำแหน่งถังขยะมูลฝอย</h3>
+  <div class="figure"><img src="images/10_annual_bins_map.png" alt="แผนที่ถังขยะ"><div class="figcap"><b>แผนที่ GIS ถังขยะ</b> — แสดงพิกัดถังขยะ ผู้รับบริการ และค้นหา/กรองสถานะถัง พร้อมโหมด 3D และเต็มจอ</div></div>
+</section>
+
+<!-- ============ PAGE 8: ANNUAL MEMBERS / RATES / BINS ============ -->
+<section class="page">
+  <div class="kicker">Annual Trash — Setup &amp; Members</div>
+  <h2 class="section"><span class="num">4</span>ตั้งค่าอัตราและทะเบียนสมาชิก/ถังขยะ</h2>
+  <div class="two-shot">
+    <div>
+      <h3>ทะเบียนสมาชิกขยะรายปี</h3>
+      <div class="figure"><img src="images/23_annual_member_create.png" alt="ฟอร์มลงทะเบียนสมาชิกขยะรายปี"><div class="figcap">ฟอร์มลงทะเบียนสมาชิกใหม่ — เลือกกลุ่มผู้ใช้ กรอกข้อมูลผู้ใช้น้ำ/ที่อยู่ และผูกกับถังขยะ</div></div>
+    </div>
+    <div>
+      <h3>กำหนดอัตราค่าบริการ</h3>
+      <div class="figure"><img src="images/24_annual_rate_create.png" alt="ฟอร์มกำหนดอัตราค่าขยะ"><div class="figcap">กำหนดอัตราค่าบริการรายปี/รายเดือน แบบอัตราเท่ากันหรือตามกลุ่มผู้ใช้ และเลือกปีงบประมาณ</div></div>
+    </div>
+  </div>
+  <h3>ทะเบียนสต็อกถังขยะ</h3>
+  <div class="figure"><img src="images/25_annual_bin_create.png" alt="หน้าทะเบียนสต็อกถังขยะ"><div class="figcap"><b>ทะเบียนสต็อกถังขยะ</b> — สร้างรหัสถังหลายใบพร้อมกัน กำหนดสถานะ beginning/พร้อมใช้งาน/ชำรุด และค้นหาถังในทะเบียน</div></div>
+  <div class="grid-3" style="margin-top:3.5mm">
+    <div class="card green"><h4>🏷️ รหัสถัง</h4><p class="small">สร้างรหัสถังอัตโนมัติตาม Prefix และจำนวน เช่น SWAT1-B0001 ถึง SWAT1-B0010</p></div>
+    <div class="card blue"><h4>👥 ผูกสมาชิก</h4><p class="small">ผูกผู้ใช้น้ำ/บ้านกับถังขยะ และกำหนดสถานะการให้บริการรายราย</p></div>
+    <div class="card purple"><h4>📌 พิกัดถัง</h4><p class="small">กำหนดตำแหน่งถังบนแผนที่เพื่อใช้ตรวจสอบหน้างานและติดตามการจัดเก็บ</p></div>
+  </div>
+</section>
+<!-- ============ PAGE 9: ANNUAL PAYMENT / COLLECTION ============ -->
+<section class="page">
+  <div class="kicker">Annual Trash — Payment &amp; Collection</div>
+  <h2 class="section"><span class="num">4</span>รับชำระและสรุปการจัดเก็บขยะรายปี</h2>
+  <div class="grid-2">
+    <div>
+      <h3>รับชำระค่าจัดการขยะรายปี</h3>
+      <div class="figure"><img src="images/14_annual_payment.png" alt="หน้ารับชำระค่าขยะรายปี"><div class="figcap">แสดงรายการค่าถังขยะรายปี แยกชำระครบ/ค้างชำระ พร้อมค้นหาชื่อหรือรหัสถัง</div></div>
+    </div>
+    <div>
+      <h3>สรุปรับเงินประจำวัน</h3>
+      <div class="figure"><img src="images/15_annual_daily_collection.png" alt="สรุปรับเงินประจำวัน"><div class="figcap">สรุปยอดเก็บเงินรายวัน แยกตามผู้จัดเก็บ/เส้นทาง และส่งออกข้อมูลเพื่อกระทบยอด</div></div>
+    </div>
+  </div>
+  <div class="flow" style="margin-top:4mm">
+    <span class="flow-step">👥 ขึ้นทะเบียนสมาชิก</span><span class="flow-arrow">→</span>
+    <span class="flow-step">💰 กำหนดอัตราค่าบริการ</span><span class="flow-arrow">→</span>
+    <span class="flow-step">🧾 เรียกเก็บ/ออกบิล</span><span class="flow-arrow">→</span>
+    <span class="flow-step">💳 รับชำระเงิน</span><span class="flow-arrow">→</span>
+    <span class="flow-step">🖨️ ใบเสร็จ &amp; รายงาน</span>
+  </div>
+  <div class="grid-2" style="margin-top:3.5mm">
+    <div class="card green"><h4>📅 ตามปีงบประมาณ</h4><p class="small">แยกข้อมูลตามปีงบประมาณ รองรับการเรียกเก็บรายปี และการติดตามยอดค้างชำระย้อนหลัง</p></div>
+    <div class="card blue"><h4>📊 รายงาน 7 แบบ</h4><p class="small">ศูนย์รวมรายงาน: ลูกหนี้ค้างชำระ สรุปยอดรายโซน ทะเบียนคุมใบเสร็จ ใบนำส่งเงิน รายชื่อจุดเก็บ และถังขยะชำรุด</p></div>
+  </div>
+</section>
+
+<!-- ============ PAGE 10: KEPTKAYA DASHBOARD / MEMBERS ============ -->
+<section class="page">
+  <div class="kicker">Module 05 — Waste Bank</div>
+  <h2 class="section"><span class="num">5</span>ธนาคารขยะรีไซเคิล (Kept Kaya)</h2>
+  <p class="lead">ระบบส่งเสริมการคัดแยกขยะในครัวเรือน: ขึ้นทะเบียนสมาชิก → รับซื้อขยะตามราคากลาง → บันทึกน้ำหนัก/มูลค่าเข้ากระเป๋าเงินหรือแต้ม → ขอถอนเงิน/โอนแต้ม → แลกสินค้าในร้านค้าสมาชิก</p>
+  <div class="figure"><img src="images/16_keptkaya_dashboard.png" alt="Dashboard ความยั่งยืน"><div class="figcap"><b>Dashboard ความยั่งยืน</b> — สรุปน้ำหนักขยะรีไซเคิลที่รับซื้อ ปริมาณคาร์บอนที่ลดได้ สมาชิก และเงินหมุนเวียนในชุมชน</div></div>
+  <div class="grid-3" style="margin-top:3.5mm">
+    <div class="card green"><h4>♻️ รับซื้อขยะ</h4><p class="small">ออกหน่วยรับซื้อตามเส้นทางหรือจุดรับซื้อ บันทึกน้ำหนักและประเภทขยะ</p></div>
+    <div class="card blue"><h4>👛 กระเป๋าเงิน/แต้ม</h4><p class="small">สะสมเงินหรือแต้มจากการขายขยะ โอนแต้มระหว่างสมาชิก และตรวจสอบย้อนหลัง</p></div>
+    <div class="card purple"><h4>🏪 ร้านค้าสมาชิก</h4><p class="small">ใช้แต้ม/เงินแลกสินค้าในร้านค้าชุมชน พร้อมประวัติคำสั่งซื้อ</p></div>
+  </div>
+  <div class="figure" style="margin-top:3mm"><img src="images/17_keptkaya_members.png" alt="รายชื่อสมาชิกธนาคารขยะ"><div class="figcap"><b>ทะเบียนสมาชิกธนาคารขยะ</b> — ค้นหา ดูประวัติการฝากขยะ ยอดเงิน/แต้ม และสถานะสมาชิก</div></div>
+</section>
+
+<!-- ============ PAGE 11: KEPTKAYA TRANSACTIONS ============ -->
+<section class="page">
+  <div class="kicker">Waste Bank — Purchase / Sell / Withdraw</div>
+  <h2 class="section"><span class="num">5</span>รับซื้อ–ขายขยะ และการถอนเงิน</h2>
+  <div class="two-shot">
+    <div>
+      <h3>ออกหน่วยรับซื้อขยะ</h3>
+      <div class="figure"><img src="images/18_keptkaya_purchase.png" alt="ออกหน่วยรับซื้อขยะ"><div class="figcap">เลือกเส้นทาง/เขตพื้นที่รับซื้อ และเริ่มบันทึกการรับซื้อให้สมาชิกแต่ละราย</div></div>
+    </div>
+    <div>
+      <h3>บันทึกการขายขยะรีไซเคิล</h3>
+      <div class="figure"><img src="images/28_sell_form.png" alt="บันทึกการขายขยะ"><div class="figcap">บันทึกการขายขยะของธนาคารให้ร้านรับซื้อ เพื่อคำนวณกำไรและจัดสรรผลประโยชน์</div></div>
+    </div>
+  </div>
+  <h3>ยื่นคำขอถอนเงิน / จัดการรอบจ่ายเงิน</h3>
+  <div class="figure"><img src="images/27_withdraw_create.png" alt="ฟอร์มยื่นคำขอถอนเงิน"><div class="figcap"><b>คำขอถอนเงินสด</b> — ระบุจำนวนเงิน/ช่องทางรับเงิน ระบบสร้างคำขอเข้าสายอนุมัติอัตโนมัติ</div></div>
+  <div class="flow" style="margin-top:3.5mm">
+    <span class="flow-step">📝 ยื่นคำขอถอน</span><span class="flow-arrow">→</span>
+    <span class="flow-step">📦 รวบรวมเป็น Batch</span><span class="flow-arrow">→</span>
+    <span class="flow-step">✅ อนุมัติตามสายงาน</span><span class="flow-arrow">→</span>
+    <span class="flow-step">💵 จ่ายเงิน &amp; ใบสำคัญ</span>
+  </div>
+</section>
+<!-- ============ PAGE 12: KIOSK ============ -->
+<section class="page">
+  <div class="kicker">Module 05 — Smart Kiosk</div>
+  <h2 class="section"><span class="num">5</span>ตู้คืนขวดอัตโนมัติ (Smart Kiosk)</h2>
+  <p class="lead">ระบบรับคืนขยะรีไซเคิลผ่านตู้ Kiosk อัตโนมัติ เชื่อมข้อมูลกับกระเป๋าเงิน/แต้มของสมาชิก พร้อมติดตามสถานะตู้และเซ็นเซอร์แบบ Real-time</p>
+  <div class="figure"><img src="images/20_kiosk_dashboard.png" alt="แผนที่และสถานะตู้ Kiosk"><div class="figcap"><b>แผนที่พิกัดและวินิจฉัยสถานะตู้ Smart Kiosk</b> — แสดงตำแหน่งตู้ สถานะการเชื่อมต่อ และข้อมูลเซ็นเซอร์บนแผนที่</div></div>
+  <div class="grid-3" style="margin-top:3.5mm">
+    <div class="card green"><h4>♻️ รับคืนขยะ</h4><p class="small">ตู้รับขวด/ขยะรีไซเคิล คัดแยกประเภท และคำนวณน้ำหนัก/แต้มอัตโนมัติ</p></div>
+    <div class="card blue"><h4>📡 ตรวจสอบเซ็นเซอร์</h4><p class="small">แจ้งเตือนเมื่อตู้ขัดข้อง ถังเต็ม หรือเซ็นเซอร์ผิดปกติ พร้อมประวัติการแจ้งเตือน</p></div>
+    <div class="card purple"><h4>🧾 เชื่อมบัญชีสมาชิก</h4><p class="small">สมาชิกสแกน QR/บัตรเพื่อฝากขยะ แต้มหรือเงินเข้าบัญชีอัตโนมัติ</p></div>
+  </div>
+  <div class="figure" style="margin-top:3.5mm"><img src="images/26_kiosks_list.png" alt="รายการตู้ Kiosk และสถานะเซ็นเซอร์"><div class="figcap"><b>รายการตู้ &amp; วินิจฉัยเซ็นเซอร์</b> — ดูสถานะตู้ทั้งหมด เพิ่มตู้ใหม่ ตั้งค่าเซ็นเซอร์ และเปิดหน้าจอแอปหน้าตู้</div></div>
+</section>
+
+<!-- ============ PAGE 13: WELFARE FUND ============ -->
+<section class="page">
+  <div class="kicker">Module 06 — Welfare Fund</div>
+  <h2 class="section"><span class="num">6</span>กองทุนฌาปนกิจสงเคราะห์</h2>
+  <p class="lead">ระบบบริหารกองทุนสวัสดิการของชุมชน/องค์กร: ขึ้นทะเบียนสมาชิก เก็บเงินสมทบ ฝากเงินล่วงหน้า จัดการบัญชีกองทุน และเสนอเบิกจ่ายตามเกณฑ์พร้อมสายอนุมัติ</p>
+  <div class="figure"><img src="images/31_welfare_members.png" alt="รายชื่อสมาชิกกองทุนฌาปนกิจ"><div class="figcap"><b>ทะเบียนสมาชิกกองทุนฌาปนกิจ</b> — รายชื่อสมาชิก สถานะการสมทบ และข้อมูลการรับชำระ</div></div>
+  <div class="grid-2" style="margin-top:3.5mm">
+    <div class="card pink"><h4>💼 บัญชีกองทุน</h4><p class="small">บันทึกรายรับ-รายจ่าย เงินฝากล่วงหน้า และเงินสนับสนุนจากกิจกรรมขยะรีไซเคิล แยกประเภทชัดเจน</p></div>
+    <div class="card blue"><h4>📋 เกณฑ์และสิทธิ์</h4><p class="small">กำหนดอายุสมาชิกขั้นต่ำ น้ำหนักขยะสะสม วงเงินช่วยเหลือ และเงื่อนไขการหักเงินจากบัญชีขยะ</p></div>
+  </div>
+  <h3>ขั้นตอนการขอรับสิทธิ์ประโยชน์</h3>
+  <div class="flow">
+    <span class="flow-step">1. ตรวจสอบสิทธิ์สมาชิก</span><span class="flow-arrow">→</span>
+    <span class="flow-step">2. ยื่นคำร้อง/แนบหลักฐาน</span><span class="flow-arrow">→</span>
+    <span class="flow-step">3. อนุมัติตามสายงาน</span><span class="flow-arrow">→</span>
+    <span class="flow-step">4. จ่ายเงิน/ออกใบสำคัญ</span>
+  </div>
+  <div class="note">💡 ระบบรองรับการกำหนดสายงานอนุมัติ (Workflow) แยกตามองค์กร เพื่อให้การอนุมัติเป็นไปตามระเบียบและตรวจสอบย้อนหลังได้</div>
+</section>
+<!-- ============ PAGE 14: SMART UTILITY GIS ============ -->
+<section class="page">
+  <div class="kicker">Module 07 — Smart Utility GIS</div>
+  <h2 class="section"><span class="num">7</span>แผนที่สารสนเทศภูมิศาสตร์ 3D (Smart Utility GIS)</h2>
+  <p class="lead">แผนที่ 3 มิติเชิงสำรวจสำหรับงานสาธารณูปโภค: วางหมุด/อุปกรณ์ ลากและแก้ไขแนวท่อ ถนน สายไฟ วิเคราะห์ความสูงภูมิประเทศ และจัดรูปแบบเส้นตามขนาดท่อ</p>
+  <div class="figure tall"><img src="images/21_smart_utility_water.png" alt="หน้า Smart Utility Water"><div class="figcap"><b>หน้าแผนที่ระบบประปา (3D Earth Mode)</b> — แผนที่ดาวเทียม 3D แสดงหมุดสถานี/อุปกรณ์ แนวท่อ และเครื่องมือวัดระยะ/ความสูง</div></div>
+  <div class="grid-2" style="margin-top:3mm">
+    <div class="card blue"><h4>📍 วางหมุด &amp; แก้ไขข้อมูล</h4><p class="small">วางหมุดโรงผลิตน้ำ ปั๊ม วาล์ว มิเตอร์ ฯลฯ ลากย้ายตำแหน่ง และแก้ไขรหัส/ชื่อ/ประเภท/พิกัดได้</p></div>
+    <div class="card green"><h4>〰️ แนวเส้น &amp; ขนาดท่อ</h4><p class="small">วาดแนวท่อ/ถนน บันทึกจุดยอด แก้ไข/ลบ/แทรกจุดย้อนกลับได้ และกำหนดรูปแบบเส้นประตามขนาดท่อที่ผู้ใช้ตั้งค่า</p></div>
+  </div>
+  <ul class="callouts" style="margin-top:2mm">
+    <li><span class="n">1</span><span><b>โหมดเต็มจอ:</b> ขยายแผนที่เต็มหน้าจอและคงสถานะเต็มจอไว้แม้บันทึกข้อมูล/แก้ไขเส้น</span></li>
+    <li><span class="n">2</span><span><b>วัดระยะและความสูง:</b> คลิกจุดบนแผนที่เพื่อคำนวณระยะทาง กราฟระดับความสูง และความลาดชัน</span></li>
+    <li><span class="n">3</span><span><b>ตั้งค่าขนาดท่อ:</b> กำหนดเส้นยาวสลับเส้นสั้น/ทึบต่อขนาดท่อได้เอง เพื่อให้อ่านแนวท่อบนแผนที่ได้ง่าย</span></li>
+  </ul>
+</section>
+
+<!-- ============ PAGE 15: SETTINGS / SECURITY ============ -->
+<section class="page">
+  <div class="kicker">Module 08 — Administration</div>
+  <h2 class="section"><span class="num">8</span>ตั้งค่าระบบ สิทธิ์ผู้ใช้ และความปลอดภัย</h2>
+  <div class="grid-2">
+    <div class="figure"><img src="images/22_settings.png" alt="หน้าตั้งค่าข้อมูลองค์กร"><div class="figcap"><b>หน้าตั้งค่าข้อมูลองค์กร</b> — ข้อมูลหน่วยงาน ที่อยู่ เลขผู้เสียภาษี โลโก้ ผู้ลงนาม และรูปแบบใบเสร็จ</div></div>
+    <div>
+      <div class="card blue" style="margin-bottom:3mm"><h4>🏢 ตั้งค่าองค์กร</h4><p class="small">กำหนดชื่อ ที่อยู่ พิกัดแผนที่ ข้อมูลผู้บริหาร/ผู้ลงนาม และรูปแบบเอกสารของแต่ละองค์กร</p></div>
+      <div class="card green" style="margin-bottom:3mm"><h4>🧾 รูปแบบพิมพ์ใบเสร็จ</h4><p class="small">เลือกโหมดกระดาษใบเสร็จสำเร็จรูป หรือกระดาษ A4 ที่เมนู /admin/settings และมีผลกับทุกหน้าพิมพ์</p></div>
+      <div class="card purple"><h4>📱 QR ชำระเงิน &amp; ใบแจ้งหนี้</h4><p class="small">ตั้งค่าประเภท QR (PromptPay / Bill Payment / รูปภาพ) และรูปแบบข้อมูลอ้างอิงบนใบแจ้งหนี้</p></div>
+    </div>
+  </div>
+  <h3>การจัดการสิทธิ์และสายอนุมัติ</h3>
+  <div class="grid-3">
+    <div class="card blue"><h4>👥 ผู้ใช้และบทบาท</h4><p class="small">เพิ่ม/แก้ไขผู้ใช้งาน กำหนดบทบาทและสิทธิ์การเข้าถึงแต่ละโมดูลอย่างละเอียด</p></div>
+    <div class="card green"><h4>🔀 Workflow อนุมัติ</h4><p class="small">กำหนดลำดับผู้อนุมัติสำหรับเอกสาร เช่น ใบเสร็จ ใบแจ้งหนี้ การตัดมิเตอร์ และการเบิกจ่าย</p></div>
+    <div class="card purple"><h4>📜 ตรวจสอบย้อนหลัง</h4><p class="small">เก็บประวัติการทำรายการ ผู้บันทึก เวลา และสถานะเอกสาร เพื่อการตรวจสอบภายใน</p></div>
+  </div>
+  <div class="note">🔒 แนะนำให้เปลี่ยนรหัสผ่านเริ่มต้น กำหนดสิทธิ์ตามหน้าที่ และสำรองฐานข้อมูลเป็นประจำ</div>
+</section>
+<!-- ============ PAGE 16: MOBILE STAFF APP (1) ============ -->
+<section class="page">
+  <div class="kicker">Module 09 — Staff Mobile App</div>
+  <h2 class="section"><span class="num">9</span>แอปเจ้าหน้าที่ภาคสนาม (Staff Mobile App)</h2>
+  <p class="lead">แอปพลิเคชันบนโทรศัพท์สำหรับเจ้าหน้าที่ปฏิบัติงานในพื้นที่ เปิดใช้งานผ่าน URL <b>/acc</b> รองรับการจดเลขมิเตอร์น้ำ รับซื้อขยะ เก็บเงินสมทบกองทุน และพิมพ์ใบเสร็จผ่านเครื่องพิมพ์ Bluetooth ขนาด 58 มม. โดยไม่ต้องกลับสำนักงาน</p>
+  <div class="phone-grid">
+    <div class="phone-card">
+      <div class="phone-frame"><img src="images/32_mobile_login.png" alt="Staff Mobile Login"></div>
+      <div class="phone-cap"><b>1. เข้าสู่ระบบ</b>ใช้ชื่อผู้ใช้และรหัสผ่านที่ได้รับมอบหมาย</div>
+    </div>
+    <div class="phone-card">
+      <div class="phone-frame"><img src="images/33_mobile_pin_setup.png" alt="ตั้งค่า PIN 6 หลัก"></div>
+      <div class="phone-cap"><b>2. ตั้งค่า PIN 6 หลัก</b>เข้าสู่ระบบครั้งแรกตั้ง PIN เพื่อใช้ล็อกอินครั้งถัดไป</div>
+    </div>
+    <div class="phone-card">
+      <div class="phone-frame"><img src="images/34_mobile_main.png" alt="หน้าหลัก Staff Mobile"></div>
+      <div class="phone-cap"><b>3. หน้าหลักเจ้าหน้าที่</b>เลือกภารกิจงานประปา ธนาคารขยะ กองทุน ฯลฯ</div>
+    </div>
+    <div class="phone-card">
+      <div class="phone-frame"><img src="images/39_mobile_printer_settings.png" alt="ตั้งค่าเครื่องพิมพ์ Bluetooth"></div>
+      <div class="phone-cap"><b>4. ตั้งค่าเครื่องพิมพ์</b>เชื่อมต่อเครื่องพิมพ์ Bluetooth 58 มม. และทดสอบพิมพ์</div>
+    </div>
+  </div>
+  <div class="grid-3" style="margin-top:4mm">
+    <div class="card blue"><h4>🔐 ล็อกอิน 2 ชั้น</h4><p class="small">ครั้งแรกด้วยรหัสผ่าน หลังจากนั้นใช้ PIN 6 หลัก ตรวจสอบสิทธิ์ Staff และองค์กรก่อนเข้าใช้งาน</p></div>
+    <div class="card green"><h4>📱 ใช้งานภาคสนาม</h4><p class="small">ออกแบบหน้าจอสำหรับมือถือ ใช้งานง่าย ปุ่มใหญ่ เหมาะกับการทำงานหน้างานและแสงแดด</p></div>
+    <div class="card purple"><h4>🖨️ พิมพ์ใบเสร็จ</h4><p class="small">รองรับเครื่องพิมพ์ความร้อน Bluetooth 58 มม. สำหรับพิมพ์ใบเสร็จ/ใบแจ้งหนี้หน้างาน</p></div>
+  </div>
+</section>
+
+<!-- ============ PAGE 17: MOBILE STAFF APP (2) ============ -->
+<section class="page">
+  <div class="kicker">Staff Mobile App — Field Functions</div>
+  <h2 class="section"><span class="num">9</span>ฟังก์ชันภาคสนามสำหรับเจ้าหน้าที่</h2>
+  <p class="lead">เจ้าหน้าที่สามารถเลือกภารกิจตามงานที่ได้รับมอบหมาย บันทึกข้อมูลหน้างาน และส่งข้อมูลกลับเข้าระบบกลางได้ทันที</p>
+  <div class="phone-grid">
+    <div class="phone-card">
+      <div class="phone-frame"><img src="images/35_mobile_water_tasks.png" alt="ภารกิจงานประปา"></div>
+      <div class="phone-cap"><b>ภารกิจงานประปา</b>จดมิเตอร์ รับเรื่องแจ้งเหตุ ตัด/ต่อมิเตอร์ ตั้งค่าเครื่องพิมพ์</div>
+    </div>
+    <div class="phone-card">
+      <div class="phone-frame"><img src="images/36_mobile_water_routes.png" alt="เลือกเส้นทางจดมิเตอร์"></div>
+      <div class="phone-cap"><b>เลือกสายจดมิเตอร์</b>แสดงเส้นทาง/กลุ่มผู้ใช้น้ำที่รับผิดชอบ และความคืบหน้าการจด</div>
+    </div>
+    <div class="phone-card">
+      <div class="phone-frame"><img src="images/37_mobile_recycle_bank.png" alt="ธนาคารขยะบนมือถือ"></div>
+      <div class="phone-cap"><b>ธนาคารขยะรีไซเคิล</b>ค้นหาสมาชิก รับซื้อ/ฝากขยะ และตรวจสอบยอดเงิน/แต้ม</div>
+    </div>
+    <div class="phone-card">
+      <div class="phone-frame"><img src="images/38_mobile_welfare.png" alt="กองทุนฌาปนกิจบนมือถือ"></div>
+      <div class="phone-cap"><b>กองทุนฌาปนกิจ</b>เก็บเงินสมทบ ฝากเงินล่วงหน้า และยื่นคำร้องเบิกจ่ายหน้างาน</div>
+    </div>
+  </div>
+  <h3>ขั้นตอนการทำงานภาคสนาม</h3>
+  <div class="flow">
+    <span class="flow-step">📲 เปิด /acc + ล็อกอิน/PIN</span><span class="flow-arrow">→</span>
+    <span class="flow-step">📋 เลือกภารกิจ/เส้นทาง</span><span class="flow-arrow">→</span>
+    <span class="flow-step">📝 บันทึกข้อมูลหน้างาน</span><span class="flow-arrow">→</span>
+    <span class="flow-step">🖨️ พิมพ์ใบเสร็จ (ถ้ามี)</span><span class="flow-arrow">→</span>
+    <span class="flow-step">🔄 ข้อมูลซิงค์เข้าระบบกลาง</span>
+  </div>
+  <div class="grid-2" style="margin-top:3mm">
+    <div class="card green"><h4>⚡ ทำงานได้รวดเร็วขึ้น</h4><p class="small">ลดการจดใส่กระดาษและการคีย์ข้อมูลซ้ำ เจ้าหน้าที่บันทึกหน้างานแล้วเห็นข้อมูลทันทีที่สำนักงาน</p></div>
+    <div class="card blue"><h4>🔔 ตรวจสอบและติดตามได้</h4><p class="small">มีประวัติการทำงาน ผู้บันทึก เวลา และสถานะเอกสาร ช่วยให้ตรวจสอบย้อนหลังได้ง่าย</p></div>
+  </div>
+</section>
+
+<!-- ============ PAGE 18: SUMMARY / NEXT STEPS ============ -->
+<section class="page" style="background:linear-gradient(150deg,#f8fbff 0%,#eef7ff 55%,#e8f7ef 100%);">
+  <div class="kicker">Conclusion &amp; Next Steps</div>
+  <h2 class="section"><span class="num">10</span>สรุปประโยชน์และแนวทางดำเนินการ</h2>
+  <p class="lead">การนำ EnvSoGo มาใช้ช่วยให้เทศบาลตำบลสวาทบริหารงานจัดเก็บรายได้และงานสิ่งแวดล้อมได้เป็นระบบ โปร่งใส ตรวจสอบได้ และลดภาระงานเอกสารของเจ้าหน้าที่ในทุกขั้นตอน</p>
+  <div class="stat-row">
+    <div class="stat"><b>✓</b><span>ข้อมูลกลางเป็นมาตรฐานเดียวกัน</span></div>
+    <div class="stat"><b>✓</b><span>ลดเวลาออกบิลและรับชำระเงิน</span></div>
+    <div class="stat"><b>✓</b><span>ติดตามยอดค้างชำระได้ทันที</span></div>
+    <div class="stat"><b>✓</b><span>ตรวจสอบย้อนหลังได้ทุกธุรกรรม</span></div>
+  </div>
+  <h3>ประโยชน์ที่ได้รับแยกตามฝ่าย</h3>
+  <table class="table">
+    <thead><tr><th style="width:26%;">ฝ่าย/ผู้ใช้งาน</th><th>ประโยชน์หลัก</th></tr></thead>
+    <tbody>
+      <tr><td><b>ผู้บริหาร</b></td><td>เห็นภาพรวมรายรับ-รายจ่าย จำนวนผู้ใช้น้ำ ยอดค้างชำระ และผลลัพธ์ด้านสิ่งแวดล้อมผ่าน Dashboard และรายงานที่แม่นยำ</td></tr>
+      <tr><td><b>งานจัดเก็บรายได้</b></td><td>ออกใบแจ้งหนี้ รับชำระหลายบิลพร้อมกัน ออกใบเสร็จอัตโนมัติ และติดตามลูกหนี้ได้รายราย/รายหมู่บ้าน</td></tr>
+      <tr><td><b>งานสิ่งแวดล้อม/ขยะ</b></td><td>จัดการสมาชิกถังขยะ อัตราค่าบริการ แผนที่ถังขยะ ธนาคารขยะ และตู้ Kiosk ในระบบเดียว</td></tr>
+      <tr><td><b>เจ้าหน้าที่ภาคสนาม</b></td><td>จดมิเตอร์/รับซื้อขยะ/เก็บเงินในพื้นที่ พร้อมพิมพ์ใบเสร็จและซิงค์ข้อมูลกลับระบบ</td></tr>
+      <tr><td><b>ฝ่ายบริหารความเสี่ยง/ตรวจสอบ</b></td><td>มีประวัติการทำรายการ สายอนุมัติ และหลักฐานการพิมพ์ใบเสร็จสำหรับตรวจสอบย้อนหลัง</td></tr>
+    </tbody>
+  </table>
+  <h3>แนวทางการดำเนินการเบื้องต้น</h3>
+  <div class="grid-3">
+    <div class="card blue"><h4>1. เตรียมข้อมูลพื้นฐาน</h4><p class="small">ข้อมูลองค์กร ผู้ใช้งาน สิทธิ์ พิกัดแผนที่ และอัตราค่าบริการ/ค่าขยะ</p></div>
+    <div class="card green"><h4>2. นำเข้าข้อมูลและทดสอบ</h4><p class="small">นำเข้าข้อมูลผู้ใช้น้ำ/มิเตอร์/สมาชิก และทดสอบกระบวนการออกบิล–รับชำระ–พิมพ์ใบเสร็จ</p></div>
+    <div class="card purple"><h4>3. ฝึกอบรมและใช้งานจริง</h4><p class="small">อบรมเจ้าหน้าที่แต่ละฝ่าย แนะนำการใช้งานภาคสนาม และเริ่มใช้งานพร้อมติดตามผล</p></div>
+  </div>
+  <div class="note" style="margin-top:4mm">
+    📷 ภาพประกอบในเอกสารนี้เป็นภาพหน้าจอจากระบบจริง ณ วันที่จัดทำ (23 ธันวาคม 2569) โดยใช้ข้อมูลของเทศบาลตำบลสวาทเพื่อประกอบการนำเสนอ กรณีต้องการปกปิดข้อมูลส่วนบุคคลในภาพเพิ่มเติม สามารถแจ้งปรับแก้ได้
+  </div>
+  <div style="margin-top:8mm; text-align:center">
+    <img src="images/logo_envsogo.png" alt="EnvSoGo" style="width:18mm; height:18mm; object-fit:contain;">
+    <div style="font-size:15pt; font-weight:800; color:var(--navy); margin-top:2mm">EnvSoGo</div>
+    <div class="small">Smart Utility &amp; Environmental Management Platform</div>
+    <div class="small" style="margin-top:2mm">เอกสารคู่มือการใช้งานระบบสำหรับลูกค้า • เวอร์ชัน 1.0</div>
+  </div>
+</section>
+</body>
+</html>

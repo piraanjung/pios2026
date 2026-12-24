@@ -21,13 +21,23 @@ $legacyInvoiceNo = $firstInv
 // แก้ไข/auto-run เลขที่หัวใบเสร็จได้เฉพาะหน้าหลังบันทึกการชำระเงิน (store / store_by_inv_no)
 $allowReceiptEdit = (bool) ($allowReceiptEdit ?? false);
 
-// เลขที่หัวใบเสร็จ — รับจาก parent ถ้ามี, ไม่มีใช้ legacy
-$rcReceiptNoValue = $receiptNoValue ?? ($rcReceiptNo ?: ($legacyReceiptCode !== '' ? $legacyReceiptCode : ''));
 $rcReceiptKey = $receiptKey ?? ('rcp' . ($page ?? 0));
 $rcOrgId = (int) ($firstInv?->org_id_fk ?? $firstInv?->tw_meter_infos?->org_id_fk ?? 0);
 $resolvedOrg = (isset($orgCtx) && is_array($orgCtx) && ($rcOrgId === 0 || (int) ($orgCtx['org_id'] ?? 0) === $rcOrgId))
     ? $orgCtx
     : OrgPrintHelper::resolve($rcOrgId ?: null);
+
+// เลขที่หัวใบเสร็จ = tw_acc_transactions.id (หัก offset เฉพาะ org ที่กำหนด)
+$rcAccTransId = (int) ($rcAccTrans?->id ?? $firstInv?->acc_trans_id_fk ?? 0);
+$rcDisplayReceiptNo = \App\Support\ReceiptNumberCounter::displayReceiptNumber(
+    $rcAccTransId,
+    (int) ($resolvedOrg['org_id'] ?? $rcOrgId)
+);
+if ($rcDisplayReceiptNo !== '') {
+    $rcReceiptNoValue = $rcDisplayReceiptNo;
+} else {
+    $rcReceiptNoValue = $receiptNoValue ?? ($rcReceiptNo ?: ($legacyReceiptCode !== '' ? $legacyReceiptCode : ''));
+}
 
 $resolvedPrintMode = in_array(($printMode ?? null), ['preprinted', 'a4'], true)
     ? $printMode
@@ -53,6 +63,11 @@ if (($rcReceiptDisplayNo === null || $rcReceiptDisplayNo === '') && $rcAccTrans)
 // โหมดอ่านอย่างเดียว (หน้าอื่นที่ไม่ใช่ store / store_by_inv_no) ให้แสดงเลขที่จาก log ล่าสุด หรือ fallback เป็นเลขที่ใบเสร็จเดิม
 if (!$allowReceiptEdit && ($rcReceiptNoValue === null || $rcReceiptNoValue === '') && $rcReceiptDisplayNo) {
     $rcReceiptNoValue = $rcReceiptDisplayNo;
+}
+
+// ช่อง "เลขที่ใบเสร็จรับเงิน" ด้านล่าง: คงรูปแบบเดิม RC-{org}-{yy}-{running} แต่ใช้เลขรันเดียวกับหัวใบเสร็จ
+if (!empty($rcDisplayReceiptNo) && !empty($rcReceiptDisplayNo)) {
+    $rcReceiptDisplayNo = preg_replace('/\d+$/', $rcDisplayReceiptNo, (string) $rcReceiptDisplayNo);
 }
 
 $exp = explode(' ', (string) ($rcAccTrans?->updated_at ?? date('Y-m-d H:i:s')));

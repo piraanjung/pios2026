@@ -14,7 +14,6 @@ use App\Http\Controllers\Api\FunctionsController;
         $rcpOrgId = (int) ($orgCtx['org_id'] ?? (optional(collect($rcpFirstItem)->first())->org_id_fk ?? (Auth::user()->org_id_fk ?? 0)));
         $allowReceiptEdit = (bool) ($allowReceiptEdit ?? false);
         $rcpBase = $allowReceiptEdit ? \App\Support\ReceiptNumberCounter::nextForOrg($rcpOrgId) : 0;
-        $rcToggleIds = collect($arr)->map(fn ($group) => (int) ($group->first()->acc_trans_id_fk ?? 0))->filter()->values();
     @endphp
 
     <div class="no-print no-print-bar">
@@ -42,16 +41,6 @@ use App\Http\Controllers\Api\FunctionsController;
                 @endif
             @endforeach
         </div>
-        <form method="POST" action="{{ route('payment.receipt_print_multi') }}" style="display:inline-block;margin-right:8px;">
-            @csrf
-            @foreach ($rcToggleIds as $rcToggleId)
-                <input type="hidden" name="acc_trans_ids[]" value="{{ $rcToggleId }}">
-            @endforeach
-            <input type="hidden" name="print_mode" value="a4">
-            <button type="submit" style="padding:4px 14px;background:#f59e0b;color:#111;border:0;border-radius:4px;font-weight:bold;">
-                สลับเป็นกระดาษ A4
-            </button>
-        </form>
         <button type="button" id="rcpPrintBtn" style="padding:4px 14px;background:#16a34a;color:#fff;border:0;border-radius:4px;font-weight:bold;">พิมพ์ใบเสร็จ</button>
     </div>
 

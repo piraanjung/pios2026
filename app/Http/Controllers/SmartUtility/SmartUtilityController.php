@@ -536,7 +536,7 @@ class SmartUtilityController extends Controller
             'label' => 'nullable|string|max:255',
             'color' => 'nullable|string|max:30',
             'weight' => 'nullable|numeric|min:1|max:20',
-            'coordinates' => 'required|array',
+            'coordinates' => 'present|array',
             'meta' => 'nullable|array',
             'properties' => 'nullable|array',
         ]);

@@ -277,6 +277,14 @@ $printMode = 'a4';
             }
             .row_info{
                 opacity: 1 !important;
+                display: flex !important;
+                flex-wrap: nowrap !important;
+                align-items: flex-start !important;
+            }
+            .row_info > .col-6{
+                flex: 0 0 50% !important;
+                max-width: 50% !important;
+                width: 50% !important;
             }
         }
         .imgtest{
@@ -313,16 +321,6 @@ $printMode = 'a4';
                 ?: ($invoicesPaidForPrint[0]->tw_acc_transactions->receipt_no ?? '');
         }
 
-        // ปุ่มสลับไปโหมดกระดาษใบเสร็จสำเร็จรูป
-        $rcToggleMode = 'preprinted';
-        $currentRouteName = request()->route()?->getName();
-        if (in_array($currentRouteName, ['payment.receipt_print', 'payment.receipt_print_history'], true)) {
-            $rcToggleUrl = request()->fullUrlWithQuery(['print_mode' => $rcToggleMode]);
-        } elseif ($rcToggleAccTransId > 0) {
-            $rcToggleUrl = route('payment.receipt_print', ['account_id_fk' => $rcToggleAccTransId, 'print_mode' => $rcToggleMode]);
-        } else {
-            $rcToggleUrl = request()->fullUrlWithQuery(['print_mode' => $rcToggleMode]);
-        }
     @endphp
     <div class="no-print" style="text-align:center;padding:10px;background:#1e293b;color:#fff;">
         @if ($allowReceiptEdit)
@@ -334,9 +332,6 @@ $printMode = 'a4';
             โหมดพิมพ์:
             <strong>กระดาษ A4 (หัวข้อ+ข้อมูลเต็ม)</strong>
         </span>
-        <a href="{{ $rcToggleUrl }}" style="padding:4px 14px;background:#f59e0b;color:#111;border-radius:4px;font-weight:bold;text-decoration:none;margin-right:8px;">
-            สลับเป็นกระดาษใบเสร็จสำเร็จรูป
-        </a>
         <button type="button" id="rcpPrintBtn" style="padding:4px 14px;background:#16a34a;color:#fff;border:0;border-radius:4px;font-weight:bold;">พิมพ์ใบเสร็จ</button>
     </div>
     <br>

@@ -15,6 +15,30 @@ class ReceiptNumberCounter
 {
     public const PAD_LENGTH = 5;
 
+    /**
+     * org ที่ต้องหัก offset จาก tw_acc_transactions.id ก่อนแสดงเป็นเลขใบเสร็จ
+     * org 4 (SWAT1 / เทศบาลตำบลสวาท): id 788 ต้องแสดงเป็น 584 → offset = 204
+     * org อื่น ๆ ไม่ต้องหัก (ใช้ tw_acc_transactions.id ตรง ๆ)
+     */
+    public const RECEIPT_DISPLAY_OFFSETS_BY_ORG = [
+        4 => 197,
+    ];
+
+    /**
+     * แปลง tw_acc_transactions.id เป็นเลขที่แสดงบนใบเสร็จ (zero-pad 5 หลัก)
+     */
+    public static function displayReceiptNumber(int $accTransId, int $orgId): string
+    {
+        if ($accTransId <= 0) {
+            return '';
+        }
+
+        $offset = self::RECEIPT_DISPLAY_OFFSETS_BY_ORG[$orgId] ?? 0;
+        $number = max(1, $accTransId - $offset);
+
+        return self::format($number);
+    }
+
     public static function available(): bool
     {
         return Schema::hasTable('tw_receipt_print_logs');

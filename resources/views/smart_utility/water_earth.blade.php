@@ -131,10 +131,38 @@
             border: 1px solid rgba(51, 65, 85, 0.6);
         }
 
-        .earth-wrapper:fullscreen {
+        .earth-wrapper:fullscreen,
+        .earth-wrapper.is-fullscreen {
             border-radius: 0;
             height: 100vh !important;
             width: 100vw !important;
+        }
+        .earth-wrapper.is-fullscreen {
+            position: fixed;
+            inset: 0;
+            z-index: 2000;
+            min-height: 100vh;
+        }
+        body.earth-fullscreen-active {
+            overflow: hidden;
+        }
+
+        .ge-route-dialog {
+            position: absolute;
+            inset: 0;
+            z-index: 60;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(2, 6, 23, 0.6);
+        }
+        .ge-route-dialog.show {
+            display: flex;
+        }
+        .ge-route-dialog-card {
+            width: min(430px, 92%);
+            padding: 16px;
+            pointer-events: auto;
         }
 
         #earthMap {
@@ -631,7 +659,8 @@
                         <button type="button" class="ge-btn active-measure" id="btnToggleMeasure" title="เปิด/ปิดแผงวัดระยะและกราฟความสูง">
                             📏 กราฟความสูง
                         </button>
-                        <button type="button" class="ge-btn" id="btnMeasureUndo" title="ลบจุดล่าสุด 1 จุด">↩️ ย้อน</button>
+                        <button type="button" class="ge-btn" id="btnMeasureUndo" title="ย้อนกลับ (Undo)">↩️ ย้อน</button>
+                        <button type="button" class="ge-btn" id="btnMeasureRedo" title="ทำซ้ำ (Redo)">↪️ ทำซ้ำ</button>
                         <button type="button" class="ge-btn" id="btnMeasureClear" title="ล้างเส้นที่กำลังวาด">🗑️ ล้างเส้น</button>
                         <button type="button" class="ge-btn" id="btnToggle3D" title="สลับ 3D ภูมิประเทศ / 2D">🏔️ 3D: <span id="lbl3dState">เปิด</span></button>
                         <button type="button" class="ge-btn" id="btnCycleTile" title="สลับภาพดาวเทียม Google Hybrid / Esri / ถนน">🛰️ <span id="lblTileName">ดาวเทียม + ชื่อ</span></button>
@@ -815,7 +844,7 @@
             </div>
 
             <div class="d-flex gap-1 mt-2 flex-wrap">
-                <button type="button" class="btn btn-xs btn-success flex-fill mb-0" id="btnSaveMeasuredPipe" disabled>
+                <button type="button" class="btn btn-xs btn-success flex-fill mb-0" id="btnSaveMeasuredPipe">
                     <i class="fas fa-save me-1"></i> บันทึกแนวเส้นลงระบบ
                 </button>
                 <button type="button" class="btn btn-xs btn-outline-info mb-0" id="btnExportKml" disabled title="ส่งออกไฟล์ .kml ไปเปิดใน Google Earth">
@@ -845,52 +874,67 @@
                 <span class="text-xs text-muted">Free 3D GIS • MapLibre + Terrarium + Open-Meteo Elevation</span>
             </div>
         </div>
-    </div>
-</div>
 
-<!-- Modal ตั้งค่าขนาดท่อและรูปแบบเส้นประยาวสลับกัน -->
-<div class="modal fade" id="pipeSizeConfigModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content bg-dark text-white border border-secondary">
-            <div class="modal-header border-secondary">
-                <h6 class="modal-title fw-bold mb-0">⚙️ ตั้งค่าขนาดท่อ &amp; รูปแบบเส้นประยาวสลับกัน</h6>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <p class="text-xs text-muted mb-2">
-                    กำหนดรูปแบบเส้นประเพื่อแยกขนาดท่อบนแผนที่ (เช่น ท่อ 1" เป็นเส้นยาวสลับสั้น <code>6, 2, 1.2, 2</code>, ท่อ 2" เป็น <code>8, 2, 1.2, 2, 1.2, 2</code> หรือเว้นว่างสำหรับเส้นทึบ)
-                    เมื่อมีจุดแจ้งเตือนท่อแตกบนแผนที่ จะดูลายเส้นประแล้วรู้ทันทีว่าต้องเตรียมท่อขนาดใดไปเปลี่ยน
-                </p>
-                <div class="table-responsive">
-                    <table class="table table-sm table-dark table-bordered align-middle mb-2 text-xs">
-                        <thead>
-                            <tr>
-                                <th style="width:110px;">ขนาดท่อ</th>
-                                <th style="width:150px;">ชื่อแสดง</th>
-                                <th style="width:75px;">ความหนา</th>
-                                <th>รูปแบบเส้นประ (ยาว, ช่องว่าง, สั้น, ...)</th>
-                                <th style="width:155px;">ตัวอย่างเส้น</th>
-                                <th style="width:45px;"></th>
-                            </tr>
-                        </thead>
-                        <tbody id="pipeSizeModalTbody"></tbody>
-                    </table>
-                </div>
-                <div class="d-flex justify-content-between align-items-center">
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-xs btn-outline-info mb-0" onclick="addPipeSizeModalRow()">+ เพิ่มขนาดท่อ</button>
-                        <button type="button" class="btn btn-xs btn-outline-warning mb-0" onclick="resetPipeSizesToDefault()">คืนค่าเริ่มต้น (1/2" – 6")</button>
+        <!-- Modal ตั้งค่าขนาดท่อและรูปแบบเส้นประยาวสลับกัน (อยู่ภายใน #earthWrapper เพื่อให้ใช้ได้ในโหมดเต็มจอ) -->
+        <div class="modal fade" id="pipeSizeConfigModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content bg-dark text-white border border-secondary">
+                    <div class="modal-header border-secondary">
+                        <h6 class="modal-title fw-bold mb-0">⚙️ ตั้งค่าขนาดท่อ &amp; รูปแบบเส้นประยาวสลับกัน</h6>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                     </div>
-                    <span class="text-xs text-muted">คลิกปุ่ม <b>ยาว / สั้น / ทึบ</b> ในแต่ละแถวเพื่อจัดรูปแบบได้ทันที</span>
+                    <div class="modal-body">
+                        <p class="text-xs text-muted mb-2">
+                            กำหนดรูปแบบเส้นประเพื่อแยกขนาดท่อบนแผนที่ (เช่น ท่อ 1" เป็นเส้นยาวสลับสั้น <code>6, 2, 1.2, 2</code>, ท่อ 2" เป็น <code>8, 2, 1.2, 2, 1.2, 2</code> หรือเว้นว่างสำหรับเส้นทึบ)
+                            เมื่อมีจุดแจ้งเตือนท่อแตกบนแผนที่ จะดูลายเส้นประแล้วรู้ทันทีว่าต้องเตรียมท่อขนาดใดไปเปลี่ยน
+                        </p>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-dark table-bordered align-middle mb-2 text-xs">
+                                <thead>
+                                    <tr>
+                                        <th style="width:110px;">ขนาดท่อ</th>
+                                        <th style="width:150px;">ชื่อแสดง</th>
+                                        <th style="width:75px;">ความหนา</th>
+                                        <th>รูปแบบเส้นประ (ยาว, ช่องว่าง, สั้น, ...)</th>
+                                        <th style="width:155px;">ตัวอย่างเส้น</th>
+                                        <th style="width:45px;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="pipeSizeModalTbody"></tbody>
+                            </table>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-xs btn-outline-info mb-0" onclick="addPipeSizeModalRow()">+ เพิ่มขนาดท่อ</button>
+                                <button type="button" class="btn btn-xs btn-outline-warning mb-0" onclick="resetPipeSizesToDefault()">คืนค่าเริ่มต้น (1/2" – 6")</button>
+                            </div>
+                            <span class="text-xs text-muted">คลิกปุ่ม <b>ยาว / สั้น / ทึบ</b> ในแต่ละแถวเพื่อจัดรูปแบบได้ทันที</span>
+                        </div>
+                        <div id="pipeSizeConfigMsg" class="text-xs text-warning mt-2"></div>
+                    </div>
+                    <div class="modal-footer border-secondary">
+                        <button type="button" class="btn btn-sm btn-secondary mb-0" data-bs-dismiss="modal">ปิด</button>
+                        <button type="button" class="btn btn-sm btn-success mb-0" id="btnSavePipeSizesConfig" onclick="savePipeSizesConfigToDB()">💾 บันทึกการตั้งค่าขนาดท่อ</button>
+                    </div>
                 </div>
             </div>
-            <div class="modal-footer border-secondary">
-                <button type="button" class="btn btn-sm btn-secondary mb-0" data-bs-dismiss="modal">ปิด</button>
-                <button type="button" class="btn btn-sm btn-success mb-0" id="btnSavePipeSizesConfig" onclick="savePipeSizesConfigToDB()">💾 บันทึกการตั้งค่าขนาดท่อ</button>
+        </div>
+
+        <!-- In-page dialog (must stay inside #earthWrapper so it works in native fullscreen) -->
+        <div class="ge-route-dialog" id="geRouteNameDialog" aria-hidden="true">
+            <div class="ge-glass ge-route-dialog-card">
+                <div class="fw-bold text-white mb-2" id="geRouteDialogTitle">💾 บันทึกแนวเส้นลงระบบ</div>
+                <label class="text-xs text-muted mb-1" for="geRouteNameInput">ชื่อแนวเส้น / รายละเอียด</label>
+                <input type="text" id="geRouteNameInput" class="form-control form-control-sm bg-dark text-white border-secondary mb-3" placeholder="เช่น ท่อเมนประปาสายหลัก">
+                <div class="d-flex gap-2 justify-content-end">
+                    <button type="button" class="btn btn-xs btn-outline-light mb-0" id="geRouteDialogCancel">ยกเลิก</button>
+                    <button type="button" class="btn btn-xs btn-success mb-0" id="geRouteDialogOk">💾 บันทึก</button>
+                </div>
             </div>
         </div>
     </div>
 </div>
+
 @endsection
 
 @section('scripts')
@@ -963,6 +1007,7 @@
     };
 
     let map = null;
+    let isEarthFullscreen = false;
     let is3DEnabled = true;
     let currentExaggeration = 2.5;
     let currentTileMode = 'hybrid';
@@ -982,6 +1027,8 @@
     let isMeasureMode = true;
 
     let measurePoints = [];
+    let measureHistory = [[]];
+    let measureHistoryIndex = 0;
     let elevationProfileData = [];
     let elevChart = null;
     let hoverMarker = null;
@@ -1017,8 +1064,10 @@
 
     let editingPipeShape = null;
     let selectedEditVertexIdx = null;
+    let movingEditVertexIdx = null;
     let editVertexMarkers = [];
     let editMidpointMarkers = [];
+    let editVertexPopup = null;
     const boundPipeClickLayers = new Set();
     let dynamicPipeSizeLayerIds = [];
     let registeredPipeLabelIcons = new Set();
@@ -1115,6 +1164,36 @@
             updateCursorMode();
         });
 
+        const handleFullscreenUiChange = () => {
+            const wrapper = document.getElementById('earthWrapper');
+            if (document.fullscreenElement === wrapper || document.webkitFullscreenElement === wrapper) {
+                isEarthFullscreen = true;
+                wrapper?.classList.add('is-fullscreen');
+                document.body.classList.add('earth-fullscreen-active');
+            }
+            setTimeout(() => { try { map?.resize(); } catch (e) {} }, 120);
+        };
+        document.addEventListener('fullscreenchange', handleFullscreenUiChange);
+        document.addEventListener('webkitfullscreenchange', handleFullscreenUiChange);
+        document.addEventListener('keydown', (e) => {
+            const tag = (e.target?.tagName || '').toLowerCase();
+            const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+            if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                if (e.shiftKey) redoMeasurePoint();
+                else undoMeasurePoint();
+                return;
+            }
+            if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+                e.preventDefault();
+                redoMeasurePoint();
+                return;
+            }
+            if (e.key !== 'Escape' || !isEarthFullscreen) return;
+            if (document.querySelector('.ge-route-dialog.show') || document.querySelector('.modal.show')) return;
+            setEarthFullscreen(false);
+        });
+
         map.on('mousemove', (e) => {
             document.getElementById('cursorLatLng').textContent =
                 `${e.lngLat.lat.toFixed(6)}, ${e.lngLat.lng.toFixed(6)}`;
@@ -1134,6 +1213,21 @@
         });
 
         map.on('click', (e) => {
+            if (editingPipeShape && movingEditVertexIdx !== null) {
+                const idx = movingEditVertexIdx;
+                movingEditVertexIdx = null;
+                measurePoints[idx] = [e.lngLat.lng, e.lngLat.lat];
+                selectedEditVertexIdx = idx;
+                renderMeasureLayers();
+                recomputeDistanceAndScheduleElev();
+                recordMeasureHistory();
+                map.getCanvas().style.cursor = '';
+                const hint = document.getElementById('measureHintText');
+                if (hint) hint.textContent = '✏️ กำลังแก้ไขแนวเส้น: ลากจุดสีเหลืองเพื่อย้าย, คลิกจุดเพื่อแสดงปุ่มลบ/ย้าย, คลิก + เพื่อแทรกจุด หรือคลิกบนแผนที่เพื่อเพิ่มจุด';
+                document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-arrows-alt text-success me-1"></i> ย้ายจุดที่ ${idx + 1} ไปตำแหน่งใหม่แล้ว`;
+                openEditVertexPopup(idx);
+                return;
+            }
             if (activeTool.mode === 'line' || editingPipeShape) {
                 addMeasurePoint([e.lngLat.lng, e.lngLat.lat]);
             } else if (activeTool.mode === 'icon') {
@@ -1284,6 +1378,189 @@
             placePopup = new maplibregl.Popup({ offset: 12 }).setLngLat(e.lngLat).setHTML(html).addTo(map);
         });
     }
+
+    function normalizePipeSizeRows(rows) {
+        return (Array.isArray(rows) ? rows : []).map(r => {
+            const key = String(r?.key ?? '').trim();
+            const dash = Array.isArray(r?.dash)
+                ? r.dash.map(Number).filter(n => !isNaN(n) && n > 0)
+                : parseDashString(r?.dash);
+            const weightRaw = parseFloat(r?.weight ?? 4);
+            return {
+                key,
+                label: String(r?.label ?? key).trim() || key,
+                weight: isNaN(weightRaw) ? 4 : Math.min(20, Math.max(1, weightRaw)),
+                dash
+            };
+        }).filter(r => r.key);
+    }
+
+    window.selectActivePipeSizeByIndex = function (idx) {
+        const row = pipeSizesConfig[idx];
+        if (!row) return;
+        activePipeSizeKey = row.key;
+        renderPipeSizeLegend();
+    };
+
+    function renderPipeSizeLegend() {
+        const wrap = document.getElementById('pipeSizeLegend');
+        const sel = document.getElementById('activePipeSizeSelect');
+        if (pipeSizesConfig.length && !pipeSizesConfig.some(s => s.key === activePipeSizeKey)) {
+            activePipeSizeKey = pipeSizesConfig[0].key;
+        }
+        if (sel) {
+            sel.innerHTML = pipeSizesConfig.map(s => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.key)} • ${escapeHtml(s.label)}</option>`).join('');
+            sel.value = activePipeSizeKey;
+        }
+        if (!wrap) return;
+        wrap.innerHTML = pipeSizesConfig.map((s, idx) => {
+            const active = s.key === activePipeSizeKey;
+            return `<button type="button" class="btn btn-xs mb-0 py-1 px-2 d-flex align-items-center justify-content-between gap-2 ${active ? 'btn-info text-white' : 'btn-outline-light text-light'}" style="font-size:11px;" onclick="selectActivePipeSizeByIndex(${idx})" title="เลือกขนาดท่อ ${escapeHtml(s.key)}">
+                <span class="text-start">${escapeHtml(s.label)}</span>
+                ${buildDashSvgPreview(s.dash, active ? '#ffffff' : '#38bdf8', 3, 64)}
+            </button>`;
+        }).join('');
+    }
+
+    function renderPipeSizeModalRows() {
+        const tbody = document.getElementById('pipeSizeModalTbody');
+        if (!tbody) return;
+        tbody.innerHTML = modalPipeSizeDraft.map((row, idx) => {
+            const dash = Array.isArray(row.dash) ? row.dash : [];
+            return `<tr>
+                <td><input type="text" class="form-control form-control-sm bg-dark text-white border-secondary" value="${escapeHtml(row.key)}" oninput="updatePipeSizeDraft(${idx},'key',this.value)"></td>
+                <td><input type="text" class="form-control form-control-sm bg-dark text-white border-secondary" value="${escapeHtml(row.label)}" oninput="updatePipeSizeDraft(${idx},'label',this.value)"></td>
+                <td><input type="number" min="1" max="20" step="0.1" class="form-control form-control-sm bg-dark text-white border-secondary" value="${escapeHtml(row.weight)}" oninput="updatePipeSizeDraft(${idx},'weight',this.value)"></td>
+                <td>
+                    <input type="text" class="form-control form-control-sm bg-dark text-white border-secondary" value="${escapeHtml(dash.join(', '))}" placeholder="เช่น 8, 2, 1.2, 2 หรือเว้นว่าง = เส้นทึบ" oninput="updatePipeSizeDraft(${idx},'dash',this.value)">
+                    <div class="d-flex gap-1 mt-1 flex-wrap">
+                        <button type="button" class="btn btn-xs btn-outline-info py-0 px-1 mb-0" onclick="applyPipeDashPreset(${idx},'long')">ยาวสลับสั้น</button>
+                        <button type="button" class="btn btn-xs btn-outline-info py-0 px-1 mb-0" onclick="applyPipeDashPreset(${idx},'short')">สั้นสลับช่องว่าง</button>
+                        <button type="button" class="btn btn-xs btn-outline-warning py-0 px-1 mb-0" onclick="applyPipeDashPreset(${idx},'solid')">ทึบ</button>
+                    </div>
+                </td>
+                <td data-pipe-preview="${idx}">${buildDashSvgPreview(dash, '#38bdf8', 3.2, 120)}</td>
+                <td><button type="button" class="btn btn-xs btn-outline-danger py-0 px-1 mb-0" onclick="removePipeSizeModalRow(${idx})">🗑️</button></td>
+            </tr>`;
+        }).join('');
+    }
+
+    window.updatePipeSizeDraft = function (idx, field, value) {
+        const row = modalPipeSizeDraft[idx];
+        if (!row) return;
+        if (field === 'weight') row.weight = parseFloat(value) || 4;
+        else if (field === 'dash') row.dash = parseDashString(value);
+        else row[field] = value;
+
+        if (field === 'dash') {
+            const cell = document.querySelector(`[data-pipe-preview="${idx}"]`);
+            if (cell) cell.innerHTML = buildDashSvgPreview(row.dash, '#38bdf8', 3.2, 120);
+        }
+    };
+
+    window.applyPipeDashPreset = function (idx, type) {
+        const row = modalPipeSizeDraft[idx];
+        if (!row) return;
+        if (type === 'long') row.dash = [10, 2, 2, 2];
+        else if (type === 'short') row.dash = [4, 2, 1, 2];
+        else row.dash = [];
+        renderPipeSizeModalRows();
+    };
+
+    window.addPipeSizeModalRow = function () {
+        modalPipeSizeDraft.push({ key: '', label: '', weight: 4, dash: [] });
+        renderPipeSizeModalRows();
+    };
+
+    window.removePipeSizeModalRow = function (idx) {
+        modalPipeSizeDraft.splice(idx, 1);
+        renderPipeSizeModalRows();
+    };
+
+    window.resetPipeSizesToDefault = function () {
+        modalPipeSizeDraft = DEFAULT_PIPE_SIZES.map(s => ({ key: s.key, label: s.label, weight: s.weight, dash: [...s.dash] }));
+        renderPipeSizeModalRows();
+    };
+
+    function showPipeSizeConfigModalEl() {
+        const el = document.getElementById('pipeSizeConfigModal');
+        if (!el) return;
+        if (window.bootstrap?.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(el).show();
+        } else {
+            el.classList.add('show');
+            el.style.display = 'block';
+            el.removeAttribute('aria-hidden');
+        }
+    }
+
+    function hidePipeSizeConfigModalEl() {
+        const el = document.getElementById('pipeSizeConfigModal');
+        if (!el) return;
+        if (window.bootstrap?.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(el).hide();
+        } else {
+            el.classList.remove('show');
+            el.style.display = 'none';
+            el.setAttribute('aria-hidden', 'true');
+        }
+    }
+
+    window.openPipeSizeConfigModal = function () {
+        modalPipeSizeDraft = pipeSizesConfig.map(s => ({ key: s.key, label: s.label, weight: s.weight, dash: [...s.dash] }));
+        const msg = document.getElementById('pipeSizeConfigMsg');
+        if (msg) msg.textContent = '';
+        renderPipeSizeModalRows();
+        showPipeSizeConfigModalEl();
+    };
+
+    window.savePipeSizesConfigToDB = async function () {
+        const msg = document.getElementById('pipeSizeConfigMsg');
+        const normalized = normalizePipeSizeRows(modalPipeSizeDraft);
+        if (!normalized.length) {
+            if (msg) msg.textContent = 'กรุณามีขนาดท่ออย่างน้อย 1 รายการ';
+            return;
+        }
+        const keys = normalized.map(r => r.key);
+        if (new Set(keys).size !== keys.length) {
+            if (msg) msg.textContent = 'ขนาดท่อ (key) ต้องไม่ซ้ำกัน';
+            return;
+        }
+
+        const wasFullscreen = captureEarthFullscreen();
+        const btn = document.getElementById('btnSavePipeSizesConfig');
+        if (btn) btn.disabled = true;
+        if (msg) msg.textContent = 'กำลังบันทึก...';
+
+        try {
+            const res = await fetch(`${API_BASE}/config`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF_TOKEN, 'Accept': 'application/json' },
+                body: JSON.stringify({ extra: { pipe_sizes: normalized } })
+            });
+            const json = await res.json();
+            if (!res.ok || !json.ok) throw new Error(json.message || 'บันทึกการตั้งค่าไม่สำเร็จ');
+
+            pipeSizesConfig = normalized;
+            if (!pipeSizesConfig.some(s => s.key === activePipeSizeKey)) {
+                activePipeSizeKey = pipeSizesConfig[0].key;
+            }
+            renderPipeSizeLegend();
+            syncPipeDashLayers();
+            if (editingPipeShape) {
+                populateEditPipeSizeOptions(document.getElementById('editPipeSizeSelect')?.value || '');
+            }
+            hidePipeSizeConfigModalEl();
+            await restoreEarthFullscreen(wasFullscreen);
+            document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-check-circle text-success me-1"></i> บันทึกการตั้งค่าขนาดท่อ/เส้นประ (${normalized.length} ขนาด) เรียบร้อยแล้ว`;
+        } catch (err) {
+            console.error(err);
+            if (msg) msg.textContent = 'บันทึกไม่สำเร็จ: ' + err.message;
+            await restoreEarthFullscreen(wasFullscreen);
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    };
 
     function getPipeSizeConfigByKey(key) {
         if (!key) return null;
@@ -1459,6 +1736,41 @@
         return [b, a];
     }
 
+    function refreshPipeSourceData() {
+        if (!map || !map.getSource('db-pipes')) return;
+        map.getSource('db-pipes').setData({
+            type: 'FeatureCollection',
+            features: dbPipes.map(p => {
+                if (editingPipeShape && p.src === 'gis' && Number(p.id) === Number(editingPipeShape.id)) {
+                    return null;
+                }
+                const raw = Array.isArray(p.coordinates) ? p.coordinates : [];
+                const coords = raw.map(toLngLat).filter(Boolean);
+                if (coords.length < 2) return null;
+                const lvl = p.level || p.meta?.level || 'main';
+                const defaultColor = CURRENT_MODULE === 'water'
+                    ? (lvl === 'raw' ? '#b45309' : (lvl === 'main' ? '#2563eb' : '#06b6d4'))
+                    : (CURRENT_MODULE === 'elec' ? '#eab308' : (CURRENT_MODULE === 'road' ? '#94a3b8' : '#8b5cf6'));
+                const color = p.color || p.properties?.color || defaultColor;
+                const weight = parseFloat(p.weight || p.properties?.weight || 4);
+                const typeLbl = p.meta?.line_type_label || p.meta?.pipe_type_label || MODULE_BADGE;
+                return {
+                    type: 'Feature',
+                    geometry: { type: 'LineString', coordinates: coords },
+                    properties: {
+                        src: p.src,
+                        db_id: p.id || null,
+                        title: `${p.label || p.name || p.pipe_code || 'แนวเส้น'}`,
+                        subtitle: `${typeLbl} ${(p.size_mm || p.meta?.size) ? '• ขนาด ' + (p.size_mm || p.meta?.size) : ''} ${p.meta?.length_m ? '• ยาว ' + p.meta.length_m + ' ม.' : ''}`,
+                        pipe_color: color,
+                        pipe_weight: isNaN(weight) ? 4 : weight,
+                        pipe_size_key: p.properties?.pipe_size_key || p.meta?.pipe_size_key || ''
+                    }
+                };
+            }).filter(Boolean)
+        });
+    }
+
     async function loadSmartUtilityData() {
         const statusEl = document.getElementById('dbSyncStatus');
         try {
@@ -1500,33 +1812,17 @@
                 }))
             });
 
-            map.getSource('db-pipes').setData({
-                type: 'FeatureCollection',
-                features: dbPipes.map(p => {
-                    const raw = Array.isArray(p.coordinates) ? p.coordinates : [];
-                    const coords = raw.map(toLngLat).filter(Boolean);
-                    if (coords.length < 2) return null;
-                    const lvl = p.level || p.meta?.level || 'main';
-                    const defaultColor = CURRENT_MODULE === 'water'
-                        ? (lvl === 'raw' ? '#b45309' : (lvl === 'main' ? '#2563eb' : '#06b6d4'))
-                        : (CURRENT_MODULE === 'elec' ? '#eab308' : (CURRENT_MODULE === 'road' ? '#94a3b8' : '#8b5cf6'));
-                    const color = p.color || p.properties?.color || defaultColor;
-                    const weight = parseFloat(p.weight || p.properties?.weight || 4);
-                    const typeLbl = p.meta?.line_type_label || p.meta?.pipe_type_label || MODULE_BADGE;
-                    return {
-                        type: 'Feature',
-                        geometry: { type: 'LineString', coordinates: coords },
-                        properties: {
-                            src: p.src,
-                            db_id: p.id || null,
-                            title: `${p.label || p.name || p.pipe_code || 'แนวเส้น'}`,
-                            subtitle: `${typeLbl} ${(p.size_mm || p.meta?.size) ? '• ขนาด ' + (p.size_mm || p.meta?.size) : ''} ${p.meta?.length_m ? '• ยาว ' + p.meta.length_m + ' ม.' : ''}`,
-                            pipe_color: color,
-                            pipe_weight: isNaN(weight) ? 4 : weight
-                        }
-                    };
-                }).filter(Boolean)
-            });
+            refreshPipeSourceData();
+
+            if (CURRENT_MODULE === 'water') {
+                const savedPipeSizes = data.config?.extra?.pipe_sizes;
+                if (Array.isArray(savedPipeSizes) && savedPipeSizes.length) {
+                    const normalizedSizes = normalizePipeSizeRows(savedPipeSizes);
+                    if (normalizedSizes.length) pipeSizesConfig = normalizedSizes;
+                }
+                renderPipeSizeLegend();
+                if (map.getSource('db-pipes')) syncPipeDashLayers();
+            }
 
             renderPlacedItemMarkers();
 
@@ -1564,23 +1860,78 @@
         }
     }
 
+    // ==================== Undo / Redo History ====================
+    function snapshotMeasurePoints(points = measurePoints) {
+        return (points || []).map(p => [Number(p[0]), Number(p[1])]);
+    }
+
+    function sameMeasurePoints(a, b) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i++) {
+            if (Math.abs(Number(a[i][0]) - Number(b[i][0])) > 1e-9) return false;
+            if (Math.abs(Number(a[i][1]) - Number(b[i][1])) > 1e-9) return false;
+        }
+        return true;
+    }
+
+    function updateMeasureHistoryButtons() {
+        const undoBtn = document.getElementById('btnMeasureUndo');
+        const redoBtn = document.getElementById('btnMeasureRedo');
+        if (undoBtn) undoBtn.disabled = measureHistoryIndex <= 0;
+        if (redoBtn) redoBtn.disabled = measureHistoryIndex >= measureHistory.length - 1;
+    }
+
+    function resetMeasureHistory(points = measurePoints) {
+        measureHistory = [snapshotMeasurePoints(points)];
+        measureHistoryIndex = 0;
+        updateMeasureHistoryButtons();
+    }
+
+    function recordMeasureHistory() {
+        const snap = snapshotMeasurePoints();
+        const current = measureHistory[measureHistoryIndex] || [];
+        if (sameMeasurePoints(current, snap)) return;
+        measureHistory = measureHistory.slice(0, measureHistoryIndex + 1);
+        measureHistory.push(snap);
+        measureHistoryIndex = measureHistory.length - 1;
+        updateMeasureHistoryButtons();
+    }
+
+    function applyMeasureHistoryIndex(newIndex) {
+        if (newIndex < 0 || newIndex >= measureHistory.length) return;
+        measureHistoryIndex = newIndex;
+        measurePoints = snapshotMeasurePoints(measureHistory[measureHistoryIndex]);
+        selectedEditVertexIdx = null;
+        movingEditVertexIdx = null;
+        closeEditVertexPopup();
+        renderMeasureLayers();
+        recomputeDistanceAndScheduleElev();
+        if (editingPipeShape) syncEditSaveButtonState();
+        updateMeasurePreview();
+        updateMeasureHistoryButtons();
+    }
+
     // ==================== Measure & Pre-Click Preview Logic ====================
     function addMeasurePoint(lngLat) {
         measurePoints.push(lngLat);
         renderMeasureLayers();
         recomputeDistanceAndScheduleElev();
         updateMeasurePreview();
+        recordMeasureHistory();
     }
 
     function undoMeasurePoint() {
-        if (measurePoints.length === 0) return;
-        measurePoints.pop();
-        renderMeasureLayers();
-        recomputeDistanceAndScheduleElev();
-        updateMeasurePreview();
+        if (measureHistoryIndex <= 0) return;
+        applyMeasureHistoryIndex(measureHistoryIndex - 1);
     }
 
-    function clearMeasurePoints() {
+    function redoMeasurePoint() {
+        if (measureHistoryIndex >= measureHistory.length - 1) return;
+        applyMeasureHistoryIndex(measureHistoryIndex + 1);
+    }
+
+    function clearMeasurePoints(recordHistory = false) {
+        const beforeSnapshot = recordHistory ? snapshotMeasurePoints() : null;
         measurePoints = [];
         elevationProfileData = [];
         renderMeasureLayers();
@@ -1595,12 +1946,350 @@
         document.getElementById('statElevDiff').textContent = '-';
         document.getElementById('elevStatusBadge').textContent = 'พร้อมวัด';
         document.getElementById('pipeEngineeringHint').textContent = '📍 คลิกอย่างน้อย 2 จุดเพื่อวัดระยะทางและวิเคราะห์ความลาดชันภูมิประเทศ';
-        document.getElementById('btnSaveMeasuredPipe').disabled = true;
+        document.getElementById('btnSaveMeasuredPipe').disabled = false;
         document.getElementById('btnExportKml').disabled = true;
         updateElevationChart([]);
+
+        if (recordHistory) {
+            measureHistory = [beforeSnapshot, []];
+            measureHistoryIndex = 1;
+            updateMeasureHistoryButtons();
+        } else {
+            resetMeasureHistory([]);
+        }
     }
 
-    function renderMeasureLayers() {
+    // ==================== Saved Route (Pipe/Line) Edit Mode ====================
+    function getPaletteLineButton(kindOrLevel) {
+        const buttons = Array.from(document.querySelectorAll('#gePaletteBar .ge-pal-btn[data-tool="line"]'));
+        if (!buttons.length) return null;
+        return buttons.find(b => b.dataset.kind === kindOrLevel)
+            || buttons.find(b => b.dataset.level === kindOrLevel)
+            || null;
+    }
+
+    function populateEditPipeSizeOptions(selectedKey) {
+        const sel = document.getElementById('editPipeSizeSelect');
+        if (!sel) return;
+        sel.innerHTML = '<option value="">-- ไม่ระบุขนาด --</option>'
+            + pipeSizesConfig.map(s => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.label)}</option>`).join('');
+        sel.value = pipeSizesConfig.some(s => s.key === selectedKey) ? selectedKey : '';
+    }
+
+    function removeEditVertexMarkers() {
+        editVertexMarkers.forEach(m => m.remove());
+        editVertexMarkers = [];
+        editMidpointMarkers.forEach(m => m.remove());
+        editMidpointMarkers = [];
+    }
+
+    function updateSelectedVertexBox() {
+        const box = document.getElementById('selectedVertexBox');
+        if (!box) return;
+        if (!editingPipeShape) {
+            box.innerHTML = '<span>คลิกจุดสีเหลืองเพื่อแสดงปุ่มลบ/ย้ายที่จุดนั้น หรือลากจุดเพื่อย้าย หรือกด + เพื่อแทรกจุด</span>';
+            return;
+        }
+        if (selectedEditVertexIdx === null || !measurePoints[selectedEditVertexIdx]) {
+            box.innerHTML = `<span>จุดทั้งหมด ${measurePoints.length} จุด — คลิกจุดสีเหลืองเพื่อแสดงปุ่มลบ/ย้ายที่จุดนั้น หรือลากจุดเพื่อย้าย หรือกด + เพื่อแทรกจุด</span>`;
+            return;
+        }
+        const pt = measurePoints[selectedEditVertexIdx];
+        box.innerHTML = `<span>จุดที่ ${selectedEditVertexIdx + 1}: ${pt[1].toFixed(6)}, ${pt[0].toFixed(6)} <span class="text-info">(ใช้ปุ่มลบ/ย้ายที่จุดนั้น)</span></span>`;
+    }
+
+    function closeEditVertexPopup() {
+        if (editVertexPopup) {
+            editVertexPopup.remove();
+            editVertexPopup = null;
+        }
+    }
+
+    function openEditVertexPopup(idx) {
+        closeEditVertexPopup();
+        if (!map || !editingPipeShape) return;
+        const pt = measurePoints[idx];
+        if (!pt) return;
+        const html = `
+            <div style="display:flex;gap:6px;white-space:nowrap;">
+                <button type="button" onclick="event.stopPropagation(); startMoveSelectedEditVertex()" style="padding:4px 8px;border:0;border-radius:6px;background:#f59e0b;color:#111;font-weight:700;font-size:12px;cursor:pointer;">✋ ย้ายจุดนี้</button>
+                <button type="button" onclick="event.stopPropagation(); deleteSelectedEditVertex()" style="padding:4px 8px;border:0;border-radius:6px;background:#ef4444;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">🗑️ ลบจุดนี้</button>
+            </div>
+        `;
+        editVertexPopup = new maplibregl.Popup({
+            closeButton: false,
+            closeOnClick: false,
+            offset: 22,
+            className: 'ge-vertex-popup'
+        }).setLngLat(pt).setHTML(html).addTo(map);
+    }
+
+    function renderEditVertexMarkers() {
+        closeEditVertexPopup();
+        removeEditVertexMarkers();
+        if (!map || !editingPipeShape) {
+            updateSelectedVertexBox();
+            return;
+        }
+
+        measurePoints.forEach((pt, idx) => {
+            const el = document.createElement('div');
+            el.className = 'ge-edit-vertex' + (selectedEditVertexIdx === idx ? ' is-selected' : '');
+            el.textContent = String(idx + 1);
+            el.title = `จุดที่ ${idx + 1}: ${pt[1].toFixed(6)}, ${pt[0].toFixed(6)} (ลากเพื่อย้าย)`;
+            const marker = new maplibregl.Marker({ element: el, draggable: true, anchor: 'center' })
+                .setLngLat(pt)
+                .addTo(map);
+
+            marker.on('dragstart', () => {
+                closeEditVertexPopup();
+                movingEditVertexIdx = null;
+            });
+            marker.on('drag', () => {
+                const pos = marker.getLngLat();
+                measurePoints[idx] = [pos.lng, pos.lat];
+                renderMeasureLayers(true);
+            });
+            marker.on('dragend', () => {
+                const pos = marker.getLngLat();
+                measurePoints[idx] = [pos.lng, pos.lat];
+                renderMeasureLayers(true);
+                recomputeDistanceAndScheduleElev();
+                recordMeasureHistory();
+                selectedEditVertexIdx = idx;
+                renderEditVertexMarkers();
+                openEditVertexPopup(idx);
+            });
+            el.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                movingEditVertexIdx = null;
+                selectedEditVertexIdx = idx;
+                renderEditVertexMarkers();
+                openEditVertexPopup(idx);
+            });
+            editVertexMarkers.push(marker);
+        });
+
+        for (let i = 0; i < measurePoints.length - 1; i++) {
+            const mid = [
+                (measurePoints[i][0] + measurePoints[i + 1][0]) / 2,
+                (measurePoints[i][1] + measurePoints[i + 1][1]) / 2
+            ];
+            const el = document.createElement('div');
+            el.className = 'ge-edit-midpoint';
+            el.textContent = '+';
+            el.title = 'แทรกจุดใหม่ตรงนี้';
+            const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+                .setLngLat(mid)
+                .addTo(map);
+            el.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                movingEditVertexIdx = null;
+                measurePoints.splice(i + 1, 0, mid);
+                selectedEditVertexIdx = i + 1;
+                renderMeasureLayers();
+                recomputeDistanceAndScheduleElev();
+                recordMeasureHistory();
+                openEditVertexPopup(i + 1);
+            });
+            editMidpointMarkers.push(marker);
+        }
+
+        updateSelectedVertexBox();
+    }
+
+    function syncEditSaveButtonState() {
+        const btn = document.getElementById('btnSaveMeasuredPipe');
+        if (!btn) return;
+        btn.disabled = false;
+        btn.innerHTML = editingPipeShape
+            ? '<i class="fas fa-save me-1"></i> บันทึกการแก้ไขเส้น'
+            : '<i class="fas fa-save me-1"></i> บันทึกแนวเส้นลงระบบ';
+    }
+
+    window.deleteSelectedEditVertex = function () {
+        if (!editingPipeShape || selectedEditVertexIdx === null) return;
+        const deletedIdx = selectedEditVertexIdx;
+        closeEditVertexPopup();
+        movingEditVertexIdx = null;
+        measurePoints.splice(deletedIdx, 1);
+        selectedEditVertexIdx = null;
+        renderMeasureLayers();
+        recomputeDistanceAndScheduleElev();
+        syncEditSaveButtonState();
+        recordMeasureHistory();
+        document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-trash text-warning me-1"></i> ลบจุดที่ ${deletedIdx + 1} แล้ว (เหลือ ${measurePoints.length} จุด)`;
+    };
+
+    window.startMoveSelectedEditVertex = function () {
+        if (!editingPipeShape || selectedEditVertexIdx === null) return;
+        movingEditVertexIdx = selectedEditVertexIdx;
+        closeEditVertexPopup();
+        const hint = document.getElementById('measureHintText');
+        if (hint) hint.textContent = `✋ โหมดย้ายจุดที่ ${movingEditVertexIdx + 1}: คลิกตำแหน่งใหม่บนแผนที่`;
+        document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-arrows-alt text-warning me-1"></i> โหมดย้ายจุดที่ ${movingEditVertexIdx + 1}: คลิกตำแหน่งใหม่บนแผนที่`;
+        try { map.getCanvas().style.cursor = 'crosshair'; } catch (e) {}
+    };
+
+    window.startEditPipeShape = function (shapeId) {
+        const pipe = dbPipes.find(p => p.src === 'gis' && Number(p.id) === Number(shapeId));
+        if (!pipe) {
+            document.getElementById('dbSyncStatus').innerHTML = '<i class="fas fa-exclamation-triangle text-warning me-1"></i> ไม่พบข้อมูลแนวเส้นในระบบ';
+            return;
+        }
+        if (editingPipeShape) clearEditModeUI(false);
+
+        const coords = (Array.isArray(pipe.coordinates) ? pipe.coordinates : []).map(toLngLat).filter(Boolean);
+        if (coords.length < 2) {
+            document.getElementById('dbSyncStatus').innerHTML = '<i class="fas fa-exclamation-triangle text-warning me-1"></i> แนวเส้นนี้มีจุดน้อยกว่า 2 จุด';
+            return;
+        }
+
+        if (placePopup) { placePopup.remove(); placePopup = null; }
+        document.querySelectorAll('.maplibregl-popup').forEach(p => p.remove());
+
+        const matchedBtn = getPaletteLineButton(pipe.kind)
+            || getPaletteLineButton(pipe.meta?.level)
+            || document.querySelector('#gePaletteBar .ge-pal-btn[data-tool="line"]');
+
+        const kindSelect = document.getElementById('editPipeKindSelect');
+        if (kindSelect && matchedBtn) kindSelect.value = matchedBtn.dataset.kind || '';
+        const nameInput = document.getElementById('editPipeNameInput');
+        if (nameInput) nameInput.value = pipe.label || pipe.name || pipe.pipe_code || '';
+        populateEditPipeSizeOptions(pipe.meta?.pipe_size_key || pipe.properties?.pipe_size_key || '');
+
+        editingPipeShape = {
+            id: pipe.id,
+            kind: pipe.kind || matchedBtn?.dataset.kind || '',
+            name: pipe.label || pipe.name || pipe.pipe_code || 'แนวเส้น',
+            color: pipe.color || pipe.properties?.color || null,
+            weight: parseFloat(pipe.weight || pipe.properties?.weight || 4) || 4,
+            level: pipe.meta?.level || pipe.kind || 'main',
+            line_label: pipe.meta?.line_type_label || pipe.meta?.pipe_type_label || null,
+            meta: Object.assign({}, pipe.meta || {})
+        };
+        measurePoints = coords.map(pt => [pt[0], pt[1]]);
+        resetMeasureHistory(measurePoints);
+        selectedEditVertexIdx = null;
+        movingEditVertexIdx = null;
+        closeEditVertexPopup();
+        refreshPipeSourceData();
+
+        document.getElementById('geMeasurePanel')?.classList.add('show');
+        document.getElementById('pipeEditBanner')?.classList.remove('d-none');
+        const btn = document.getElementById('btnSaveMeasuredPipe');
+        if (btn) btn.innerHTML = '<i class="fas fa-save me-1"></i> บันทึกการแก้ไขเส้น';
+        renderMeasureLayers();
+        recomputeDistanceAndScheduleElev();
+        syncEditSaveButtonState();
+        const hint = document.getElementById('measureHintText');
+        if (hint) hint.textContent = '✏️ กำลังแก้ไขแนวเส้น: คลิกจุดเพื่อแสดงปุ่มลบ/ย้ายที่จุดนั้น, ลากจุดเพื่อย้าย, คลิก + เพื่อแทรกจุด หรือคลิกบนแผนที่เพื่อเพิ่มจุด';
+        document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-pen text-warning me-1"></i> กำลังแก้ไข "${escapeHtml(pipe.label || pipe.name || 'แนวเส้น')}" (${coords.length} จุด)`;
+    };
+
+    function clearEditModeUI(resetMeasure = true) {
+        editingPipeShape = null;
+        selectedEditVertexIdx = null;
+        movingEditVertexIdx = null;
+        closeEditVertexPopup();
+        removeEditVertexMarkers();
+        document.getElementById('pipeEditBanner')?.classList.add('d-none');
+        const btn = document.getElementById('btnSaveMeasuredPipe');
+        if (btn) btn.innerHTML = '<i class="fas fa-save me-1"></i> บันทึกแนวเส้นลงระบบ';
+        updateSelectedVertexBox();
+        refreshPipeSourceData();
+        if (resetMeasure) clearMeasurePoints();
+        updateCursorMode();
+        syncEditSaveButtonState();
+    }
+
+    window.cancelEditPipeShape = function () {
+        clearEditModeUI(true);
+    };
+
+    function askRouteName(defaultValue) {
+        return new Promise(resolve => {
+            const dlg = document.getElementById('geRouteNameDialog');
+            const input = document.getElementById('geRouteNameInput');
+            const okBtn = document.getElementById('geRouteDialogOk');
+            const cancelBtn = document.getElementById('geRouteDialogCancel');
+            if (!dlg || !input || !okBtn || !cancelBtn) {
+                resolve(defaultValue);
+                return;
+            }
+            input.value = defaultValue;
+            dlg.classList.add('show');
+            dlg.setAttribute('aria-hidden', 'false');
+
+            const cleanup = (val) => {
+                dlg.classList.remove('show');
+                dlg.setAttribute('aria-hidden', 'true');
+                okBtn.onclick = null;
+                cancelBtn.onclick = null;
+                input.onkeydown = null;
+                resolve(val);
+            };
+            okBtn.onclick = () => {
+                const val = input.value.trim();
+                if (!val) return;
+                cleanup(val);
+            };
+            cancelBtn.onclick = () => cleanup(null);
+            input.onkeydown = (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); okBtn.click(); }
+                if (e.key === 'Escape') { e.preventDefault(); cleanup(null); }
+            };
+            setTimeout(() => { input.focus(); input.select(); }, 30);
+        });
+    }
+
+    function setEarthFullscreen(on) {
+        const wrapper = document.getElementById('earthWrapper');
+        if (!wrapper) return;
+        isEarthFullscreen = !!on;
+        wrapper.classList.toggle('is-fullscreen', isEarthFullscreen);
+        document.body.classList.toggle('earth-fullscreen-active', isEarthFullscreen);
+        const btn = document.getElementById('btnGeFullscreen');
+        if (btn) btn.innerHTML = isEarthFullscreen ? '⛶ ย่อจอ' : '⛶ เต็มจอ';
+
+        if (isEarthFullscreen) {
+            try {
+                if (!document.fullscreenElement && wrapper.requestFullscreen) {
+                    const p = wrapper.requestFullscreen();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                }
+            } catch (err) {}
+        } else if (document.fullscreenElement === wrapper) {
+            try { document.exitFullscreen?.(); } catch (err) {}
+        }
+        setTimeout(() => { try { map?.resize(); } catch (err) {} }, 150);
+    }
+
+    function captureEarthFullscreen() {
+        const wrapper = document.getElementById('earthWrapper');
+        return isEarthFullscreen
+            || !!wrapper?.classList.contains('is-fullscreen')
+            || !!(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    async function restoreEarthFullscreen(wasFullscreen) {
+        if (!wasFullscreen) return;
+        const wrapper = document.getElementById('earthWrapper');
+        if (!wrapper) return;
+        if (!wrapper.classList.contains('is-fullscreen')) {
+            isEarthFullscreen = true;
+            wrapper.classList.add('is-fullscreen');
+            document.body.classList.add('earth-fullscreen-active');
+            const btn = document.getElementById('btnGeFullscreen');
+            if (btn) btn.innerHTML = '⛶ ย่อจอ';
+        }
+        if (!document.fullscreenElement && wrapper.requestFullscreen) {
+            try { await wrapper.requestFullscreen(); } catch (err) {}
+        }
+        setTimeout(() => { try { map?.resize(); } catch (err) {} }, 150);
+    }
+
+    function renderMeasureLayers(skipEditHandles = false) {
         if (!map || !map.getSource('measure-points')) return;
 
         map.getSource('measure-points').setData({
@@ -1620,6 +2309,10 @@
             type: 'FeatureCollection',
             features: lineFeatures
         });
+
+        if (editingPipeShape && !skipEditHandles) {
+            renderEditVertexMarkers();
+        }
     }
 
     function clearMeasurePreview() {
@@ -1736,7 +2429,7 @@
         document.getElementById('statTotalLength').textContent = formatLength(totalDist);
 
         const canExport = measurePoints.length >= 2;
-        document.getElementById('btnSaveMeasuredPipe').disabled = !canExport;
+        document.getElementById('btnSaveMeasuredPipe').disabled = false;
         document.getElementById('btnExportKml').disabled = !canExport;
 
         if (!canExport) {
@@ -1946,7 +2639,8 @@
                         <div class="text-xs text-muted mb-1">ประเภท: <b>${escapeHtml(meta.label)}</b> • รหัส: <b>${escapeHtml(it.item_code)}</b></div>
                         <div class="text-xs text-muted mb-1">พิกัด: ${Number(it.lat).toFixed(6)}, ${Number(it.lng).toFixed(6)}</div>
                         ${it.note ? `<div class="text-xs text-dark bg-light p-1 rounded mb-2">${escapeHtml(it.note)}</div>` : ''}
-                        <div class="d-flex gap-1 mt-2">
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-xs btn-primary flex-fill mb-0" onclick="openEditIconPopup(${it.id})">✏️ แก้ไขข้อมูล</button>
                             <button type="button" class="btn btn-xs btn-outline-warning flex-fill mb-0" onclick="enableMoveIconMarker(${it.id})">✋ ย้ายตำแหน่ง</button>
                             <button type="button" class="btn btn-xs btn-outline-danger mb-0" onclick="deleteItemPointFromDB(${it.id})">🗑️ ลบ</button>
                         </div>
@@ -1968,6 +2662,89 @@
         found.setDraggable(true);
         found.getElement().classList.add('is-dragging');
         document.getElementById('measureHintText').textContent = '✋ ลากไอคอนที่กระพริบไปยังตำแหน่งใหม่แล้วปล่อยเมาส์ เพื่อบันทึกพิกัดอัตโนมัติ';
+    };
+
+    window.openEditIconPopup = function (itemId) {
+        const it = dbItems.find(i => Number(i.id) === Number(itemId));
+        if (!it) return;
+        const meta = MODULE_ICON_META[it.item_type] || MODULE_ICON_META[CURRENT_MODULE] || MODULE_ICON_META.water;
+        const formId = `editItemForm_${it.id}`;
+        const typeOptions = Object.entries(MODULE_ICON_META)
+            .map(([key, m]) => `<option value="${escapeHtml(key)}" ${key === it.item_type ? 'selected' : ''}>${m.emoji} ${escapeHtml(m.label)}</option>`)
+            .join('');
+        const html = `
+            <div style="min-width:255px;">
+                <div class="fw-bold text-dark mb-2">${meta.emoji} แก้ไขข้อมูลหมุด</div>
+                <div class="mb-1">
+                    <label class="text-xxs text-muted mb-0">รหัสจุด</label>
+                    <input type="text" id="${formId}_code" class="form-control form-control-sm" value="${escapeHtml(it.item_code || '')}">
+                </div>
+                <div class="mb-1">
+                    <label class="text-xxs text-muted mb-0">ชื่อจุด / รายละเอียด</label>
+                    <input type="text" id="${formId}_name" class="form-control form-control-sm" value="${escapeHtml(it.name || '')}">
+                </div>
+                <div class="mb-1">
+                    <label class="text-xxs text-muted mb-0">ประเภทหมุด</label>
+                    <select id="${formId}_type" class="form-control form-control-sm">${typeOptions}</select>
+                </div>
+                <div class="mb-1">
+                    <label class="text-xxs text-muted mb-0">หมายเหตุ</label>
+                    <input type="text" id="${formId}_note" class="form-control form-control-sm" value="${escapeHtml(it.note || '')}">
+                </div>
+                <div class="row g-1 mb-2">
+                    <div class="col-6">
+                        <label class="text-xxs text-muted mb-0">ละติจูด (Lat)</label>
+                        <input type="number" step="0.000001" id="${formId}_lat" class="form-control form-control-sm" value="${Number(it.lat).toFixed(6)}">
+                    </div>
+                    <div class="col-6">
+                        <label class="text-xxs text-muted mb-0">ลองจิจูด (Lng)</label>
+                        <input type="number" step="0.000001" id="${formId}_lng" class="form-control form-control-sm" value="${Number(it.lng).toFixed(6)}">
+                    </div>
+                </div>
+                <div class="d-flex gap-1">
+                    <button type="button" class="btn btn-xs btn-success flex-fill mb-0" onclick="submitEditIconForm('${formId}', ${it.id})">💾 บันทึกการแก้ไข</button>
+                    <button type="button" class="btn btn-xs btn-outline-secondary mb-0" onclick="placePopup && placePopup.remove()">ยกเลิก</button>
+                </div>
+            </div>
+        `;
+        if (placePopup) placePopup.remove();
+        placePopup = new maplibregl.Popup({ closeOnClick: false, offset: 18 })
+            .setLngLat([parseFloat(it.lng), parseFloat(it.lat)])
+            .setHTML(html)
+            .addTo(map);
+    };
+
+    window.submitEditIconForm = async function (formId, itemId) {
+        const original = dbItems.find(i => Number(i.id) === Number(itemId));
+        const code = document.getElementById(`${formId}_code`)?.value?.trim();
+        const name = document.getElementById(`${formId}_name`)?.value?.trim();
+        const itemType = document.getElementById(`${formId}_type`)?.value;
+        const note = document.getElementById(`${formId}_note`)?.value?.trim();
+        const lat = parseFloat(document.getElementById(`${formId}_lat`)?.value);
+        const lng = parseFloat(document.getElementById(`${formId}_lng`)?.value);
+        if (!code) {
+            document.getElementById('dbSyncStatus').innerHTML = '<i class="fas fa-exclamation-triangle text-warning me-1"></i> กรุณาระบุรหัสจุด';
+            return;
+        }
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+            document.getElementById('dbSyncStatus').innerHTML = '<i class="fas fa-exclamation-triangle text-warning me-1"></i> พิกัดไม่ถูกต้อง';
+            return;
+        }
+        const payload = {
+            id: itemId,
+            module: CURRENT_MODULE,
+            item_code: code,
+            name: name || code,
+            item_type: itemType || original?.item_type || CURRENT_MODULE,
+            lat: Number(lat.toFixed(6)),
+            lng: Number(lng.toFixed(6)),
+            note: note || null
+        };
+        ['category', 'village', 'status', 'condition', 'year_be', 'area_sqm', 'value_baht', 'owner'].forEach(k => {
+            if (original && original[k] !== undefined && original[k] !== null) payload[k] = original[k];
+        });
+        if (original && Array.isArray(original.meta)) payload.meta = original.meta;
+        await saveItemPointToDB(payload, false);
     };
 
     function openIconPlacePopup(lngLat) {
@@ -2007,7 +2784,7 @@
         const name = document.getElementById(`${formId}_name`)?.value?.trim();
         const note = document.getElementById(`${formId}_note`)?.value?.trim();
         if (!code) {
-            alert('กรุณาระบุรหัสจุด');
+            document.getElementById('dbSyncStatus').innerHTML = '<i class="fas fa-exclamation-triangle text-warning me-1"></i> กรุณาระบุรหัสจุด';
             return;
         }
         await saveItemPointToDB({
@@ -2023,6 +2800,7 @@
     };
 
     async function saveItemPointToDB(payload, silent = false) {
+        const wasFullscreen = captureEarthFullscreen();
         try {
             const res = await fetch(`${API_BASE}/item`, {
                 method: 'POST',
@@ -2033,12 +2811,14 @@
             if (!res.ok || !json.ok) throw new Error(json.message || 'บันทึกจุดไม่สำเร็จ');
             if (placePopup) placePopup.remove();
             await loadSmartUtilityData();
+            await restoreEarthFullscreen(wasFullscreen);
             if (!silent) {
                 document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-check-circle text-success me-1"></i> บันทึกจุด "${escapeHtml(payload.name)}" สำเร็จ`;
             }
         } catch (err) {
             console.error(err);
-            alert('บันทึกจุดไม่สำเร็จ: ' + err.message);
+            await restoreEarthFullscreen(wasFullscreen);
+            document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-exclamation-triangle text-warning me-1"></i> บันทึกจุดไม่สำเร็จ: ${escapeHtml(err.message)}`;
         }
     }
 
@@ -2119,6 +2899,11 @@
     }
 
     function selectPaletteTool(btnEl) {
+        if (editingPipeShape) clearEditModeUI(true);
+        if (btnEl.dataset.tool === 'config_pipe_size') {
+            openPipeSizeConfigModal();
+            return;
+        }
         document.querySelectorAll('#gePaletteBar .ge-pal-btn').forEach(b => b.classList.remove('active'));
         btnEl.classList.add('active');
 
@@ -2169,6 +2954,15 @@
             btn.addEventListener('click', () => selectPaletteTool(btn));
         });
 
+        document.getElementById('activePipeSizeSelect')?.addEventListener('change', (e) => {
+            activePipeSizeKey = e.target.value || activePipeSizeKey;
+            renderPipeSizeLegend();
+            const statusEl = document.getElementById('dbSyncStatus');
+            if (statusEl && activePipeSizeKey) {
+                statusEl.innerHTML = `<i class="fas fa-ruler-horizontal text-info me-1"></i> ขนาดท่อที่เลือก: <b>${escapeHtml(activePipeSizeKey)}</b>`;
+            }
+        });
+
         document.getElementById('btnToggleMeasure').addEventListener('click', () => {
             if (activeTool.mode === 'line') {
                 const selBtn = document.querySelector('#gePaletteBar .ge-pal-btn[data-tool="select"]');
@@ -2185,7 +2979,9 @@
         });
 
         document.getElementById('btnMeasureUndo').addEventListener('click', undoMeasurePoint);
-        document.getElementById('btnMeasureClear').addEventListener('click', clearMeasurePoints);
+        document.getElementById('btnMeasureRedo')?.addEventListener('click', redoMeasurePoint);
+        document.getElementById('btnMeasureClear').addEventListener('click', () => clearMeasurePoints(true));
+        updateMeasureHistoryButtons();
 
         document.getElementById('btnToggle3D').addEventListener('click', () => {
             is3DEnabled = !is3DEnabled;
@@ -2254,9 +3050,7 @@
         });
 
         document.getElementById('btnGeFullscreen').addEventListener('click', () => {
-            const wrapper = document.getElementById('earthWrapper');
-            if (!document.fullscreenElement) wrapper.requestFullscreen?.();
-            else document.exitFullscreen?.();
+            setEarthFullscreen(!isEarthFullscreen);
         });
 
         document.getElementById('btnResetNorth').addEventListener('click', () => {
@@ -2276,6 +3070,9 @@
             if (firstLineBtn) selectPaletteTool(firstLineBtn);
             map.flyTo({ center: [HONG_SAENG_SAMPLE.lng, HONG_SAENG_SAMPLE.lat], zoom: HONG_SAENG_SAMPLE.zoom, pitch: is3DEnabled ? 55 : 0 });
             measurePoints = [...HONG_SAENG_SAMPLE.samplePath];
+            measureHistory = [[], snapshotMeasurePoints(measurePoints)];
+            measureHistoryIndex = 1;
+            updateMeasureHistoryButtons();
             renderMeasureLayers();
             recomputeDistanceAndScheduleElev();
         });
@@ -2342,18 +3139,71 @@
     }
 
     async function saveMeasuredPipeToDB() {
-        if (measurePoints.length < 2) return;
-        const lineLabel = activeTool.mode === 'line' ? (activeTool.label || 'แนวเส้น') : 'แนวเส้น';
-        const lineKind = activeTool.mode === 'line' ? (activeTool.kind || 'main') : 'main';
-        const lineLevel = activeTool.mode === 'line' ? (activeTool.level || 'main') : 'main';
-        const lineColor = activeTool.mode === 'line' ? (activeTool.color || '#2563eb') : '#2563eb';
-        const lineWeight = activeTool.mode === 'line' ? Math.round(activeTool.weight || 4) : 4;
+        const wasFullscreen = captureEarthFullscreen();
+        const isEditing = !!editingPipeShape;
 
-        const name = prompt(`ตั้งชื่อ "${lineLabel}" ที่จะบันทึกเข้าสู่ระบบ (${MODULE_BADGE}):`, `${lineLabel} (${new Date().toLocaleDateString('th-TH')})`);
-        if (!name) return;
+        // แก้ไขเส้นเดิมแล้วเหลือ کمترจาก 2 จุด: ลบแนวเส้นเดิมออกจากระบบทันที
+        if (isEditing && measurePoints.length < 2) {
+            const shapeId = editingPipeShape.id;
+            const shapeName = editingPipeShape.name || 'แนวเส้น';
+            const remainingCount = measurePoints.length;
+            try {
+                const res = await fetch(`${API_BASE}/shape/${shapeId}`, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRF-TOKEN': CSRF_TOKEN, 'Accept': 'application/json' }
+                });
+                const json = await res.json().catch(() => ({}));
+                if (!res.ok || !json.ok) throw new Error(json.message || 'ลบแนวเส้นไม่สำเร็จ');
+                document.querySelectorAll('.maplibregl-popup').forEach(p => p.remove());
+                clearEditModeUI(true);
+                await loadSmartUtilityData();
+                await restoreEarthFullscreen(wasFullscreen);
+                document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-trash text-warning me-1"></i> ลบแนวเส้น "${escapeHtml(shapeName)}" ออกจากระบบแล้ว (เหลือ ${remainingCount} จุด)`;
+            } catch (err) {
+                console.error(err);
+                await restoreEarthFullscreen(wasFullscreen);
+                document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-exclamation-triangle text-warning me-1"></i> ไม่สามารถลบแนวเส้นได้: ${escapeHtml(err.message)}`;
+            }
+            syncEditSaveButtonState();
+            return;
+        }
+
+        if (measurePoints.length === 0) {
+            document.getElementById('dbSyncStatus').innerHTML = '<i class="fas fa-exclamation-triangle text-warning me-1"></i> ยังไม่มีจุดบนแนวเส้น กรุณาคลิกบนแผนที่เพื่อเพิ่มจุดก่อนบันทึก';
+            return;
+        }
+
+        let lineLabel = activeTool.mode === 'line' ? (activeTool.label || 'แนวเส้น') : 'แนวเส้น';
+        let lineKind = activeTool.mode === 'line' ? (activeTool.kind || 'main') : 'main';
+        let lineLevel = activeTool.mode === 'line' ? (activeTool.level || 'main') : 'main';
+        let lineColor = activeTool.mode === 'line' ? (activeTool.color || '#2563eb') : '#2563eb';
+        let lineWeight = activeTool.mode === 'line' ? Math.round(activeTool.weight || 4) : 4;
+        let sizeKey = '';
+
+        let name;
+        if (isEditing) {
+            name = document.getElementById('editPipeNameInput')?.value?.trim()
+                || editingPipeShape.name
+                || editingPipeShape.meta?.label
+                || 'แนวเส้น';
+            const kindSel = document.getElementById('editPipeKindSelect');
+            const selectedKind = kindSel?.value || editingPipeShape.kind || 'pipeMain';
+            const palBtn = getPaletteLineButton(selectedKind)
+                || getPaletteLineButton(editingPipeShape.meta?.level)
+                || document.querySelector('#gePaletteBar .ge-pal-btn[data-tool="line"]');
+            lineKind = selectedKind;
+            lineLevel = palBtn?.dataset.level || editingPipeShape.meta?.level || editingPipeShape.level || 'main';
+            lineLabel = palBtn?.dataset.label || editingPipeShape.meta?.line_type_label || editingPipeShape.line_label || lineLabel;
+            lineColor = palBtn?.dataset.color || editingPipeShape.color || lineColor;
+            lineWeight = parseFloat(palBtn?.dataset.weight || editingPipeShape.weight || lineWeight || 4) || 4;
+            sizeKey = document.getElementById('editPipeSizeSelect')?.value || '';
+        } else {
+            name = await askRouteName(`${lineLabel} (${new Date().toLocaleDateString('th-TH')})`);
+            if (!name) return;
+            sizeKey = CURRENT_MODULE === 'water' ? (activePipeSizeKey || '') : '';
+        }
 
         const leafletCoords = measurePoints.map(pt => [Number(pt[1].toFixed(6)), Number(pt[0].toFixed(6))]);
-
         const btn = document.getElementById('btnSaveMeasuredPipe');
         btn.disabled = true;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> กำลังบันทึก...';
@@ -2363,38 +3213,50 @@
             totalLenM += haversineMeters(measurePoints[i], measurePoints[i + 1]);
         }
 
+        const meta = Object.assign({}, isEditing ? (editingPipeShape.meta || {}) : {}, {
+            level: lineLevel,
+            line_type_label: lineLabel,
+            source: 'smart_utility_earth_3d',
+            elevation_summary: document.getElementById('statMinMaxElev').textContent,
+            length_m: Math.round(totalLenM),
+            pipe_size_key: sizeKey || null
+        });
+        const payload = {
+            module: CURRENT_MODULE,
+            shape_type: 'line',
+            kind: lineKind,
+            label: name,
+            color: lineColor,
+            weight: lineWeight,
+            coordinates: leafletCoords,
+            meta
+        };
+        if (isEditing) payload.id = editingPipeShape.id;
+
         try {
             const res = await fetch(`${API_BASE}/shape`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF_TOKEN, 'Accept': 'application/json' },
-                body: JSON.stringify({
-                    module: CURRENT_MODULE,
-                    shape_type: 'line',
-                    kind: lineKind,
-                    label: name,
-                    color: lineColor,
-                    weight: lineWeight,
-                    coordinates: leafletCoords,
-                    meta: {
-                        level: lineLevel,
-                        line_type_label: lineLabel,
-                        source: 'smart_utility_earth_3d',
-                        elevation_summary: document.getElementById('statMinMaxElev').textContent,
-                        length_m: Math.round(totalLenM)
-                    }
-                })
+                body: JSON.stringify(payload)
             });
             const json = await res.json();
             if (!res.ok || !json.ok) throw new Error(json.message || 'บันทึกไม่สำเร็จ');
-            clearMeasurePoints();
+
+            if (isEditing) {
+                clearEditModeUI(true);
+            } else {
+                clearMeasurePoints();
+            }
             await loadSmartUtilityData();
-            document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-check-circle text-success me-1"></i> บันทึก "${escapeHtml(name)}" (${Math.round(totalLenM)} ม.) เรียบร้อยแล้ว`;
+            await restoreEarthFullscreen(wasFullscreen);
+            document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-check-circle text-success me-1"></i> ${isEditing ? 'บันทึกการแก้ไข' : 'บันทึก'} "${escapeHtml(name)}" (${Math.round(totalLenM)} ม.) เรียบร้อยแล้ว`;
         } catch (err) {
             console.error(err);
-            alert('ไม่สามารถบันทึกได้: ' + err.message);
+            await restoreEarthFullscreen(wasFullscreen);
+            document.getElementById('dbSyncStatus').innerHTML = `<i class="fas fa-exclamation-triangle text-warning me-1"></i> ไม่สามารถบันทึกได้: ${escapeHtml(err.message)}`;
         } finally {
-            btn.disabled = measurePoints.length < 2;
-            btn.innerHTML = '<i class="fas fa-save me-1"></i> บันทึกแนวเส้นลงระบบ';
+            btn.disabled = false;
+            syncEditSaveButtonState();
         }
     }
 

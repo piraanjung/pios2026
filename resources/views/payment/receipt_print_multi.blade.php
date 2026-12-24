@@ -235,6 +235,14 @@ $printMode = 'a4';
         .rc-a4-page {
             width: 100%;
             page-break-inside: avoid;
+            display: flex;
+            flex-wrap: nowrap;
+            align-items: flex-start;
+        }
+        .rc-a4-page > .col-6 {
+            flex: 0 0 50%;
+            max-width: 50%;
+            width: 50%;
         }
         .rc-sheet.rc-a4 td {
             border: 1px solid #000 !important;
@@ -267,6 +275,16 @@ $printMode = 'a4';
             }
             .print-only {
                 display: inline !important;
+            }
+            .rc-a4-page {
+                display: flex !important;
+                flex-wrap: nowrap !important;
+                align-items: flex-start !important;
+            }
+            .rc-a4-page > .col-6 {
+                flex: 0 0 50% !important;
+                max-width: 50% !important;
+                width: 50% !important;
             }
 
           
@@ -340,9 +358,6 @@ $printMode = 'a4';
         $allowReceiptEdit = (bool) ($allowReceiptEdit ?? false);
         $rcpBase = $allowReceiptEdit ? \App\Support\ReceiptNumberCounter::nextForOrg($rcpOrgId) : 0;
 
-        // ปุ่มสลับไปโหมดกระดาษใบเสร็จสำเร็จรูป — ส่ง POST กลับเข้า receipt_print_multi พร้อมรายการเดิม
-        $rcToggleMode = 'preprinted';
-        $rcToggleIds = collect($arr)->map(fn ($group) => (int) ($group->first()->acc_trans_id_fk ?? 0))->filter()->values();
     @endphp
     <div class="no-print" style="text-align:center;padding:10px;background:#1e293b;color:#fff;">
         @if ($allowReceiptEdit)
@@ -354,16 +369,6 @@ $printMode = 'a4';
             โหมดพิมพ์:
             <strong>กระดาษ A4 (หัวข้อ+ข้อมูลเต็ม)</strong>
         </span>
-        <form method="POST" action="{{ route('payment.receipt_print_multi') }}" style="display:inline-block;margin-right:8px;">
-            @csrf
-            @foreach ($rcToggleIds as $rcToggleId)
-                <input type="hidden" name="acc_trans_ids[]" value="{{ $rcToggleId }}">
-            @endforeach
-            <input type="hidden" name="print_mode" value="{{ $rcToggleMode }}">
-            <button type="submit" style="padding:4px 14px;background:#f59e0b;color:#111;border:0;border-radius:4px;font-weight:bold;">
-                สลับเป็นกระดาษใบเสร็จสำเร็จรูป
-            </button>
-        </form>
         <button type="button" id="rcpPrintBtn" style="padding:4px 14px;background:#16a34a;color:#fff;border:0;border-radius:4px;font-weight:bold;">พิมพ์ใบเสร็จ</button>
     </div>
     <br>
@@ -378,16 +383,13 @@ $printMode = 'a4';
         }
     @endphp
         <div class="row row_info rc-a4-page" style="opacity: 1">
-            <div class="col-12">
+            <div class="col-6">
                 <div>
                     @include('payment._rc_right_ref_form', ['page' => 1, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null, 'receiptNoValue' => $rcpValue, 'receiptKey' => $rcpKey, 'printMode' => $printMode, 'allowReceiptEdit' => $allowReceiptEdit])
                 </div>
             </div>
-        </div>
-        <div class="rc-page-break"></div>
-        <div class="row row_info rc-a4-page" style="opacity: 1">
-            <div class="col-12">
-                <div>
+            <div class="col-6">
+                <div class="right">
                     @include('payment._rc_right_ref_form', ['page' => 2, 'invoicesPaidForPrint' => $invoicesPaidForPrint, 'orgCtx' => $orgCtx ?? null, 'receiptNoValue' => $rcpValue, 'receiptKey' => $rcpKey, 'printMode' => $printMode, 'allowReceiptEdit' => $allowReceiptEdit])
                 </div>
             </div>
