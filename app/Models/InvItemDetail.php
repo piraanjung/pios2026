@@ -19,6 +19,7 @@ class InvItemDetail extends Model
         'serial_number',
         'initial_qty',
         'current_qty',
+        'unit_price',
         'conversion_rate',
         'expire_date',
         'received_date',

@@ -70,7 +70,7 @@ class AnnualTrashAdminController extends Controller
             'amount_due' => (float) (clone $yearQuery)->sum('annual_fee'),
             'amount_paid' => (float) (clone $yearQuery)->sum('total_paid_amt'),
             'outstanding' => (float) (clone $yearQuery)
-                ->selectRaw('COALESCE(SUM(GREATEST(annual_fee - total_paid_amt, 0)), 0) as outstanding')
+                ->selectRaw('COALESCE(SUM(CASE WHEN annual_fee > total_paid_amt THEN annual_fee - total_paid_amt ELSE 0 END), 0) as outstanding')
                 ->value('outstanding'),
             'pending' => (clone $yearQuery)->whereHas('user', fn($query) => $query->where('org_id_fk', $orgId))
                 ->whereIn('status', ['active', 'pending', 'partially_paid'])->count(),

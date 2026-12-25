@@ -59,6 +59,7 @@
                         <th width="10%" class="text-center">รูปภาพ</th>
                         <th class="text-center">รหัส/ชื่อพัสดุ</th>
                         <th width="15%" class="text-center">หมวดหมู่</th>
+                        <th width="12%" class="text-end">ราคา/หน่วย</th>
                         <th width="15%" class="text-center">คงเหลือ</th>
                         <th width="20%" class="text-center">การรับเข้า (ล็อต)</th>
                         <th width="8%" class="text-center">จัดการ</th>
@@ -108,6 +109,13 @@
                                 <span class="badge bg-light text-dark border">
                                     {{ $item->category->name ?? 'ไม่ระบุ' }}
                                 </span>
+                            </td>
+
+                            <td class="text-end">
+                                <span class="text-dark fw-semibold">
+                                    {{ number_format($item->unit_price ?? 0, 2) }}
+                                </span>
+                                <small class="text-muted">บาท</small>
                             </td>
 
                             <td class="text-end">

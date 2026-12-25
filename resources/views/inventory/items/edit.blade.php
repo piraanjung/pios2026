@@ -7,6 +7,21 @@
     <div class="row justify-content-center">
         <div class="col-md-8">
 
+            @if($errors->any())
+                <div class="alert alert-danger alert-dismissible fade show shadow-sm mb-4" role="alert">
+                    <div class="fw-bold mb-1">
+                        <i class="material-icons-round align-middle me-1">error</i>
+                        ไม่สามารถบันทึกข้อมูลได้ กรุณาตรวจสอบรายการต่อไปนี้:
+                    </div>
+                    <ul class="mb-0 ps-3">
+                        @foreach($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            @endif
+
             <form action="{{ route('inventory.items.update', $item->id) }}" method="POST" enctype="multipart/form-data">
                 @csrf
                 @method('PUT')
@@ -19,10 +34,9 @@
                     <div class="row g-3">
                         <div class="col-md-12 text-center mb-3">
                             <div class="position-relative d-inline-block">
-                                {{-- ตรวจสอบว่ามีรูปภาพเดิมไหม ถ้ามีแสดงรูปเดิม ถ้าไม่มีแสดงรูป Placeholder --}}
                                 <img id="preview-image"
-                                    src="{{ $item->image_path ? asset('storage/' . $item->image_path) : 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNTAiIGhlaWdodD0iMTUwIiB2aWV3Qm94PSIwIDAgMTUwIDE1MCI+PHJlY3Qgd2lkdGg9IjE1MCIgaGVpZ2h0PSIxNTAiIGZpbGw9IiNlZWVlZWUiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjAiIGZpbGw9IiM5OTk5OTkiPlVwbG9hZDwvdGV4dD48L3N2Zz4=' }}"
-                                    class="rounded-circle shadow-sm border" width="120" height="120"
+                                    src="{{ $item->image_path ? asset($item->image_path) : 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNTAiIGhlaWdodD0iMTUwIiB2aWV3Qm94PSIwIDAgMTUwIDE1MCI+PHJlY3Qgd2lkdGg9IjE1MCIgaGVpZ2h0PSIxNTAiIGZpbGw9IiNlZWVlZWUiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjAiIGZpbGw9IiM5OTk5OTkiPlVwbG9hZDwvdGV4dD48L3N2Zz4=' }}"
+                                    class="shadow-sm border" width="130" height="130"
                                     style="object-fit: cover;">
                                 <label for="image"
                                     class="position-absolute bottom-0 end-0 bg-primary text-white rounded-circle p-2 shadow"
@@ -30,9 +44,10 @@
                                     <i class="material-icons-round fs-6">camera_alt</i>
                                 </label>
                                 <input type="file" name="image" id="image" class="d-none" accept="image/*"
-                                    onchange="previewFile()">
+                                    onchange="compressAndPreviewImage(event)">
                             </div>
                         </div>
+                        <div class="form-text mt-1 text-center" id="image-size-info"></div>
 
                         <div class="col-md-8">
                             <div class="form-floating">
@@ -86,7 +101,7 @@
                         </div>
                         <div class="col-md-12">
                             <div class="form-floating">
-                                <textarea name="inv_description" class="form-control" id="inv_description" style="height: 100px;">{{ old('inv_description', $item->inv_description) }}</textarea>
+                                <textarea name="inv_description" class="form-control" id="inv_description" style="height: 100px;">{{ old('inv_description', $item->description) }}</textarea>
                                 <label for="inv_description">คำอธิบายเพิ่มเติม</label>
                             </div>
                         </div>
@@ -109,7 +124,6 @@
                     </div>
                 </div>
 
-                {{-- ส่วนข้อมูลสารเคมี (ซ่อน/แสดง ตาม Checkbox) --}}
                 <div class="card p-4 mb-4 border-warning" id="chemical-section" style="display: none;">
                     <h5 class="fw-bold text-warning mb-3">
                         <i class="material-icons-round align-middle">science</i> ข้อมูลเฉพาะสารเคมี
@@ -137,7 +151,6 @@
                         <label class="fw-bold mb-2">ระบุความเป็นอันตราย</label>
                         <div class="row g-2">
                             @php
-                                // ดึง ID ของ Hazard ที่เคยเลือกไว้แล้ว (รองรับทั้ง Relation แบบ Eloquent หรือ Array)
                                 $selectedHazards = old('hazards', isset($item->hazards) ? $item->hazards->pluck('id')->toArray() : []);
                             @endphp
                             @foreach($hazards as $h)
@@ -173,41 +186,93 @@
 
 @section('scripts')
     <script>
+        // --- 1. ฟังก์ชันบีบอัดและพรีวิวรูปภาพ ---
+        function compressAndPreviewImage(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (!file.type.match(/image.*/)) {
+                alert('กรุณาเลือกไฟล์รูปภาพเท่านั้น');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const img = new Image();
+                img.src = e.target.result;
+
+                img.onload = function () {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+
+                    const MAX_WIDTH = 800;
+                    const MAX_HEIGHT = 800;
+
+                    if (width > height) {
+                        if (width > MAX_WIDTH) {
+                            height = Math.round((height * MAX_WIDTH) / width);
+                            width = MAX_WIDTH;
+                        }
+                    } else {
+                        if (height > MAX_HEIGHT) {
+                            width = Math.round((width * MAX_HEIGHT) / height);
+                            height = MAX_HEIGHT;
+                        }
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    let quality = 0.9;
+                    let dataUrl = canvas.toDataURL('image/jpeg', quality);
+
+                    while (dataUrl.length > 300 * 1024 * 1.33 && quality > 0.1) {
+                        quality -= 0.1;
+                        dataUrl = canvas.toDataURL('image/jpeg', quality);
+                    }
+
+                    document.getElementById('preview-image').src = dataUrl;
+
+                    canvas.toBlob(function (blob) {
+                        const compressedFile = new File([blob], file.name, {
+                            type: 'image/jpeg',
+                            lastModified: Date.now()
+                        });
+
+                        const dataTransfer = new DataTransfer();
+                        dataTransfer.items.add(compressedFile);
+                        document.getElementById('image').files = dataTransfer.files;
+
+                        const sizeInKB = (blob.size / 1024).toFixed(2);
+                        document.getElementById('image-size-info').innerHTML = `ขนาดรูปภาพหลังบีบอัด: <span class="text-success fw-bold">${sizeInKB} KB</span>`;
+                    }, 'image/jpeg', quality);
+                }
+            }
+            reader.readAsDataURL(file);
+        }
+
+        // --- 2. ฟังก์ชันจัดการส่วนฟอร์มสารเคมี (เมื่อ DOM พร้อม) ---
         $(document).ready(function () {
-            // --- ส่วนที่ 1: จัดการการแสดงผลส่วนสารเคมี ---
             const $chemicalCheckbox = $('#is_chemical');
             const $chemicalSection = $('#chemical-section');
 
             function toggleChemicalSection() {
                 if ($chemicalCheckbox.is(':checked')) {
-                    $chemicalSection.slideDown(); 
+                    $chemicalSection.slideDown();
                 } else {
-                    $chemicalSection.slideUp();   
+                    $chemicalSection.slideUp();
                 }
             }
 
-            // เรียกทำงานทันทีตอนโหลดหน้า (เช็คค่าเดิมว่าติ๊กสารเคมีไว้ไหม)
             toggleChemicalSection();
 
-            // เรียกทำงานเมื่อมีการเปลี่ยนค่า Checkbox
             $chemicalCheckbox.on('change', function () {
                 toggleChemicalSection();
             });
-
-            // --- ส่วนที่ 2: ฟังก์ชัน Preview รูปภาพ ---
-            window.previewFile = function () {
-                const preview = document.querySelector('#preview-image');
-                const file = document.querySelector('#image').files[0];
-                const reader = new FileReader();
-
-                reader.addEventListener("load", function () {
-                    preview.src = reader.result;
-                }, false);
-
-                if (file) {
-                    reader.readAsDataURL(file);
-                }
-            }
         });
     </script>
 @endsection

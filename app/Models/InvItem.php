@@ -13,8 +13,8 @@ class InvItem extends Model
     protected $table = 'inv_items';
 
     protected $fillable = [
-        'org_id_fk', 'inv_category_id_fk', 'name', 'code',
-        'min_stock', 'unit', 'is_chemical', 'return_required',
+        'org_id_fk', 'inv_category_id_fk', 'inv_unit_id_fk', 'name', 'code',
+        'description', 'min_stock', 'unit', 'unit_price', 'is_chemical', 'return_required',
         'image_path', 'cas_number', 'expire_date',
         'msds_link', // <--- เพิ่มตรงนี้
     ];
@@ -27,6 +27,11 @@ class InvItem extends Model
     // เชื่อมหมวดหมู่
     public function category() {
         return $this->belongsTo(InvCategory::class, 'inv_category_id_fk', 'id');
+    }
+
+    // เชื่อมหน่วยนับ
+    public function unitRef() {
+        return $this->belongsTo(InvUnit::class, 'inv_unit_id_fk', 'id');
     }
     public function details()
     {

@@ -168,12 +168,17 @@ class InvItemController extends Controller
         // 3.1 ตรวจสอบข้อมูล (Validation)
         $request->validate([
             'name' => 'required|string|max:255',
-            'min_stock' => 'required|integer|min:0',
-            'unit' => 'required|string',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg|max:2048', // เช็คไฟล์รูป (ไม่เกิน 2MB)
+            'code' => 'nullable|string|max:100',
+            'inv_category_id_fk' => 'nullable|exists:inv_categories,id',
+            'min_stock' => 'nullable|integer|min:0',
+            'unit' => 'required|string|max:50',
+            'unit_price' => 'nullable|numeric|min:0',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'cas_number' => 'nullable|string|max:100',
+            'msds_link' => 'nullable|url|max:255',
         ], [
             'name.required' => 'กรุณาระบุชื่อพัสดุ',
-            'min_stock.required' => 'กรุณาระบุจำนวน',
+            'unit.required' => 'กรุณาระบุหน่วยนับ',
             'image.max' => 'รูปภาพต้องมีขนาดไม่เกิน 2MB'
         ]);
 
@@ -201,23 +206,29 @@ class InvItemController extends Controller
         }
 
 
+        $unitId = InvUnit::where('org_id_fk', $user->org_id_fk)
+            ->where('name', $request->unit)
+            ->value('id');
+
         // 3.3 บันทึกข้อมูล
         $item = InvItem::create([
             'org_id_fk' => $user->org_id_fk, // ✅ Auto Assign Org ID
             'inv_category_id_fk' => $request->inv_category_id_fk,
+            'inv_unit_id_fk' => $unitId,
             'name' => $request->name,
             'code' => $request->code,
-            'description' => $request->description,
-            'min_stock' => $request->min_stock,
+            'description' => $request->input('description', $request->input('inv_description')),
+            'min_stock' => (int) ($request->input('min_stock') ?? 0),
             'unit' => $request->unit,
+            'unit_price' => (float) ($request->input('unit_price') ?? 0),
             'is_chemical' => $request->has('is_chemical') ? 1 : 0, // รับค่าจาก Checkbox
             'return_required' => $request->has('return_required') ? 1 : 0,
             'image_path' => $imagePath,
 
             // ข้อมูลสารเคมี (ถ้ามี)
-            'cas_number' => $request->cas_number,
+            'cas_number' => $request->has('is_chemical') ? $request->cas_number : null,
             'expire_date' => $request->expire_date,
-            'msds_link' => $request->msds_link,
+            'msds_link' => $request->has('is_chemical') ? $request->msds_link : null,
         ]);
         // ✅ บันทึกความสัมพันธ์ (ถ้ามีการติ๊กเลือก)
         if ($request->has('hazards')) {
@@ -231,33 +242,37 @@ class InvItemController extends Controller
 
     public function edit($id)
     {
-        // 1. ค้นหาพัสดุตาม ID ที่ส่งมา (ถ้าไม่เจอจะแสดงหน้า 404 อัตโนมัติ)
-        $item = InvItem::with('hazards')->findOrFail($id);
+        $user = Auth::user();
+        $item = InvItem::where('org_id_fk', $user->org_id_fk)->with('hazards')->findOrFail($id);
 
-        // 2. ดึงข้อมูลสำหรับใส่ Dropdown (หมวดหมู่, หน่วยนับ, และความอันตราย)
-        $categories = InvCategory::all();
-        $units = InvUnit::all();
+        $categories = InvCategory::where('org_id_fk', $user->org_id_fk)->get();
+        $units = InvUnit::where('org_id_fk', $user->org_id_fk)->get();
         $hazards = InvHazardLevel::all();
-        // 3. ส่งข้อมูลทั้งหมดไปยังหน้า view('inventory.items.edit')
         return view('inventory.items.edit', compact('item', 'categories', 'units', 'hazards'));
     }
 
     public function update(Request $request, $id)
     {
+        $user = Auth::user();
+        $item = InvItem::where('org_id_fk', $user->org_id_fk)->findOrFail($id);
+
         // 1. ตรวจสอบความถูกต้องของข้อมูล (Validation)
         $request->validate([
             'name' => 'required|string|max:255',
-            'code' => 'nullable|string|max:100|unique:inv_items,code,' . $id, // ยกเว้นรหัสตัวเอง
+            'code' => 'nullable|string|max:100|unique:inv_items,code,' . $id,
             'inv_category_id_fk' => 'nullable|exists:inv_categories,id',
             'unit' => 'required|string|max:50',
+            'unit_price' => 'nullable|numeric|min:0',
             'min_stock' => 'nullable|integer|min:0',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048', // จำกัดขนาดรูปไม่เกิน 2MB
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
             'cas_number' => 'nullable|string|max:100',
             'msds_link' => 'nullable|url|max:255',
+        ], [
+            'name.required' => 'กรุณาระบุชื่อพัสดุ',
+            'unit.required' => 'กรุณาระบุหน่วยนับ',
+            'code.unique' => 'รหัสพัสดุนี้ถูกใช้งานแล้ว',
+            'image.max' => 'รูปภาพต้องมีขนาดไม่เกิน 2MB'
         ]);
-
-        // 2. ค้นหาพัสดุที่ต้องการแก้ไข
-        $item = InvItem::findOrFail($id);
 
         // 3. จัดการอัปโหลดรูปภาพใหม่ (ถ้ามีเลือกไฟล์มา)
         $imagePath = $item->image_path; // ใช้ path เดิมเป็นค่าตั้งต้น
@@ -287,14 +302,20 @@ class InvItemController extends Controller
             $imagePath = 'inventory/items/' . $filename;
         }
 
+        $unitId = InvUnit::where('org_id_fk', $user->org_id_fk)
+            ->where('name', $request->unit)
+            ->value('id');
+
         // 4. อัปเดตข้อมูลลงในฐานข้อมูล
         $item->update([
             'name' => $request->name,
             'code' => $request->code,
             'inv_category_id_fk' => $request->inv_category_id_fk,
+            'inv_unit_id_fk' => $unitId,
             'unit' => $request->unit,
-            'min_stock' => $request->min_stock,
-            'description' => $request->inv_description,
+            'unit_price' => (float) ($request->input('unit_price') ?? 0),
+            'min_stock' => (int) ($request->input('min_stock') ?? 0),
+            'description' => $request->input('description', $request->input('inv_description')),
             'image_path' => $imagePath,
 
             // จัดการค่า Checkbox (ถ้าติ๊กส่งค่ามาให้เป็น true/1 ถ้าไม่ติ๊กให้เป็น false/0)

@@ -37,6 +37,7 @@
                 ['type' => 'floating_pump', 'prefix' => 'FLT', 'color' => '#ec4899', 'emoji' => '🛟', 'label' => 'แพลอยสูบน้ำดิบ'],
                 ['type' => 'house',         'prefix' => 'HSE', 'color' => '#ea580c', 'emoji' => '🏠', 'label' => 'บ้านผู้ใช้น้ำ'],
                 ['type' => 'meter',         'prefix' => 'MTR', 'color' => '#0284c7', 'emoji' => '⏲️', 'label' => 'มิเตอร์น้ำ'],
+                ['type' => 'elec_meter',    'prefix' => 'EM',  'color' => '#f59e0b', 'emoji' => '⚡', 'label' => 'มิเตอร์ไฟฟ้า', 'iconHtml' => '<svg viewBox="0 0 24 28" width="15" height="18" fill="none" xmlns="http://www.w3.org/2000/svg" style="vertical-align:-3px;margin-right:2px;"><path d="M12 1C6.477 1 2 5.477 2 11c0 7.1 10 16 10 16s10-8.9 10-16c0-5.523-4.477-10-10-10z" fill="#f59e0b" stroke="#ffffff" stroke-width="1.8"/><path d="M13.2 5.5L8.2 12.2h3.6l-1 5.3 5-6.7h-3.6l1-5.3z" fill="#ffffff"/></svg>'],
                 ['type' => 'valve',         'prefix' => 'VLV', 'color' => '#0f766e', 'emoji' => '⋈',  'label' => 'วาล์วเปิดปิดน้ำ'],
                 ['type' => 'hydrant',       'prefix' => 'HYD', 'color' => '#dc2626', 'emoji' => '🧯', 'label' => 'ท่อดับเพลิง'],
                 ['type' => 'drain',         'prefix' => 'DRN', 'color' => '#475569', 'emoji' => '⬇️', 'label' => 'จุดเดนน้ำทิ้ง'],
@@ -380,6 +381,16 @@
             box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.75), 0 6px 14px rgba(0, 0, 0, 0.6);
             transform: scale(1.15);
         }
+        .ge-water-pin-svg {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+        }
+        .ge-water-pin.is-dragging .ge-water-pin-svg {
+            filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.95));
+            transform: scale(1.15);
+        }
 
         /* Side Floating Cards — top value updated automatically below geHudTopStack */
         .ge-measure-panel {
@@ -708,7 +719,7 @@
                         data-color="{{ $ic['color'] }}"
                         data-emoji="{{ $ic['emoji'] }}"
                         data-label="{{ $ic['label'] }}">
-                        {{ $ic['emoji'] }} {{ $ic['label'] }}
+                        {!! $ic['iconHtml'] ?? e($ic['emoji']) !!} {{ $ic['label'] }}
                     </button>
                 @endforeach
             </div>
@@ -885,17 +896,17 @@
                     </div>
                     <div class="modal-body">
                         <p class="text-xs text-muted mb-2">
-                            กำหนดรูปแบบเส้นประเพื่อแยกขนาดท่อบนแผนที่ (เช่น ท่อ 1" เป็นเส้นยาวสลับสั้น <code>6, 2, 1.2, 2</code>, ท่อ 2" เป็น <code>8, 2, 1.2, 2, 1.2, 2</code> หรือเว้นว่างสำหรับเส้นทึบ)
-                            เมื่อมีจุดแจ้งเตือนท่อแตกบนแผนที่ จะดูลายเส้นประแล้วรู้ทันทีว่าต้องเตรียมท่อขนาดใดไปเปลี่ยน
+                            กดปุ่ม <b>เส้นยาว</b>, <b>เส้นประ</b> และ <b>จุด</b> เพื่อออกแบบรูปแบบเส้นตามลำดับ (กด <b>เส้นยาว</b> ติดกันหลายครั้งจะต่อเป็นเส้นยาวเส้นเดียวกัน หรือกด <b>เส้นทึบ</b> สำหรับเส้นต่อเนื่อง)
+                            เมื่อมีจุดแจ้งเตือนท่อแตกบนแผนที่ จะดูลายเส้นแล้วรู้ทันทีว่าต้องเตรียมท่อขนาดใดไปเปลี่ยน
                         </p>
                         <div class="table-responsive">
                             <table class="table table-sm table-dark table-bordered align-middle mb-2 text-xs">
                                 <thead>
                                     <tr>
-                                        <th style="width:110px;">ขนาดท่อ</th>
-                                        <th style="width:150px;">ชื่อแสดง</th>
-                                        <th style="width:75px;">ความหนา</th>
-                                        <th>รูปแบบเส้นประ (ยาว, ช่องว่าง, สั้น, ...)</th>
+                                        <th style="width:105px;">ขนาดท่อ</th>
+                                        <th style="width:145px;">ชื่อแสดง</th>
+                                        <th style="width:70px;">ความหนา</th>
+                                        <th>รูปแบบเส้น (กดปุ่มเพื่อเรียงลำดับ)</th>
                                         <th style="width:155px;">ตัวอย่างเส้น</th>
                                         <th style="width:45px;"></th>
                                     </tr>
@@ -908,7 +919,7 @@
                                 <button type="button" class="btn btn-xs btn-outline-info mb-0" onclick="addPipeSizeModalRow()">+ เพิ่มขนาดท่อ</button>
                                 <button type="button" class="btn btn-xs btn-outline-warning mb-0" onclick="resetPipeSizesToDefault()">คืนค่าเริ่มต้น (1/2" – 6")</button>
                             </div>
-                            <span class="text-xs text-muted">คลิกปุ่ม <b>ยาว / สั้น / ทึบ</b> ในแต่ละแถวเพื่อจัดรูปแบบได้ทันที</span>
+                            <span class="text-xs text-muted">คลิกปุ่ม <b>+ เส้นยาว / + เส้นประ / + จุด</b> ในแต่ละแถวเพื่อออกแบบลายเส้นได้ทันที</span>
                         </div>
                         <div id="pipeSizeConfigMsg" class="text-xs text-warning mt-2"></div>
                     </div>
@@ -969,6 +980,9 @@
         ]
     };
 
+    const ELEC_METER_PIN_SVG_SM = '<svg viewBox="0 0 24 28" width="16" height="19" fill="none" xmlns="http://www.w3.org/2000/svg" style="vertical-align:-3px;margin-right:2px;"><path d="M12 1C6.477 1 2 5.477 2 11c0 7.1 10 16 10 16s10-8.9 10-16c0-5.523-4.477-10-10-10z" fill="#f59e0b" stroke="#ffffff" stroke-width="1.8"/><path d="M13.2 5.5L8.2 12.2h3.6l-1 5.3 5-6.7h-3.6l1-5.3z" fill="#ffffff"/></svg>';
+    const ELEC_METER_PIN_SVG_LG = '<svg viewBox="0 0 24 28" width="30" height="35" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 1C6.477 1 2 5.477 2 11c0 7.1 10 16 10 16s10-8.9 10-16c0-5.523-4.477-10-10-10z" fill="#f59e0b" stroke="#ffffff" stroke-width="1.8"/><path d="M13.2 5.5L8.2 12.2h3.6l-1 5.3 5-6.7h-3.6l1-5.3z" fill="#ffffff"/></svg>';
+
     const MODULE_ICON_META = {
         // Electricity
         concrete_pole: { emoji: '💡', color: '#eab308', label: 'เสาไฟคอนกรีต 8ม.', prefix: 'EP' },
@@ -984,6 +998,7 @@
         floating_pump: { emoji: '🛟', color: '#ec4899', label: 'แพลอยสูบน้ำดิบ', prefix: 'FLT' },
         house:         { emoji: '🏠', color: '#ea580c', label: 'บ้านผู้ใช้น้ำ', prefix: 'HSE' },
         meter:         { emoji: '⏲️', color: '#0284c7', label: 'มิเตอร์น้ำ', prefix: 'MTR' },
+        elec_meter:    { emoji: '⚡', color: '#f59e0b', label: 'มิเตอร์ไฟฟ้า', prefix: 'EM', iconHtml: ELEC_METER_PIN_SVG_SM, pinSvg: ELEC_METER_PIN_SVG_LG },
         valve:         { emoji: '⋈',  color: '#0f766e', label: 'วาล์วเปิดปิดน้ำ', prefix: 'VLV' },
         hydrant:       { emoji: '🧯', color: '#dc2626', label: 'ท่อดับเพลิง', prefix: 'HYD' },
         drain:         { emoji: '⬇️', color: '#475569', label: 'จุดเดนน้ำทิ้ง', prefix: 'DRN' },
@@ -1039,15 +1054,15 @@
     let placedItemMarkers = [];
 
     const DEFAULT_PIPE_SIZES = [
-        { key: '1/2"',   label: '1/2" (4 หุน)',       dash: [5, 2],                 weight: 3.0 },
-        { key: '3/4"',   label: '3/4" (6 หุน)',       dash: [3, 2],                 weight: 3.5 },
-        { key: '1"',     label: '1" (1 นิ้ว)',        dash: [6, 1.8, 1.2, 1.8],     weight: 4.0 },
-        { key: '1 1/2"', label: '1 1/2" (นิ้วครึ่ง)', dash: [6, 1.8, 1.2, 1.8, 1.2, 1.8], weight: 4.5 },
-        { key: '2"',     label: '2" (2 นิ้ว)',        dash: [8, 1.8, 1.2, 1.8, 1.2, 1.8], weight: 5.0 },
-        { key: '2 1/2"', label: '2 1/2" (2 นิ้วครึ่ง)', dash: [8, 1.8, 1.2, 1.8, 1.2, 1.8, 1.2, 1.8], weight: 5.5 },
-        { key: '3"',     label: '3" (3 นิ้ว)',        dash: [8, 2, 3, 2],           weight: 6.0 },
-        { key: '4"',     label: '4" (4 นิ้ว)',        dash: [10, 2, 3, 2, 1.2, 2],  weight: 6.8 },
-        { key: '6"',     label: '6" (6 นิ้ว - ทึบ)',  dash: [],                     weight: 7.5 }
+        { key: '1/2"',   label: '1/2" (4 หุน)',       dash: [16, 3.2],                           weight: 3.0 },
+        { key: '3/4"',   label: '3/4" (6 หุน)',       dash: [4.5, 3.2],                          weight: 3.5 },
+        { key: '1"',     label: '1" (1 นิ้ว)',        dash: [16, 3.2, 1.3, 3.2],                 weight: 4.0 },
+        { key: '1 1/2"', label: '1 1/2" (นิ้วครึ่ง)', dash: [16, 3.2, 4.5, 3.2],                 weight: 4.5 },
+        { key: '2"',     label: '2" (2 นิ้ว)',        dash: [16, 3.2, 4.5, 3.2, 1.3, 3.2],       weight: 5.0 },
+        { key: '2 1/2"', label: '2 1/2" (2 นิ้วครึ่ง)', dash: [32, 3.2, 4.5, 3.2, 4.5, 3.2, 1.3, 3.2], weight: 5.5 },
+        { key: '3"',     label: '3" (3 นิ้ว)',        dash: [32, 3.2, 4.5, 3.2],                 weight: 6.0 },
+        { key: '4"',     label: '4" (4 นิ้ว)',        dash: [32, 3.2, 1.3, 3.2, 1.3, 3.2],       weight: 6.8 },
+        { key: '6"',     label: '6" (6 นิ้ว - ทึบ)',  dash: [],                                  weight: 7.5 }
     ];
 
     let pipeSizesConfig = DEFAULT_PIPE_SIZES.map(s => ({ ...s, dash: [...s.dash] }));
@@ -1422,21 +1437,88 @@
         }).join('');
     }
 
+    // Architectural / CAD drafting proportions (multipliers of line-width in MapLibre)
+    const PIPE_PATTERN_UNIT = { long: 16, dash: 4.5, dot: 1.3, gap: 3.2 };
+
+    function tokensToDashArray(tokens) {
+        if (!Array.isArray(tokens) || tokens.length === 0) return [];
+        const result = [];
+        let prevToken = null;
+        tokens.forEach(tok => {
+            if (tok === 'long' && prevToken === 'long' && result.length >= 2) {
+                result[result.length - 2] = +(result[result.length - 2] + PIPE_PATTERN_UNIT.long).toFixed(2);
+            } else {
+                const len = tok === 'long' ? PIPE_PATTERN_UNIT.long : (tok === 'dash' ? PIPE_PATTERN_UNIT.dash : PIPE_PATTERN_UNIT.dot);
+                result.push(len, PIPE_PATTERN_UNIT.gap);
+            }
+            prevToken = tok;
+        });
+        return result;
+    }
+
+    function dashArrayToTokens(dash) {
+        if (!Array.isArray(dash) || dash.length === 0) return [];
+        const tokens = [];
+        for (let i = 0; i < dash.length; i += 2) {
+            const on = Number(dash[i]);
+            if (!(on > 0)) continue;
+            if (on >= 5.5) {
+                const count = Math.max(1, Math.round(on / PIPE_PATTERN_UNIT.long));
+                for (let c = 0; c < count; c++) tokens.push('long');
+            } else if (on >= 2.2) {
+                tokens.push('dash');
+            } else {
+                tokens.push('dot');
+            }
+        }
+        return tokens;
+    }
+
+    function buildPipePatternChipsHtml(tokens) {
+        if (!Array.isArray(tokens) || tokens.length === 0) {
+            return '<span class="badge bg-secondary text-white-50 fw-normal">━━ เส้นทึบ (ไม่มีรอยประ)</span>';
+        }
+        const chips = [];
+        for (let i = 0; i < tokens.length; i++) {
+            const tok = tokens[i];
+            if (tok === 'long') {
+                let count = 1;
+                while (i + 1 < tokens.length && tokens[i + 1] === 'long') {
+                    count++;
+                    i++;
+                }
+                const label = count > 1 ? `${'━'.repeat(Math.min(count + 1, 5))} ยาว×${count}` : '━━ ยาว';
+                chips.push(`<span class="badge bg-info text-dark">${label}</span>`);
+            } else if (tok === 'dash') {
+                chips.push('<span class="badge bg-primary">╌ ประ</span>');
+            } else {
+                chips.push('<span class="badge bg-light text-dark">• จุด</span>');
+            }
+        }
+        return chips.join('<span class="text-muted mx-1">+</span>');
+    }
+
     function renderPipeSizeModalRows() {
         const tbody = document.getElementById('pipeSizeModalTbody');
         if (!tbody) return;
         tbody.innerHTML = modalPipeSizeDraft.map((row, idx) => {
             const dash = Array.isArray(row.dash) ? row.dash : [];
+            const tokens = Array.isArray(row.pattern) ? row.pattern : dashArrayToTokens(dash);
+            row.pattern = tokens;
             return `<tr>
                 <td><input type="text" class="form-control form-control-sm bg-dark text-white border-secondary" value="${escapeHtml(row.key)}" oninput="updatePipeSizeDraft(${idx},'key',this.value)"></td>
                 <td><input type="text" class="form-control form-control-sm bg-dark text-white border-secondary" value="${escapeHtml(row.label)}" oninput="updatePipeSizeDraft(${idx},'label',this.value)"></td>
                 <td><input type="number" min="1" max="20" step="0.1" class="form-control form-control-sm bg-dark text-white border-secondary" value="${escapeHtml(row.weight)}" oninput="updatePipeSizeDraft(${idx},'weight',this.value)"></td>
                 <td>
-                    <input type="text" class="form-control form-control-sm bg-dark text-white border-secondary" value="${escapeHtml(dash.join(', '))}" placeholder="เช่น 8, 2, 1.2, 2 หรือเว้นว่าง = เส้นทึบ" oninput="updatePipeSizeDraft(${idx},'dash',this.value)">
-                    <div class="d-flex gap-1 mt-1 flex-wrap">
-                        <button type="button" class="btn btn-xs btn-outline-info py-0 px-1 mb-0" onclick="applyPipeDashPreset(${idx},'long')">ยาวสลับสั้น</button>
-                        <button type="button" class="btn btn-xs btn-outline-info py-0 px-1 mb-0" onclick="applyPipeDashPreset(${idx},'short')">สั้นสลับช่องว่าง</button>
-                        <button type="button" class="btn btn-xs btn-outline-warning py-0 px-1 mb-0" onclick="applyPipeDashPreset(${idx},'solid')">ทึบ</button>
+                    <div class="p-1 rounded bg-dark border border-secondary d-flex align-items-center flex-wrap gap-1 mb-1" style="min-height:28px;">
+                        ${buildPipePatternChipsHtml(tokens)}
+                    </div>
+                    <div class="d-flex gap-1 flex-wrap">
+                        <button type="button" class="btn btn-xs btn-outline-info py-0 px-2 mb-0" onclick="appendPipePatternToken(${idx},'long')">+ ━━ เส้นยาว</button>
+                        <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 mb-0" onclick="appendPipePatternToken(${idx},'dash')">+ ╌ เส้นประ</button>
+                        <button type="button" class="btn btn-xs btn-outline-light py-0 px-2 mb-0" onclick="appendPipePatternToken(${idx},'dot')">+ • จุด</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 mb-0" onclick="popPipePatternToken(${idx})" title="ลบตัวท้ายสุด" ${tokens.length ? '' : 'disabled'}>⌫ ลบ</button>
+                        <button type="button" class="btn btn-xs btn-outline-warning py-0 px-2 mb-0" onclick="clearPipePattern(${idx})" title="เปลี่ยนเป็นเส้นทึบ">เส้นทึบ</button>
                     </div>
                 </td>
                 <td data-pipe-preview="${idx}">${buildDashSvgPreview(dash, '#38bdf8', 3.2, 120)}</td>
@@ -1458,12 +1540,32 @@
         }
     };
 
-    window.applyPipeDashPreset = function (idx, type) {
+    window.appendPipePatternToken = function (idx, token) {
         const row = modalPipeSizeDraft[idx];
         if (!row) return;
-        if (type === 'long') row.dash = [10, 2, 2, 2];
-        else if (type === 'short') row.dash = [4, 2, 1, 2];
-        else row.dash = [];
+        const tokens = Array.isArray(row.pattern) ? [...row.pattern] : dashArrayToTokens(row.dash);
+        tokens.push(token);
+        row.pattern = tokens;
+        row.dash = tokensToDashArray(tokens);
+        renderPipeSizeModalRows();
+    };
+
+    window.popPipePatternToken = function (idx) {
+        const row = modalPipeSizeDraft[idx];
+        if (!row) return;
+        const tokens = Array.isArray(row.pattern) ? [...row.pattern] : dashArrayToTokens(row.dash);
+        if (!tokens.length) return;
+        tokens.pop();
+        row.pattern = tokens;
+        row.dash = tokensToDashArray(tokens);
+        renderPipeSizeModalRows();
+    };
+
+    window.clearPipePattern = function (idx) {
+        const row = modalPipeSizeDraft[idx];
+        if (!row) return;
+        row.pattern = [];
+        row.dash = [];
         renderPipeSizeModalRows();
     };
 
@@ -1575,8 +1677,11 @@
     }
 
     function buildDashSvgPreview(dashArray, color = '#38bdf8', strokeWidth = 3, widthPx = 110) {
-        const dashAttr = (Array.isArray(dashArray) && dashArray.length > 0)
-            ? `stroke-dasharray="${dashArray.map(v => +(v * 4.2).toFixed(1)).join(' ')}"`
+        const hasDash = Array.isArray(dashArray) && dashArray.length > 0;
+        const totalUnits = hasDash ? dashArray.reduce((sum, v) => sum + (Number(v) || 0), 0) : 0;
+        const scale = totalUnits > 0 ? Math.min(2.8, Math.max(1.4, (widthPx - 8) / totalUnits)) : 2.5;
+        const dashAttr = hasDash
+            ? `stroke-dasharray="${dashArray.map(v => +(v * scale).toFixed(1)).join(' ')}"`
             : '';
         return `<svg width="${widthPx}" height="12" viewBox="0 0 ${widthPx} 12" style="vertical-align:middle;"><line x1="2" y1="6" x2="${widthPx - 2}" y2="6" stroke="${escapeHtml(color)}" stroke-width="${strokeWidth}" stroke-linecap="butt" ${dashAttr}/></svg>`;
     }
@@ -2598,8 +2703,11 @@
             const meta = MODULE_ICON_META[it.item_type] || MODULE_ICON_META[CURRENT_MODULE] || MODULE_ICON_META.water;
             const el = document.createElement('div');
             el.className = 'ge-water-pin';
+            const badgeHtml = meta.pinSvg
+                ? `<div class="ge-water-pin-svg">${meta.pinSvg}</div>`
+                : `<div class="ge-water-pin-badge" style="background:${meta.color};">${meta.emoji}</div>`;
             el.innerHTML = `
-                <div class="ge-water-pin-badge" style="background:${meta.color};">${meta.emoji}</div>
+                ${badgeHtml}
                 <div class="ge-water-pin-label">${escapeHtml(it.name || it.item_code || meta.label)}</div>
             `;
 
@@ -2635,7 +2743,7 @@
 
                 const popupHtml = `
                     <div style="min-width:210px;">
-                        <div class="fw-bold text-dark mb-1">${meta.emoji} ${escapeHtml(it.name || meta.label)}</div>
+                        <div class="fw-bold text-dark mb-1">${meta.iconHtml || meta.emoji} ${escapeHtml(it.name || meta.label)}</div>
                         <div class="text-xs text-muted mb-1">ประเภท: <b>${escapeHtml(meta.label)}</b> • รหัส: <b>${escapeHtml(it.item_code)}</b></div>
                         <div class="text-xs text-muted mb-1">พิกัด: ${Number(it.lat).toFixed(6)}, ${Number(it.lng).toFixed(6)}</div>
                         ${it.note ? `<div class="text-xs text-dark bg-light p-1 rounded mb-2">${escapeHtml(it.note)}</div>` : ''}
@@ -2674,7 +2782,7 @@
             .join('');
         const html = `
             <div style="min-width:255px;">
-                <div class="fw-bold text-dark mb-2">${meta.emoji} แก้ไขข้อมูลหมุด</div>
+                <div class="fw-bold text-dark mb-2">${meta.iconHtml || meta.emoji} แก้ไขข้อมูลหมุด</div>
                 <div class="mb-1">
                     <label class="text-xxs text-muted mb-0">รหัสจุด</label>
                     <input type="text" id="${formId}_code" class="form-control form-control-sm" value="${escapeHtml(it.item_code || '')}">
@@ -2756,7 +2864,7 @@
         const formId = `placeForm_${Date.now()}`;
         const html = `
             <div style="min-width:235px;">
-                <div class="fw-bold text-dark mb-2">${meta.emoji} วาง ${escapeHtml(meta.label)}</div>
+                <div class="fw-bold text-dark mb-2">${meta.iconHtml || meta.emoji} วาง ${escapeHtml(meta.label)}</div>
                 <div class="mb-1">
                     <label class="text-xxs text-muted mb-0">รหัสจุด</label>
                     <input type="text" id="${formId}_code" class="form-control form-control-sm" value="${escapeHtml(autoCode)}">
